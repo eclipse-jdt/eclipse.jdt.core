@@ -24,10 +24,16 @@ public class PolyParameterizedGenericMethodBinding extends ParameterizedGenericM
 	}
 
 	@Override
-	public boolean equals(Object other) {
-		if (other instanceof PolyParameterizedGenericMethodBinding) {
-			PolyParameterizedGenericMethodBinding ppgmb = (PolyParameterizedGenericMethodBinding)other;
-			return this.wrappedBinding.equals(ppgmb.wrappedBinding);
+	public boolean equals(Object that) {
+		if (that instanceof PolyParameterizedGenericMethodBinding thatPpgmb) {
+			if (this.wrappedBinding.equals(thatPpgmb.wrappedBinding))
+				return true;
+			MethodBinding thisOriginal = this.wrappedBinding.original();
+			MethodBinding thatOriginal = thatPpgmb.wrappedBinding.original();
+			if (thisOriginal.equals(thatOriginal))
+				return true;
+			if (thisOriginal instanceof SyntheticFactoryMethodBinding thisFactory && thatOriginal instanceof SyntheticFactoryMethodBinding thatFactory)
+				return thisFactory.getConstructor().equals(thatFactory.getConstructor());
 		}
 		return false;
 	}
