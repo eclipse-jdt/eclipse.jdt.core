@@ -11468,6 +11468,7 @@ public void testBug508834_comment0() {
 				l.forEach(wrap(y::m).sneaky());
 				               ^^^^
 			The type Other does not define m(T) that is applicable here
+			----------
 			""");
 	}
 
