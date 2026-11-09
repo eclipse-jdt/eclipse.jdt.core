@@ -1513,4 +1513,20 @@ public void testVarIntersectionBoundContainment() {
 		"Type mismatch: cannot convert from C<I1> to C<? extends I1 & I2>\n" +
 		"----------\n");
 }
+public void testGH5699() {
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			class A<E> {}
+			public class X {
+				static <T> A<? super T> m(T t) { return null; }
+				void foo(A<?> a) {
+					var v = m(a);
+					v = a;
+				}
+			}
+			"""
+		});
+}
 }
