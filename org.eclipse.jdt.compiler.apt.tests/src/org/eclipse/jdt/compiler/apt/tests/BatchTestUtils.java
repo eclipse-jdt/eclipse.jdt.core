@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2007, 2021 BEA Systems, Inc.
+ * Copyright (c) 2007, 2026 BEA Systems, Inc.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -237,6 +237,35 @@ public class BatchTestUtils {
 			DiagnosticListener<? super JavaFileObject> listener) {
 		StringWriter stringWriter = new StringWriter();
 		compileTree(stringWriter, compiler, options, targetFolder, useJLS8Processors, listener);
+	}
+	public static void compileTreeWithSelectedFiles(StringWriter stringWriter, JavaCompiler compiler, List<String> options,
+			File sourcePathRoot, List<File> selectedFiles,
+			boolean useJLS8Processors, DiagnosticListener<? super JavaFileObject> listener) {
+		StandardJavaFileManager manager = compiler.getStandardFileManager(null, Locale.getDefault(), Charset.defaultCharset());
+
+		Iterable<? extends JavaFileObject> units = manager.getJavaFileObjectsFromFiles(selectedFiles);
+		PrintWriter printWriter = new PrintWriter(stringWriter);
+
+		options.add("-d");
+		options.add(_tmpBinFolderName);
+		options.add("-s");
+		options.add(_tmpGenFolderName);
+		options.add("-sourcepath");
+		options.add(sourcePathRoot.getAbsolutePath());
+		addProcessorPaths(options, useJLS8Processors, true);
+		CompilationTask task = compiler.getTask(printWriter, manager, listener, options, null, units);
+		Boolean result = task.call();
+
+		if (!result.booleanValue()) {
+			String errorOutput = stringWriter.getBuffer().toString();
+			System.err.println("Compilation failed: " + errorOutput);
+	 		junit.framework.TestCase.assertTrue("Compilation failed : " + errorOutput, false);
+		}
+		try {
+			manager.close();
+		} catch (IOException e) {
+			e.printStackTrace();
+		}
 	}
 	public static void compileTree(StringWriter stringWriter, JavaCompiler compiler, List<String> options,
 			File targetFolder, boolean useJLS8Processors,
