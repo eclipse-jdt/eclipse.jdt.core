@@ -153,6 +153,20 @@ public class RecordElementsTests extends TestCase {
 		JavaCompiler compiler = BatchTestUtils.getEclipseCompiler();
 		internalTestWithPreview(compiler, MODULE_PROC, "21", "testRecordsConstructors", null, "records", true, true);
 	}
+	public void testGHIssue5772Javac() throws IOException {
+		if (!canRunJava21()) {
+			return;
+		}
+		JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+		internalTestWithPreview(compiler, MODULE_PROC, "21", "testGHIssue5772", null, "records", true, true);
+	}
+	public void testGHIssue5772() throws IOException {
+		if (!canRunJava21()) {
+			return;
+		}
+		JavaCompiler compiler = BatchTestUtils.getEclipseCompiler();
+		internalTestWithPreview(compiler, MODULE_PROC, "21", "testGHIssue5772", null, "records", true, true);
+	}
 	public boolean canRunJava21() {
 		try {
 			SourceVersion.valueOf("RELEASE_21");

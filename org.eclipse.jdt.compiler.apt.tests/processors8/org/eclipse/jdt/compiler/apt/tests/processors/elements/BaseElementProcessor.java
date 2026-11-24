@@ -98,6 +98,7 @@ abstract class BaseElementProcessor extends BaseProcessor {
 						testMethod.invoke(this,  new Object[0]);
 					}
 				} catch (InvocationTargetException e) {
+					this.reportSuccessAlready = false;
 					reportError(e.getCause());
 				} catch (Exception e) {
 					reportError(getExceptionStackTrace(e));
