@@ -3010,6 +3010,7 @@ public void configure(String[] argv) {
 			classCount);
 	}
 
+	this.module = null;
 	if (moduleSourcepathArg == null) {
 		handleSingleModuleCompilation();
 	}
@@ -3616,6 +3617,9 @@ protected void handleSingleModuleCompilation() {
 		}
 		this.module = singleMod;
 	}
+}
+public IModule getSingleModule() {
+	return this.module;
 }
 // overridable hook
 protected CompilationUnit createCompilationUnit(int idx, String filename) {
