@@ -62,7 +62,6 @@ public class EclipseFileManager implements StandardJavaFileManager {
 	static final int HAS_BOOTCLASSPATH = 2;
 	static final int HAS_ENDORSED_DIRS = 4;
 	static final int HAS_PROCESSORPATH = 8;
-	static final int HAS_PROC_MODULEPATH = 16;
 
 	Map<File, Archive> archivesCache;
 	Charset charset;
@@ -741,9 +740,6 @@ public class EclipseFileManager implements StandardJavaFileManager {
 							}
 							if ((this.flags & EclipseFileManager.HAS_PROCESSORPATH) == 0) {
 								setLocation(StandardLocation.ANNOTATION_PROCESSOR_PATH, classpaths);
-							} else if ((this.flags & EclipseFileManager.HAS_PROC_MODULEPATH) == 0) {
-								if (this.isOnJvm9)
-									setLocation(StandardLocation.ANNOTATION_PROCESSOR_MODULE_PATH, classpaths);
 							}
 						}
 						return true;
@@ -762,9 +758,6 @@ public class EclipseFileManager implements StandardJavaFileManager {
 						}
 						if ((this.flags & EclipseFileManager.HAS_PROCESSORPATH) == 0) {
 							setLocation(StandardLocation.ANNOTATION_PROCESSOR_PATH, classpaths);
-						} else if ((this.flags & EclipseFileManager.HAS_PROC_MODULEPATH) == 0) {
-							if (this.isOnJvm9)
-								setLocation(StandardLocation.ANNOTATION_PROCESSOR_MODULE_PATH, classpaths);
 						}
 					}
 					return true;
@@ -848,7 +841,6 @@ public class EclipseFileManager implements StandardJavaFileManager {
 						final Iterable<? extends File> processorpaths = getPathsFrom(remaining.next());
 						if (processorpaths != null && this.isOnJvm9) {
 							setLocation(StandardLocation.ANNOTATION_PROCESSOR_MODULE_PATH, processorpaths);
-							this.flags |= EclipseFileManager.HAS_PROC_MODULEPATH;
 						}
 						return true;
 					} else {
