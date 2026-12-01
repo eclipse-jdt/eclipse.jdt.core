@@ -38,8 +38,6 @@ public interface ExtraCompilerModifiers { // modifier constant
 	final int AccCompactConstructor = ASTNode.Bit24;
 	// bit18 - use by ClassFileConstants.AccAnnotationDefault
 	final int AccRestrictedAccess = ASTNode.Bit19;
-	final int AccFromClassFile = ASTNode.Bit20;
-	final int AccDefaultAbstract = ASTNode.Bit20;
 	final int AccValue = ASTNode.Bit20; // class that is a value class (ref ACC_IDENTITY of JVM)
 	// bit21 - use by ClassFileConstants.AccDeprecated
 	// bit22 was used for AccDeprecatedImplicitly

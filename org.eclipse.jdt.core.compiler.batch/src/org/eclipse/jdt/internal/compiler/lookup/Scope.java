@@ -1751,6 +1751,9 @@ public abstract class Scope {
 		int candidatesCount = 0;
 		MethodBinding problemMethod = null;
 		if (foundSize > 0) {
+			// first eliminate overridden mehods:
+			found = withoutOverriddenMethods(found, verifier);
+			foundSize = found.size;
 			// argument type compatibility check
 			for (int i = 0; i < foundSize; i++) {
 				MethodBinding methodBinding = (MethodBinding) found.elementAt(i);
@@ -1916,6 +1919,40 @@ public abstract class Scope {
 		return findDefaultAbstractMethod(receiverType, selector, argumentTypes, invocationSite, classHierarchyStart, found, candidates);
 	}
 
+	private ObjectVector withoutOverriddenMethods(ObjectVector methods, MethodVerifier verifier) {
+		int foundSize = methods.size;
+		boolean[] skip = new boolean[foundSize];
+		boolean changed = false;
+		for (int i = 0; i < foundSize; i++) {
+			if (skip[i]) continue;
+			MethodBinding methodI = (MethodBinding) methods.elementAt(i);
+			for (int j = i+1; j < foundSize; j++) {
+				if (skip[j]) continue;
+				MethodBinding methodJ = (MethodBinding) methods.elementAt(j);
+				if (TypeBinding.notEquals(methodI.declaringClass, methodJ.declaringClass)) {
+					if (methodI.declaringClass.isCompatibleWith(methodJ.declaringClass)
+							&& verifier.doesMethodOverride(methodI, methodJ)) {
+						skip[j] = true;
+						changed = true;
+					} else if (methodJ.declaringClass.isCompatibleWith(methodI.declaringClass)
+							&& verifier.doesMethodOverride(methodJ, methodI)) {
+						skip[i] = true;
+						changed = true;
+					}
+				}
+			}
+		}
+		if (!changed)
+			return methods;
+
+		ObjectVector reduced = new ObjectVector(foundSize);
+		for (int i = 0; i < foundSize; i++) {
+			if (!skip[i])
+				reduced.add(methods.elementAt(i));
+		}
+		return reduced;
+	}
+
 	// Internal use only
 	public MethodBinding findMethodForArray(
 		ArrayBinding receiverType,
@@ -1973,6 +2010,7 @@ public abstract class Scope {
 					visitedTypes.add(uncaptured);
 				}
 				compilationUnitScope().recordTypeReference(currentType);
+				final MethodVerifier methodVerifier = environment().methodVerifier();
 				currentType = (ReferenceBinding) currentType.capture(this, invocationSite == null ? 0 : invocationSite.sourceStart(), invocationSite == null ? 0 : invocationSite.sourceEnd());
 				MethodBinding[] currentMethods = currentType.getMethods(selector);
 				if (currentMethods.length > 0) {
@@ -1981,9 +2019,20 @@ public abstract class Scope {
 						if (!current.canBeSeenBy(receiverType, invocationSite, this)) continue next;
 
 						if (foundSize > 0) {
-							// its possible to walk the same superinterface from different classes in the hierarchy
-							for (int f = 0; f < foundSize; f++)
-								if (current == found.elementAt(f)) continue next;
+							int f = 0;
+							while (f < foundSize && found.elementAt(f) instanceof MethodBinding existing) {
+								if (current == existing) continue next; // same superinterface reached from different classes in the hierarchy
+								if (methodVerifier.doesMethodOverride(existing, current))
+									continue next;
+								if (existing.declaringClass.isInterface()) { // current is known to be an interface method.
+									if (methodVerifier.doesMethodOverride(current, existing)) {
+										found.remove(existing);
+										foundSize--;
+										continue;
+									}
+								}
+								f++;
+							}
 						}
 						found.add(current);
 					}
@@ -4741,7 +4790,7 @@ public abstract class Scope {
 					MethodBinding next = moreSpecific[j];
 					if (next == null || i == j) continue;
 					MethodBinding original2 = next.original();
-					if (TypeBinding.equalsEquals(original.declaringClass, original2.declaringClass))
+					if (original != original2 && TypeBinding.equalsEquals(original.declaringClass, original2.declaringClass))
 						break nextSpecific; // duplicates thru substitution
 
 					if (!original.isAbstract()) {
