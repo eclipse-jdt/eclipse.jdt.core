@@ -11766,6 +11766,133 @@ public void testBug508834_comment0() {
 			},
 			"[1, 2.5]");
 	}
+	public void testGH5597_boundWithoutWildcard() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.Collections;
+				import java.util.List;
+				import java.util.function.Supplier;
+				public class X {
+					interface S extends Supplier<String> {}
+					static <K> K m(Supplier<K> s) { return s.get(); }
+					static String a(List<? extends S> l) { return m(l.get(0)); }
+					static String b(List<? extends Supplier<String>> l) { return m(l.get(0)); }
+					public static void main(String[] args) {
+						System.out.print(a(Collections.<S>singletonList(() -> "a")) + b(Collections.<Supplier<String>>singletonList(() -> "b")));
+					}
+				}
+				"""
+			},
+			"ab");
+	}
+	public void testGH5597_enclosingType() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.Collections;
+				import java.util.List;
+				public class X {
+					static class Outer<T> {
+						T t;
+						Outer(T t) { this.t = t; }
+						class Inner<U> {}
+					}
+					static class Sub<Y> extends Outer<Y>.Inner<String> {
+						Sub(Outer<Y> o) { o.super(); }
+					}
+					static <K> void m(Outer<K>.Inner<String> i) {}
+					public static void main(String[] args) {
+						List<? extends Sub<?>> l = Collections.singletonList(new Sub<>(new Outer<>(1)));
+						m(l.get(0));
+						System.out.print("ok");
+					}
+				}
+				"""
+			},
+			"ok");
+	}
+	public void testGH5597_rawSupertype() {
+		runNegativeTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.ArrayList;
+				import java.util.List;
+				public class X {
+					@SuppressWarnings("serial")
+					static class W<T> extends ArrayList {}
+					static <K> K m(List<K> l) { return null; }
+					void t(List<? extends W<?>> l) { m(l.get(0)); }
+				}
+				"""
+			},
+			"""
+			----------
+			1. WARNING in X.java (at line 5)
+				static class W<T> extends ArrayList {}
+				                          ^^^^^^^^^
+			ArrayList is a raw type. References to generic type ArrayList<E> should be parameterized
+			----------
+			2. WARNING in X.java (at line 7)
+				void t(List<? extends W<?>> l) { m(l.get(0)); }
+				                                 ^^^^^^^^^^^
+			Type safety: Unchecked invocation m(capture#1-of ? extends X.W<?>) of the generic method m(List<K>) of type X
+			----------
+			3. WARNING in X.java (at line 7)
+				void t(List<? extends W<?>> l) { m(l.get(0)); }
+				                                   ^^^^^^^^
+			Type safety: The expression of type capture#1-of ? extends X.W<?> needs unchecked conversion to conform to List<Object>
+			----------
+			""");
+	}
+	public void testGH5597_intersectionBound() {
+		runNegativeTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.function.Supplier;
+				public class X {
+					static class Box<T extends Runnable> { T get() { return null; } }
+					static <K> K m(Supplier<K> s) { return s.get(); }
+					void t(Box<? extends Supplier<?>> b) { m(b.get()); }
+				}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in X.java (at line 5)
+				void t(Box<? extends Supplier<?>> b) { m(b.get()); }
+				                                       ^
+			The method m(Supplier<K>) in the type X is not applicable for the arguments (capture#1-of ? extends Supplier<?>)
+			----------
+			""");
+	}
+	public void testGH5597_unrelatedParameter() {
+		runNegativeTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.List;
+				import java.util.function.Function;
+				import java.util.function.Supplier;
+				public class X {
+					static <K> void m(Function<K, K> f) {}
+					void t(List<? extends Supplier<?>> l) { m(l.get(0)); }
+				}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in X.java (at line 6)
+				void t(List<? extends Supplier<?>> l) { m(l.get(0)); }
+				                                        ^
+			The method m(Function<K,K>) in the type X is not applicable for the arguments (capture#1-of ? extends Supplier<?>)
+			----------
+			""");
+	}
 	public void testGH5722() {
 		runNegativeTest(
 			new String[] {

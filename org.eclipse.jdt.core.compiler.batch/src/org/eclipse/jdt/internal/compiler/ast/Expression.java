@@ -34,8 +34,9 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.ast;
 
-import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.ASTVisitor;
 import org.eclipse.jdt.internal.compiler.codegen.BranchLabel;
@@ -1215,16 +1216,15 @@ public boolean isCompatibleWith(TypeBinding left, Scope scope) {
  * (see https://bugs.openjdk.org/browse/JDK-8016207), but only where JLS 18.2.3 reduces the argument constraint to false.
  */
 public TypeBinding invocationArgumentType(TypeBinding type, TypeBinding parameterType, Scope scope) {
+	// only a capture variable passed to a parameterized type, javac also widens for a type variable parameter
 	if (!(type instanceof CaptureBinding) || parameterType.kind() != Binding.PARAMETERIZED_TYPE)
 		return type;
 	TypeBinding upperBound = type;
-	List<TypeBinding> visited = new ArrayList<>();
+	Set<TypeBinding> visited = new HashSet<>();
 	while (upperBound instanceof CaptureBinding capture) {
-		for (TypeBinding previous : visited) {
-			if (TypeBinding.equalsEquals(previous, capture))
-				return type;
-		}
-		visited.add(capture);
+		// like javac's Types.cvarUpperBound, a bound that is a capture variable is replaced by its own bound
+		if (!visited.add(capture.unannotated()))
+			return type; // cyclic bounds, only in erroneous code
 		upperBound = null;
 		TypeBinding[] bounds = capture.allUpperBounds();
 		if (bounds != null) {
@@ -1232,25 +1232,29 @@ public TypeBinding invocationArgumentType(TypeBinding type, TypeBinding paramete
 				if (bound.id == TypeIds.T_JavaLangObject)
 					continue;
 				if (upperBound != null)
-					return type;
+					return type; // intersection, whose capture javac leaves unchanged
 				upperBound = bound;
 			}
 		}
 	}
+	// capture conversion only changes a parameterized type with wildcard type arguments
 	if (!(upperBound instanceof ParameterizedTypeBinding parameterized) || (parameterized.tagBits & TagBits.HasDirectWildcard) == 0)
 		return type;
 	ParameterizedTypeBinding captured = parameterized.capture(scope, this.sourceStart, this.sourceEnd);
-	if (!captureIsNotContained(captured, captured.findSuperTypeOriginatingFrom(parameterType), parameterType))
+	// where JLS 18.2.3 does not reduce to false, its result stands
+	if (!hasUncontainedWildcard(captured, captured.findSuperTypeOriginatingFrom(parameterType), parameterType))
 		return type;
 	long nullTagBits = type.tagBits & TagBits.AnnotationNullMASK;
 	if (nullTagBits != 0) {
+		// the null annotation of the capture variable is kept on the captured bound
 		LookupEnvironment environment = scope.environment();
 		return environment.createAnnotatedType(captured.withoutToplevelNullAnnotation(), environment.nullAnnotationsFromTagBits(nullTagBits));
 	}
 	return captured;
 }
 
-private static boolean captureIsNotContained(ParameterizedTypeBinding captured, TypeBinding superType, TypeBinding parameterType) {
+private static boolean hasUncontainedWildcard(ParameterizedTypeBinding captured, TypeBinding superType, TypeBinding parameterType) {
+	// not a parameterized supertype: the argument is incompatible anyway, or the enclosing types are exhausted
 	if (!(superType instanceof ParameterizedTypeBinding provided) || !(parameterType instanceof ParameterizedTypeBinding required))
 		return false;
 	TypeBinding[] providedArguments = provided.arguments;
@@ -1258,14 +1262,26 @@ private static boolean captureIsNotContained(ParameterizedTypeBinding captured, 
 	if (providedArguments != null && requiredArguments != null && providedArguments.length == requiredArguments.length) {
 		for (int i = 0; i < providedArguments.length; i++) {
 			if (providedArguments[i] instanceof CaptureBinding capture && isArgumentOf(capture, captured)) {
+				// a wildcard is not contained by a type: <? <= T> is false
 				if (!(requiredArguments[i] instanceof WildcardBinding requiredWildcard))
 					return true;
+				// only a ? super wildcard is contained by a ? super wildcard
 				if (requiredWildcard.boundKind == Wildcard.SUPER && capture.wildcard.boundKind != Wildcard.SUPER)
 					return true;
 			}
 		}
 	}
-	return captureIsNotContained(captured, provided.enclosingType(), required.enclosingType());
+	return hasUncontainedWildcard(captured, provided.enclosingType(), required.enclosingType());
+}
+
+/**
+ * NON-JLS: see {@link #invocationArgumentType(TypeBinding, TypeBinding, Scope)}.
+ * Checks a result of a conditional or switch expression in an invocation context like an invocation argument.
+ */
+boolean isCompatibleResult(TypeBinding type, TypeBinding targetType, ExpressionContext context, Scope scope) {
+	if (context == ExpressionContext.INVOCATION_CONTEXT)
+		type = invocationArgumentType(type, targetType, scope);
+	return type.isCompatibleWith(targetType);
 }
 
 private static boolean isArgumentOf(CaptureBinding capture, ParameterizedTypeBinding captured) {
