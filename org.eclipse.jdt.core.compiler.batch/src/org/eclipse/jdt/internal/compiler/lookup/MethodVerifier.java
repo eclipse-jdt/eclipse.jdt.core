@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2017 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -492,7 +492,7 @@ void checkPackagePrivateAbstractMethod(MethodBinding abstractMethod) {
 			MethodBinding[] methods = superType.getMethods(selector);
 			nextMethod : for (int m = methods.length; --m >= 0;) {
 				MethodBinding method = methods[m];
-				if (method.isPrivate() || method.isConstructor() || method.isDefaultAbstract())
+				if (method.isPrivate() || method.isConstructor())
 					continue nextMethod;
 				if (areMethodsCompatible(method, abstractMethod))
 					return; // found concrete implementation of abstract method in same package
@@ -543,7 +543,7 @@ void computeInheritedMethods(ReferenceBinding superclass, ReferenceBinding[] sup
 		MethodBinding[] methods = superType.unResolvedMethods();
 		nextMethod : for (int m = methods.length; --m >= 0;) {
 			MethodBinding inheritedMethod = methods[m];
-			if (inheritedMethod.isPrivate() || inheritedMethod.isConstructor() || inheritedMethod.isDefaultAbstract())
+			if (inheritedMethod.isPrivate() || inheritedMethod.isConstructor())
 				continue nextMethod;
 			MethodBinding[] existingMethods = (MethodBinding[]) this.inheritedMethods.get(inheritedMethod.selector);
 			if (existingMethods != null) {
@@ -689,7 +689,7 @@ void computeMethods() {
 	this.currentMethods = new HashtableOfObject(size == 0 ? 1 : size); // maps method selectors to an array of methods... must search to match paramaters & return type
 	for (int m = size; --m >= 0;) {
 		MethodBinding method = methods[m];
-		if (!(method.isConstructor() || method.isDefaultAbstract())) { // keep all methods which are NOT constructors or default abstract
+		if (!method.isConstructor()) { // keep all methods which are NOT constructors or default abstract
 			MethodBinding[] existingMethods = (MethodBinding[]) this.currentMethods.get(method.selector);
 			if (existingMethods == null)
 				existingMethods = new MethodBinding[1];
@@ -775,7 +775,7 @@ static boolean couldMethodOverride(MethodBinding method, MethodBinding inherited
 		if (inheritedMethod.isProtected() && !method.isProtected())
 			return false;
 	}
-	return true;
+	return method.parameters.length == inheritedMethod.parameters.length;
 }
 
 // Answer whether the method overrides the inheritedMethod
