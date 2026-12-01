@@ -72,6 +72,7 @@ public class RecordElementProcessor extends BaseElementProcessor {
 					this.mode = "source";
 				}
 				if (!invokeTestMethods(options)) {
+					this.reportSuccessAlready = false;
 					testAll();
 				}
 				if (this.reportSuccessAlready) {
@@ -603,6 +604,21 @@ public class RecordElementProcessor extends BaseElementProcessor {
 		} else {
 			assertTrue("Should not be canonical constructor", _elementUtils.isCanonicalConstructor(constr));
 			assertTrue("Should be a compact constructor", _elementUtils.isCompactConstructor(constr));
+		}
+	}
+	public void testGHIssue5772() {
+		Set<String> expected = new HashSet<>(Set.of("RECORD_COMPONENT_name", "FIELD_name", "PARAMETER_name", "METHOD_name"));
+		Element annot = _elementUtils.getTypeElement("records.q.Q");
+		assertNotNull("TypeElement for annotation element should not be null", annot);
+		Set<? extends Element> elementsAnnotatedWith = roundEnv.getElementsAnnotatedWith((TypeElement) annot);
+		for (Element e : elementsAnnotatedWith) {
+			boolean present = expected.remove(e.getKind() + "_" + e.getSimpleName().toString());
+			if (!present) {
+				fail("Unexpected element found: " + e.getKind() + "_" + e.getSimpleName().toString());
+			}
+        }
+		if (!expected.isEmpty()) {
+			reportError("Expected elements not found: " + expected.toString());
 		}
 	}
 }
