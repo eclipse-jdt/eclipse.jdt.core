@@ -245,6 +245,12 @@ public synchronized void aboutToUpdateIndex(IPath containerPath, Integer newInde
 
 	int compare = newIndexState.compareTo(currentIndexState);
 	if (compare > 0) {
+			if (currentIndexState == SAVED_STATE && newIndexState == UPDATING_STATE
+					&& this.indexes.get(indexLocation) == null && !indexLocation.exists()) {
+				// the saved index file is gone: an update would create an index that holds only the changed document
+				rebuildIndex(indexLocation, containerPath);
+				return;
+			}
 		// so UPDATING_STATE replaces SAVED_STATE and REBUILDING_STATE replaces everything
 		updateIndexState(indexLocation, newIndexState);
 	} else if (compare < 0 && this.indexes.get(indexLocation) == null) {
