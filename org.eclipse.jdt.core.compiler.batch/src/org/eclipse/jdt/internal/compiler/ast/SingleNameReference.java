@@ -68,6 +68,7 @@ public FlowInfo analyseAssignment(BlockScope currentScope, FlowContext flowConte
 			case Binding.FIELD : // reading a field
 				FieldBinding fieldBinding = (FieldBinding) this.binding;
 				if (fieldBinding.isBlankFinal()
+						&& hasSimpleNameOrThisQualifier()
 						&& currentScope.needBlankFinalFieldInitializationCheck(fieldBinding)) {
 					FlowInfo fieldInits = flowContext.getInitsForFinalBlankInitializationCheck(fieldBinding.declaringClass.original(), flowInfo);
 					if (!fieldInits.isDefinitelyAssigned(fieldBinding)) {
@@ -107,7 +108,7 @@ public FlowInfo analyseAssignment(BlockScope currentScope, FlowContext flowConte
 			FieldBinding fieldBinding = (FieldBinding) this.binding;
 			if (fieldBinding.isFinal()) {
 				// inside a context where allowed
-				if (!isCompound && fieldBinding.isBlankFinal() && currentScope.allowBlankFinalFieldAssignment(fieldBinding)) {
+				if (!isCompound && fieldBinding.isBlankFinal() && hasSimpleNameOrThisQualifier() && currentScope.allowBlankFinalFieldAssignment(fieldBinding)) {
 					if (flowInfo.isPotentiallyAssigned(fieldBinding)) {
 						currentScope.problemReporter().duplicateInitializationOfBlankFinalField(fieldBinding, this);
 					} else {
@@ -120,7 +121,7 @@ public FlowInfo analyseAssignment(BlockScope currentScope, FlowContext flowConte
 					else
 						currentScope.problemReporter().cannotAssignToFinalField(fieldBinding, this);
 				}
-			} else if (!isCompound && (fieldBinding.isNonNull() || fieldBinding.type.isTypeVariable())
+			} else if (!isCompound && hasSimpleNameOrThisQualifier() && (fieldBinding.isNonNull() || fieldBinding.type.isTypeVariable())
 						&& TypeBinding.equalsEquals(fieldBinding.declaringClass, currentScope.enclosingReceiverType())) { // inherited fields are not tracked here
 				// record assignment for detecting uninitialized non-null fields:
 				flowInfo.markAsDefinitelyAssigned(fieldBinding);
@@ -166,6 +167,10 @@ public FlowInfo analyseAssignment(BlockScope currentScope, FlowContext flowConte
 	return flowInfo;
 }
 
+boolean hasSimpleNameOrThisQualifier() {
+	return true;
+}
+
 @Override
 public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext, FlowInfo flowInfo) {
 	return analyseCode(currentScope, flowContext, flowInfo, true);
@@ -178,7 +183,7 @@ public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext, Fl
 			manageSyntheticAccessIfNecessary(currentScope, flowInfo, true /*read-access*/);
 			// check if reading a final blank field
 			FieldBinding fieldBinding = (FieldBinding) this.binding;
-			if (fieldBinding.isBlankFinal() && currentScope.needBlankFinalFieldInitializationCheck(fieldBinding)) {
+			if (fieldBinding.isBlankFinal() && hasSimpleNameOrThisQualifier() && currentScope.needBlankFinalFieldInitializationCheck(fieldBinding)) {
 				FlowInfo fieldInits = flowContext.getInitsForFinalBlankInitializationCheck(fieldBinding.declaringClass.original(), flowInfo);
 				if (!fieldInits.isDefinitelyAssigned(fieldBinding)) {
 					currentScope.problemReporter().uninitializedBlankFinalField(fieldBinding, this);

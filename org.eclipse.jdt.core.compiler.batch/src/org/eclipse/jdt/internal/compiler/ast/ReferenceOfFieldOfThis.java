@@ -74,6 +74,11 @@ public class ReferenceOfFieldOfThis extends SingleNameReference {
     }
 
     @Override
+    boolean hasSimpleNameOrThisQualifier() {
+    	return !(this.fieldReference.receiver instanceof QualifiedThisReference);
+    }
+
+    @Override
     public boolean isReferenceOfFieldOfThis() {
     	return true;
     }

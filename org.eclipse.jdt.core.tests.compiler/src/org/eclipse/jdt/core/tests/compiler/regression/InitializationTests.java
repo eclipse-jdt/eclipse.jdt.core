@@ -957,6 +957,30 @@ public void testIssue5593_static_negative() {
 		----------
 		""");
 }
+public void testIssue5593_assignQualified() {
+	runNegativeTest(new String[] {
+			"X.java",
+			"""
+			public class X {
+				final int x;
+				X() { X.this.x = 1; }
+			}
+			"""
+		},
+		"""
+		----------
+		1. ERROR in X.java (at line 3)
+			X() { X.this.x = 1; }
+			^^^
+		The blank final field x may not have been initialized
+		----------
+		2. ERROR in X.java (at line 3)
+			X() { X.this.x = 1; }
+			             ^
+		The final field X.x cannot be assigned
+		----------
+		""");
+}
 public static Class testClass() {
 	return InitializationTests.class;
 }
