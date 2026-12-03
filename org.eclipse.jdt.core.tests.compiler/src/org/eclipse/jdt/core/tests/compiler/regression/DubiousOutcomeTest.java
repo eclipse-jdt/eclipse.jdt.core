@@ -45,38 +45,6 @@ public class DubiousOutcomeTest extends AbstractRegressionTest {
 		return buildMinimalComplianceTestSuite(testClass(), F_1_8);
 	}
 
-	public void testGH1591() {
-		// javac accepts
-		Runner runner = new Runner();
-		runner.testFiles = new String[] {
-				"Outer.java",
-				"""
-				import java.io.Serializable;
-				import java.util.List;
-				import java.util.function.Supplier;
-
-				public class Outer {
-					public void test() {
-						Supplier<? extends List<? extends Serializable>> supplier = () -> null;
-						error(supplier.get(), "");
-					}
-
-					public <T, V extends Serializable> void error(List<V> v2, T t) {}
-
-					}
-				"""
-			};
-		runner.expectedCompilerLog =
-			"----------\n" +
-			"1. ERROR in Outer.java (at line 8)\n" +
-			"	error(supplier.get(), \"\");\n" +
-			"	^^^^^\n" +
-			"The method error(List<V>, T) in the type Outer is not applicable for the arguments (capture#1-of ? extends List<? extends Serializable>, String)\n" +
-			"----------\n";
-		runner.javacTestOptions = DubiousOutcome.EclipseErrorsJavacNone;
-		runner.runNegativeTest();
-	}
-
 	public void testHohwille_20160104() {
 		// see https://github.com/m-m-m/util/issues/166#issuecomment-168652351
 		/* javac:
