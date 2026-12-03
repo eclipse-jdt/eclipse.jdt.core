@@ -1,3 +1,6 @@
+NOTE: This file is out of date. See README-unicode.md in this folder for the current,
+step-by-step procedure (the ScannerHelper layout has changed since this was written).
+
 How to support a new unicode version in the scanner:
 
 1) Go to http://www.unicode.org/Public/
