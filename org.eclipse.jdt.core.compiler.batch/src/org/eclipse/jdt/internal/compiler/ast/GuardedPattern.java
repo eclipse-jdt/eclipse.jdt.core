@@ -104,10 +104,10 @@ public class GuardedPattern extends Pattern {
 		this.resolvedType = this.primaryPattern.resolveType(scope);
 
 		try {
-			scope.resolvingGuardExpression = true; // as guards cannot nest in the same scope, no save & restore called for
+			scope.resolvingGuardExpression = this.condition; // as guards cannot nest in the same scope, no save & restore called for
 			this.condition.resolveTypeExpectingWithBindings(this.primaryPattern.bindingsWhenTrue(), scope, TypeBinding.BOOLEAN);
 		} finally {
-			scope.resolvingGuardExpression = false;
+			scope.resolvingGuardExpression = null;
 		}
 		Constant cst = this.condition.optimizedBooleanConstant();
 		if (cst.typeID() == TypeIds.T_boolean && cst.booleanValue() == false) {

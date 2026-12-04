@@ -12115,4 +12115,28 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 				""");
 	}
 
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5846
+	// Assigning a pattern binding declared in a guard is rejected as "referenced from a guard"
+	public void testIssue5846() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				public class X {
+				        static String m(Object o, Object p) {
+				                return switch (o) {
+				                        case Integer i when p instanceof Long l && (l = l + 1) > 1 -> "big " + i;
+				                        default -> "other";
+				                };
+				        }
+
+				        public static void main(String[] args) {
+				                System.out.println(m(1, 1L));
+				        }
+				}
+				""",
+			},
+			"big 1");
+	}
+
 }
