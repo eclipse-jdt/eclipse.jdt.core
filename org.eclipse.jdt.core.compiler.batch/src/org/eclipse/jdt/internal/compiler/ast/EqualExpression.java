@@ -32,6 +32,7 @@ import org.eclipse.jdt.internal.compiler.impl.Constant;
 import org.eclipse.jdt.internal.compiler.lookup.Binding;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.FieldBinding;
+import org.eclipse.jdt.internal.compiler.lookup.IntersectionTypeBinding18;
 import org.eclipse.jdt.internal.compiler.lookup.LocalVariableBinding;
 import org.eclipse.jdt.internal.compiler.lookup.ReferenceBinding;
 import org.eclipse.jdt.internal.compiler.lookup.Scope;
@@ -39,6 +40,7 @@ import org.eclipse.jdt.internal.compiler.lookup.TagBits;
 import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
 import org.eclipse.jdt.internal.compiler.lookup.TypeConstants;
 import org.eclipse.jdt.internal.compiler.lookup.TypeIds;
+import org.eclipse.jdt.internal.compiler.lookup.TypeVariableBinding;
 
 public class EqualExpression extends BinaryExpression {
 
@@ -897,7 +899,22 @@ public class EqualExpression extends BinaryExpression {
 		return Constant.NotAConstant;
 	}
 
+	/**
+	 * Answers whether the static type is a wrapper class or {@link Number}. A type variable or capture is judged
+	 * by its class bound, an intersection by its components.
+	 */
 	private static boolean isWrapperOrNumber(TypeBinding type) {
+		if (type instanceof TypeVariableBinding typeVariable) {
+			ReferenceBinding classBound = typeVariable.superclass();
+			return classBound != null && TypeBinding.notEquals(classBound, typeVariable) && isWrapperOrNumber(classBound);
+		}
+		if (type instanceof IntersectionTypeBinding18 intersection) {
+			for (ReferenceBinding component : intersection.intersectingTypes) {
+				if (isWrapperOrNumber(component))
+					return true;
+			}
+			return false;
+		}
 		return type.isBoxedPrimitiveType()
 				|| (type instanceof ReferenceBinding referenceType
 						&& CharOperation.equals(referenceType.compoundName, TypeConstants.JAVA_LANG_NUMBER));
@@ -906,18 +923,15 @@ public class EqualExpression extends BinaryExpression {
 	/**
 	 * Answers whether a valid reference comparison compares a wrapper object (or {@link Number}) with any other
 	 * reference, or two strings that are not both compile-time constants (those are interned, JLS 3.10.5).
-	 * Type variables, captures and intersections are judged by their erasure.
 	 * Arrays are not checked: they have no value equality ({@code equals()} is identity), and comparing an
 	 * array to a sentinel such as an empty-array constant is an established idiom.
 	 */
 	private boolean isDubiousReferenceComparison(TypeBinding leftType, TypeBinding rightType) {
 		if (leftType == TypeBinding.NULL || rightType == TypeBinding.NULL)
 			return false; // comparing with null is a deliberate reference comparison
-		TypeBinding leftErasure = leftType.erasure();
-		TypeBinding rightErasure = rightType.erasure();
-		if (isWrapperOrNumber(leftErasure) || isWrapperOrNumber(rightErasure))
+		if (isWrapperOrNumber(leftType) || isWrapperOrNumber(rightType))
 			return true;
-		return leftErasure.id == TypeIds.T_JavaLangString && rightErasure.id == TypeIds.T_JavaLangString
+		return leftType.erasure().id == TypeIds.T_JavaLangString && rightType.erasure().id == TypeIds.T_JavaLangString
 				&& (this.left.constant == Constant.NotAConstant || this.right.constant == Constant.NotAConstant);
 	}
 

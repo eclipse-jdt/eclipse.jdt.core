@@ -4557,4 +4557,50 @@ public void testGH2176_boundsConstantsAndIncompatibleOperands() {
 	runner.javacTestOptions = JavacTestOptions.Excuse.EclipseWarningConfiguredAsError;
 	runner.runNegativeTest();
 }
+
+//https://github.com/eclipse-jdt/eclipse.jdt.core/issues/2176
+//wrappers behind inferred intersections, captures with a class bound, and intersection casts
+public void testGH2176_intersectionsAndCaptures() {
+	Runner runner = new Runner();
+	runner.customOptions = getCompilerOptions();
+	runner.customOptions.put(CompilerOptions.OPTION_ReportDubiousReferenceComparison, CompilerOptions.ERROR);
+	runner.testFiles = new String[] {
+			"C.java",
+			"""
+			import java.util.List;
+			abstract class C {
+				interface Box<T extends Number> { T get(); }
+				abstract <T extends Number & Comparable<T>> T read(String key);
+				boolean c1() { return read("left") == read("right"); }
+				boolean c2(Box<? extends Comparable<?>> b) { return b.get() == b.get(); }
+				boolean c4(Object o) { return (Integer & java.io.Serializable) o == o; }
+				boolean no1(List<? super Integer> l, Object o) { return l.get(0) == o; }
+				<O extends Object & java.io.Serializable> boolean no2(O a, O b) { return a == b; }
+				<T> boolean no3(T a, T b) { return a == b; }
+				<T extends Comparable<T>> boolean no4(T a, T b) { return a == b; }
+			}
+			"""
+	};
+	runner.expectedCompilerLog =
+		"""
+		----------
+		1. ERROR in C.java (at line 5)
+			boolean c1() { return read("left") == read("right"); }
+			                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+		Dubious operand types for '==': capture-Y#0-of T extends Comparable<capture-Y#0-of T>&Number and capture-Y#0-of T extends Comparable<capture-Y#0-of T>&Number are references
+		----------
+		2. ERROR in C.java (at line 6)
+			boolean c2(Box<? extends Comparable<?>> b) { return b.get() == b.get(); }
+			                                                    ^^^^^^^^^^^^^^^^^^
+		Dubious operand types for '==': capture#1-of ? extends Comparable<?> and capture#3-of ? extends Comparable<?> are references
+		----------
+		3. ERROR in C.java (at line 7)
+			boolean c4(Object o) { return (Integer & java.io.Serializable) o == o; }
+			                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+		Dubious operand types for '==': Integer & Serializable and Object are references
+		----------
+		""";
+	runner.javacTestOptions = JavacTestOptions.Excuse.EclipseWarningConfiguredAsError;
+	runner.runNegativeTest();
+}
 }
