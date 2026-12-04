@@ -12139,4 +12139,33 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 			"big 1");
 	}
 
+    // https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5845
+    // A guard that is always false but isn't a constant expression is rejected as one
+    public void testIssue5845() {
+        runConformTest(
+                new String[] {
+                    "X.java",
+                    """
+					public class X {
+					    static String m(Object o) {
+					        return switch (o) {
+					        case Float f when f == null && false -> "never";
+					        case Float f when foo() || true -> "float";
+					        case Float f -> "float 2";
+					        default -> "other";
+					        };
+					    }
+
+					    static boolean foo() {
+					    	System.out.print("foo ");
+					        return false;
+					    }
+					    public static void main(String[] args) {
+					        System.out.println(m(1.0F));
+					    }
+					}
+                    """
+                },
+                "foo float"); //$NON-NLS-1$
+    }
 }
