@@ -98,7 +98,7 @@ public void acceptModule(IModuleDescription module) {
 /**
  * @see IJavaElementRequestor
  */
-@SuppressWarnings("reference-comparison")
+@SuppressWarnings("unlikely-arg-type")
 @Override
 public void acceptType(IType type) {
 	try {
