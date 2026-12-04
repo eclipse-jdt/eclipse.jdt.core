@@ -19,6 +19,7 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.ast;
 
+import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.ASTVisitor;
 import org.eclipse.jdt.internal.compiler.codegen.BranchLabel;
 import org.eclipse.jdt.internal.compiler.codegen.CodeStream;
@@ -32,9 +33,11 @@ import org.eclipse.jdt.internal.compiler.lookup.Binding;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.FieldBinding;
 import org.eclipse.jdt.internal.compiler.lookup.LocalVariableBinding;
+import org.eclipse.jdt.internal.compiler.lookup.ReferenceBinding;
 import org.eclipse.jdt.internal.compiler.lookup.Scope;
 import org.eclipse.jdt.internal.compiler.lookup.TagBits;
 import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
+import org.eclipse.jdt.internal.compiler.lookup.TypeConstants;
 import org.eclipse.jdt.internal.compiler.lookup.TypeIds;
 
 public class EqualExpression extends BinaryExpression {
@@ -894,6 +897,12 @@ public class EqualExpression extends BinaryExpression {
 		return Constant.NotAConstant;
 	}
 
+	private static boolean isWrapperOrNumber(TypeBinding type) {
+		return type.isBoxedPrimitiveType()
+				|| (type instanceof ReferenceBinding referenceType
+						&& CharOperation.equals(referenceType.compoundName, TypeConstants.JAVA_LANG_NUMBER));
+	}
+
 	@Override
 	public TypeBinding resolveType(BlockScope scope) {
 
@@ -926,22 +935,16 @@ public class EqualExpression extends BinaryExpression {
 			}
 		}
 
-		boolean leftTypeIsNumber = new String(leftType.readableName()).equals("java.lang.Number"); //$NON-NLS-1$
-		boolean rightTypeIsNumber = new String(rightType.readableName()).equals("java.lang.Number"); //$NON-NLS-1$
-
-		// Check for dubious comparisons of references, for both wrapper types or strings.
-		// Putting primitives (or calculations) in the mix results in unboxing the wrappers to their
-		// primitives, so this only warns when both sides are wrappers. e.g. (x1 == (x2 + 1)) results in
-		// (x2 + 1) becoming a primitive, and an unboxing of x1 as well, not necessitating a warning.
-		// When comparing a reference to null the assumption is that the developer is aware of comparing
-		// references, so the comparison is not unlikely
+		// Check for dubious comparisons of references: a wrapper object (or Number) against any other
+		// reference, or two strings. When one operand is primitive (or a calculation, e.g. x1 == (x2 + 1)),
+		// the wrapper has been unboxed above and values are compared, so nothing is reported.
+		// When comparing a reference to null the developer is aware of comparing references.
 		// Arrays are not checked: they have no value equality (equals() is identity), and comparing an
 		// array to a sentinel such as an empty-array constant is an established idiom.
-		if((leftType != TypeBinding.NULL && rightType != TypeBinding.NULL) &&
-				((leftType.isBoxedPrimitiveType() && rightType.isBoxedPrimitiveType()) ||
-				(!leftType.isPrimitiveType() && (rightType.isBoxedPrimitiveType() || rightTypeIsNumber)) ||
-				((leftType.isBoxedPrimitiveType() || leftTypeIsNumber) && !rightType.isPrimitiveType()) ||
-				(leftType.id == TypeIds.T_JavaLangString && rightType.id == TypeIds.T_JavaLangString)))
+		if (leftType != TypeBinding.NULL && rightType != TypeBinding.NULL
+				&& ((isWrapperOrNumber(leftType) && !rightType.isPrimitiveType())
+					|| (isWrapperOrNumber(rightType) && !leftType.isPrimitiveType())
+					|| (leftType.id == TypeIds.T_JavaLangString && rightType.id == TypeIds.T_JavaLangString)))
 		{
 			scope.problemReporter().dubiousComparison(this, operatorToString(), leftType, rightType);
 		}
