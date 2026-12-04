@@ -11607,8 +11607,8 @@ public void unlikelyArgumentType(Expression argument, MethodBinding method, Type
 public void dubiousComparison(EqualExpression comparison, String operator, TypeBinding leftType, TypeBinding rightType) {
 	this.handle(
 			IProblem.DubiousReferenceComparison,
-			new String[] {operator, new String(leftType.shortReadableName()), new String(rightType.shortReadableName())},
 			new String[] {operator, new String(leftType.readableName()), new String(rightType.readableName())},
+			new String[] {operator, new String(leftType.shortReadableName()), new String(rightType.shortReadableName())},
 			comparison.sourceStart,
 			comparison.sourceEnd);
 }

@@ -11373,7 +11373,7 @@ public void test312_warn_options() {
 		"2. INFO in ---OUTPUT_DIR_PLACEHOLDER---/p/X.java (at line 8)\n" +
 		"	if (o.toString() == \"\"){ return null;}\n" +
 		"	    ^^^^^^^^^^^^^^^^^^\n" +
-		"Dubious operand types for '==': java.lang.String and java.lang.String are references\n" +
+		"Dubious operand types for '==': String and String are references\n" +
 		"----------\n" +
 		"3. WARNING in ---OUTPUT_DIR_PLACEHOLDER---/p/X.java (at line 8)\n" +
 		"	if (o.toString() == \"\"){ return null;}\n" +
@@ -13559,7 +13559,7 @@ public void testGitHub2176WarningEnabled(){
 		1. WARNING in ---OUTPUT_DIR_PLACEHOLDER---/X.java (at line 5)
 			return x1 == x2;
 			       ^^^^^^^^
-		Dubious operand types for '==': java.lang.Long and java.lang.Long are references
+		Dubious operand types for '==': Long and Long are references
 		----------
 		1 problem (1 warning)
 		""",
