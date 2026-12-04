@@ -2069,8 +2069,8 @@ public abstract class Scope {
 		return null;
 	}
 
-	public boolean resolvingGuardExpression() {
-		return false;
+	public Expression resolvingGuardExpression() {
+		return null;
 	}
 
 	/* API
@@ -2114,7 +2114,7 @@ public abstract class Scope {
 				int depth = 0;
 				int foundDepth = 0;
 				boolean shouldTrackOuterLocals = false;
-				boolean resolvingGuardExpression = false;
+				Expression resolvingGuardExpression = null;
 				ReferenceBinding foundActualReceiverType = null;
 				done : while (true) { // done when a COMPILATION_UNIT_SCOPE is found
 					switch (scope.kind) {
@@ -2126,7 +2126,7 @@ public abstract class Scope {
 
 							//$FALL-THROUGH$ could duplicate the code below to save a cast - questionable optimization
 						case BLOCK_SCOPE :
-							if (!resolvingGuardExpression)
+							if (resolvingGuardExpression == null)
 								resolvingGuardExpression = scope.resolvingGuardExpression();
 							LocalVariableBinding variableBinding = scope.findVariable(name);
 							// looks in this scope only
@@ -2154,9 +2154,15 @@ public abstract class Scope {
 										variableDeclaration.bits |= ASTNode.ShadowsOuterLocal;
 									}
 								}
-								if (resolvingGuardExpression && invocationSite instanceof NameReference nameReference) {
-									nameReference.bits |= ASTNode.IsUsedInPatternGuard;
-									variableBinding.tagBits |= TagBits.HasToBeEffectivelyFinal;
+								if (resolvingGuardExpression != null && invocationSite instanceof NameReference nameReference) {
+								   AbstractVariableDeclaration decl = variableBinding.declaration;
+								   boolean declaredInGuard = decl != null
+								   		&& decl.sourceStart >= resolvingGuardExpression.sourceStart
+								   		&& decl.sourceEnd <= resolvingGuardExpression.sourceEnd;
+								   if (!declaredInGuard) {
+										nameReference.bits |= ASTNode.IsUsedInPatternGuard;
+										variableBinding.tagBits |= TagBits.HasToBeEffectivelyFinal;
+									}
 								}
 								return variableBinding;
 							}

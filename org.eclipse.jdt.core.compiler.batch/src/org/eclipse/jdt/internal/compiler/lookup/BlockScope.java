@@ -70,7 +70,7 @@ public class BlockScope extends Scope {
 	// annotation support
 	public boolean insideTypeDeclarationAnnotations = false;
 	public Statement blockStatement;
-	public boolean resolvingGuardExpression = false;
+	public Expression resolvingGuardExpression = null;
 
     private boolean reparentLocals = false;
 
@@ -1418,7 +1418,7 @@ public void reportClashingDeclarations(LocalVariableBinding [] left, LocalVariab
 }
 
 @Override
-public boolean resolvingGuardExpression() {
+public Expression resolvingGuardExpression() {
 	return this.resolvingGuardExpression;
 }
 }
