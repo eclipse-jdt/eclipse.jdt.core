@@ -4380,7 +4380,7 @@ public void testGH2167() {
 					    java.io.Serializable x2 = 12346L;
 					    return x1 == x2;
 					}
-					public boolean a11() {
+					public boolean no_error_array() {
 						String[] x1 = new String[]{"a", "b"};
 					    String[] x2 = new String[]{"a", "b"};
 					    return x1 == x2;
@@ -4470,10 +4470,6 @@ public void testGH2167() {
 				       ^^^^^^^^
 			Dubious operand types for '==': java.lang.Number and java.io.Serializable are references
 			----------
-			11. ERROR in A.java (at line 55)
-				return x1 == x2;
-				       ^^^^^^^^
-			Dubious operand types for '==': java.lang.String[] and java.lang.String[] are references
 			""";
 	runner.javacTestOptions = JavacTestOptions.Excuse.EclipseWarningConfiguredAsError;
 	runner.runNegativeTest();

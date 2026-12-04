@@ -935,11 +935,13 @@ public class EqualExpression extends BinaryExpression {
 		// (x2 + 1) becoming a primitive, and an unboxing of x1 as well, not necessitating a warning.
 		// When comparing a reference to null the assumption is that the developer is aware of comparing
 		// references, so the comparison is not unlikely
+		// Arrays are not checked: they have no value equality (equals() is identity), and comparing an
+		// array to a sentinel such as an empty-array constant is an established idiom.
 		if((leftType != TypeBinding.NULL && rightType != TypeBinding.NULL) &&
 				((leftType.isBoxedPrimitiveType() && rightType.isBoxedPrimitiveType()) ||
 				(!leftType.isPrimitiveType() && (rightType.isBoxedPrimitiveType() || rightTypeIsNumber)) ||
 				((leftType.isBoxedPrimitiveType() || leftTypeIsNumber) && !rightType.isPrimitiveType()) ||
-				(leftType.id == rightType.id && (leftType.id == TypeIds.T_JavaLangString || leftType.isArrayType()))))
+				(leftType.id == TypeIds.T_JavaLangString && rightType.id == TypeIds.T_JavaLangString)))
 		{
 			scope.problemReporter().dubiousComparison(this, operatorToString(), leftType, rightType);
 		}
