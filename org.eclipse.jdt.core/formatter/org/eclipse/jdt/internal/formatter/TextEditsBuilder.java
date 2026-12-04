@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2014, 2023 Mateusz Matela and others.
+ * Copyright (c) 2014, 2025 Mateusz Matela and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -10,21 +10,23 @@
  *
  * Contributors:
  *     Mateusz Matela <mateusz.matela@gmail.com> - [formatter] Formatter does not format Java code correctly, especially when max line width is set - https://bugs.eclipse.org/303519
+ *     IBM Corporation - Markdown support
  *******************************************************************************/
 package org.eclipse.jdt.internal.formatter;
 
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.TokenNameCOMMENT_LINE;
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.TokenNameCOMMENT_BLOCK;
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.TokenNameCOMMENT_JAVADOC;
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.TokenNameNotAToken;
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.TokenNameStringLiteral;
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.TokenNameTextBlock;
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.TokenNameWHITESPACE;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNameCOMMENT_BLOCK;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNameCOMMENT_JAVADOC;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNameCOMMENT_LINE;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNameCOMMENT_MARKDOWN;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNameNotAToken;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNameStringLiteral;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNameTextBlock;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNameWHITESPACE;
+import static org.eclipse.jdt.internal.formatter.TokenManager.ANY;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-
 import org.eclipse.jdt.internal.compiler.parser.ScannerHelper;
 import org.eclipse.jdt.internal.formatter.Token.WrapMode;
 import org.eclipse.jdt.internal.formatter.Token.WrapPolicy;
@@ -88,16 +90,18 @@ public class TextEditsBuilder extends TokenTraverser {
 			int sourceStart = this.tm.get(0).originalStart;
 
 			if (start > sourceStart) {
-				Token token = this.tm.get(this.tm.findIndex(start, -1, false));
-				if ((token.tokenType == TokenNameCOMMENT_BLOCK || token.tokenType == TokenNameCOMMENT_JAVADOC)
+				Token token = this.tm.get(this.tm.findIndex(start, ANY, false));
+				if ((token.tokenType == TokenNameCOMMENT_BLOCK || token.tokenType == TokenNameCOMMENT_JAVADOC
+						|| token.tokenType == TokenNameCOMMENT_MARKDOWN)
 						&& start <= token.originalEnd) {
 					start = token.originalStart;
 				}
 			}
 
 			if (end > start && end > sourceStart) {
-				Token token = this.tm.get(this.tm.findIndex(end, -1, false));
-				if ((token.tokenType == TokenNameCOMMENT_BLOCK || token.tokenType == TokenNameCOMMENT_JAVADOC)
+				Token token = this.tm.get(this.tm.findIndex(end, ANY, false));
+				if ((token.tokenType == TokenNameCOMMENT_BLOCK || token.tokenType == TokenNameCOMMENT_JAVADOC
+						|| token.tokenType == TokenNameCOMMENT_MARKDOWN )
 						&& end < token.originalEnd) {
 					end = token.originalEnd;
 				}
@@ -188,7 +192,9 @@ public class TextEditsBuilder extends TokenTraverser {
 			return;
 		}
 
-		boolean isTextBlock = token != null && token.tokenType == TokenNameTextBlock;
+		Token parentToken = this.parent.tm.get(this.parentTokenIndex);
+		boolean isTextBlock = parentToken.tokenType == TokenNameTextBlock;
+		boolean isMarkdown = parentToken.tokenType == TokenNameCOMMENT_MARKDOWN;
 		this.parent.counter = this.counter;
 		this.parent.bufferLineSeparator(null, false);
 		if (!(isTextBlock && emptyLine && !this.options.indent_empty_lines))
@@ -199,30 +205,39 @@ public class TextEditsBuilder extends TokenTraverser {
 			return;
 		if (token != null && token.tokenType == TokenNameNotAToken)
 			return; // this is an unformatted block comment, don't force asterisk
-		if (getNext() == null && !emptyLine)
-			return; // this is the last token of block comment, asterisk is included
-
-		boolean asteriskFound = false;
+		if (getNext() == null && !emptyLine) {
+			if (isMarkdown) {
+				this.buffer.append("/// "); //$NON-NLS-1$
+			}
+			return;
+		}
+		boolean markerCharFound = false;
 		int searchLimit = token != null ? token.originalStart : this.sourceLimit;
+
+		char markerChar = isMarkdown ? '/' : '*';
 		for (int i = this.counter; i < searchLimit; i++) {
 			char c = this.source.charAt(i);
-			if (c == '*') {
-				this.buffer.append(' ');
+			if (c == markerChar) {
+				if (!isMarkdown)
+					this.buffer.append(' ');
 				flushBuffer(i);
-				while (i + 1 < this.sourceLimit && this.source.charAt(i + 1) == '*')
+				while (i + 1 < this.sourceLimit && this.source.charAt(i + 1) == markerChar)
 					i++;
 				this.counter = i + 1;
 				c = this.source.charAt(i + 1);
 				if ((c != '\r' && c != '\n') || !emptyLine)
 					this.buffer.append(' ');
-				asteriskFound = true;
+				markerCharFound = true;
 				break;
 			}
 			if (!ScannerHelper.isWhitespace(c))
 				break;
 		}
-		if (!asteriskFound)
-			this.buffer.append(" * "); //$NON-NLS-1$
+
+		if (!markerCharFound) {
+			this.buffer.append(isMarkdown ? "/// " : " * "); //$NON-NLS-1$ //$NON-NLS-2$
+		}
+
 	}
 
 	private void bufferIndent(Token token, int index) {
@@ -353,7 +368,12 @@ public class TextEditsBuilder extends TokenTraverser {
 			}
 			if (this.currentRegion == this.regions.size() - 1
 					|| this.regions.get(this.currentRegion + 1).getOffset() > currentPosition) {
-				this.edits.add(getReplaceEdit(this.counter, currentPosition, buffered, region));
+				if (this.parent == null || this.parent.getCurrent() == null || this.parent.getCurrent().tokenType != TokenNameTextBlock
+						|| region.getOffset() <= this.parent.getCurrent().originalStart) {
+					this.edits.add(getReplaceEdit(this.counter, currentPosition, buffered, region));
+				}
+				if (this.currentRegion < this.regions.size())
+					checkTextBlockClosingQuotes(currentPosition, this.regions.get(this.currentRegion));
 				break;
 			}
 
@@ -374,8 +394,44 @@ public class TextEditsBuilder extends TokenTraverser {
 			buffered = buffered.substring(bestSplit);
 			this.counter = regionEnd;
 		}
+		if (sourceMatch && this.currentRegion < this.regions.size()) {
+			checkTextBlockClosingQuotes(currentPosition, this.regions.get(this.currentRegion));
+		}
 		this.buffer.setLength(0);
 		this.counter = currentPosition;
+	}
+
+	private void checkTextBlockClosingQuotes(int position, IRegion region) {
+		Token token = this.getCurrent();
+		if (token == null) return;
+		if (position < region.getOffset() || position >= (region.getOffset() + region.getLength())) return;
+		String closingQuotes = "\"\"\""; //$NON-NLS-1$
+		// We need to check if we need to add the newline to the closing quotes when the option is enabled
+		// Since the buffer is flushed for the whole textblock first, and then for the internal structure,
+		// we want to make sure that this is not the whole textblock. Then we check that the parent text block
+		// token has indicated a needed replace.
+		if (this.options.put_text_block_quotes_on_new_line && !(token instanceof TokenTextBlock)
+				&& this.parent != null
+				&& this.parent.getCurrent() instanceof TokenTextBlock tokenTextBlock
+				&& tokenTextBlock.hasReplace()) {
+			String stringToCheck = this.source.substring(position, token.originalEnd + 1);
+			int splitPlace = stringToCheck.indexOf(closingQuotes);
+			if (splitPlace > 0) {
+				// There is no new line because it is already present in the buffer field.
+				String newBuffer = getClosingQuotesBuffer(this.buffer.toString());
+				this.edits.add(getReplaceEdit(position + splitPlace, position + splitPlace,
+						'\\' + newBuffer, region));
+			}
+		}
+		return;
+	}
+
+	private String getClosingQuotesBuffer(String curBuffer) {
+		// FOr the closing quote buffer, we want to ensure that there is only a single newline.
+		// But this can't be the case if the line before the last contains an extra newline (one or more).
+		// So we need to strip any extra newline.
+		StringBuilder newBuffer = new StringBuilder (this.options.line_separator + curBuffer.replace(this.options.line_separator, "")); //$NON-NLS-1$
+		return newBuffer.toString();
 	}
 
 	private ReplaceEdit getReplaceEdit(int editStart, int editEnd, String text, IRegion region) {

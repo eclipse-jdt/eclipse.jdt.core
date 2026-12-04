@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2014 IBM Corporation and others.
+ * Copyright (c) 2000, 2025 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -13,11 +13,10 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.tests.compiler.regression;
 
-import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
-
 import junit.framework.Test;
 
 @SuppressWarnings({ "rawtypes" })
+@RunJavac
 public class AssertionTest extends AbstractRegressionTest {
 //	 Static initializer to specify tests subset using TESTS_* static variables
 //	 All specified tests which does not belong to the class are skipped...
@@ -31,7 +30,7 @@ public class AssertionTest extends AbstractRegressionTest {
 	}
 
 	public static Test suite() {
-		return buildMinimalComplianceTestSuite(testClass(), F_1_4);
+		return buildMinimalComplianceTestSuite(testClass(), FIRST_SUPPORTED_JAVA_VERSION);
 	}
 
 	public static Class testClass() {
@@ -624,8 +623,6 @@ public class AssertionTest extends AbstractRegressionTest {
 			"----------\n");
 	}
 	public void test023() {
-		if (this.complianceLevel < ClassFileConstants.JDK1_8)
-			return;
 		this.runConformTest(new String[] {"X.java",
 				"interface Foo {\n" +
 				"  default Object test(Object a) {\n" +
@@ -639,5 +636,85 @@ public class AssertionTest extends AbstractRegressionTest {
 				"		System.out.println(\"Hello\");\n" +
 				"	}\n" +
 				"}\n"}, "Hello");
+	}
+	public void testVoidAssertion() {
+		runNegativeTest(new String[] {
+				"X.java",
+				"""
+				public class X {
+					void v() {}
+					void m() {
+						assert v();
+					}
+					void n(boolean f) {
+						assert f : v();
+					}
+				}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in X.java (at line 4)
+				assert v();
+				       ^^^
+			Type mismatch: cannot convert from void to boolean
+			----------
+			2. ERROR in X.java (at line 7)
+				assert f : v();
+				           ^^^
+			This expression yields no value
+			----------
+			""");
+	}
+
+	public void testAssertionWithCustomException() {
+		Runner runner = new Runner();
+		runner.testFiles = new String[] {
+			"X.java",
+			"""
+			public class X {
+				void m(boolean f) {
+					assert f : new IllegalArgumentException("f should be true");
+				}
+				public static void main(String... args) throws Throwable {
+					try {
+						new X().m(false);
+					} catch (AssertionError ae) {
+						try {
+							throw ae.getCause();
+						} catch (IllegalArgumentException iae) {
+							System.out.print(iae.getMessage());
+						}
+					}
+				}
+			}
+			"""};
+		runner.expectedOutputString = "f should be true";
+		runner.vmArguments = new String[] {"-ea"};
+		runner.runConformTest();
+	}
+
+	public void testVoidSynchronized() {
+		runNegativeTest(new String[] {
+				"X.java",
+				"""
+				public class X {
+					void v() {}
+					void m() {
+						synchronized(v()) {
+							System.out.print(1);
+						}
+					}
+				}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in X.java (at line 4)
+				synchronized(v()) {
+				             ^^^
+			This expression yields no value
+			----------
+			""");
 	}
 }

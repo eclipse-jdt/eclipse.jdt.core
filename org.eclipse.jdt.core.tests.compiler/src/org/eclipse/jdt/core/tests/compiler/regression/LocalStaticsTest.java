@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2020, 2021 IBM Corporation and others.
+ * Copyright (c) 2020, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License v1.0
  * which accompanies this distribution, and is available at
@@ -15,14 +15,12 @@ package org.eclipse.jdt.core.tests.compiler.regression;
 import java.io.File;
 import java.io.IOException;
 import java.util.Map;
-
+import junit.framework.Test;
 import org.eclipse.jdt.core.ToolFactory;
 import org.eclipse.jdt.core.tests.util.Util;
 import org.eclipse.jdt.core.util.ClassFileBytesDisassembler;
 import org.eclipse.jdt.core.util.ClassFormatException;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
-
-import junit.framework.Test;
 
 public class LocalStaticsTest extends AbstractRegressionTest {
 
@@ -1417,10 +1415,10 @@ public class LocalStaticsTest extends AbstractRegressionTest {
 					" }"
 				},
 				"----------\n" +
-				"1. ERROR in X.java (at line 14)\n" +
-				"	c1.checkWhitespace(i);\n" +
-				"	                   ^\n" +
-				"Local variable i defined in an enclosing scope must be final or effectively final\n" +
+				"1. ERROR in X.java (at line 12)\n" +
+				"	for (int i = 1; i < args.length; i++) {\n" +
+				"	                                 ^\n" +
+				"Local variable i is required to be final or effectively final based on its usage\n" +
 				"----------\n");
 	}
 	public void testBug566774_004() {
@@ -1448,17 +1446,17 @@ public class LocalStaticsTest extends AbstractRegressionTest {
 						" }\n"+
 						" }"
 					},
-					"----------\n" +
-					"1. ERROR in X.java (at line 6)\n" +
-					"	String arg = args[x];\n" +
-					"	             ^^^^\n" +
-					"Cannot make a static reference to the non-static variable args\n" +
-					"----------\n" +
-					"2. ERROR in X.java (at line 16)\n" +
-					"	c2.checkFlag(i);\n" +
-					"	             ^\n" +
-					"Local variable i defined in an enclosing scope must be final or effectively final\n" +
-					"----------\n");
+				"----------\n" +
+				"1. ERROR in X.java (at line 6)\n" +
+				"	String arg = args[x];\n" +
+				"	             ^^^^\n" +
+				"Cannot make a static reference to the non-static variable args\n" +
+				"----------\n" +
+				"2. ERROR in X.java (at line 14)\n" +
+				"	for (int i = 1; i < args.length; i++) {\n" +
+				"	                                 ^\n" +
+				"Local variable i is required to be final or effectively final based on its usage\n" +
+				"----------\n");
 	}
 	public void testBug572994_001() {
 		runNegativeTest(
@@ -1706,5 +1704,113 @@ public class LocalStaticsTest extends AbstractRegressionTest {
 			"Hi from Test\n" +
 			"Hi from MyTest\n" +
 			"Hi from EnumTester");
+	}
+	// ECJ reports about non-existing modifiers on a local class in a switch expression
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4584
+	public void testIssue4584() throws Exception {
+		runConformTest(
+			new String[] {
+					"X.java",
+					"""
+					public interface X {
+					    int i = switch (0) {
+					        case 2 -> {
+					            class ParentLocal { // This is rejected
+					            }
+					            yield 1;
+					        }
+					        default -> {
+					            yield 0;
+					        }
+					    };
+					    public static void main(String [] args) {
+					        System.out.println("OK!");
+					    }
+					}
+					"""
+				},
+			"OK!");
+	}
+	// JLS 16 8.1.3: an inner class (here an anonymous class) may declare static members.
+	public void testIssue2860StaticMembersInAnonymousClass() throws Exception {
+		runConformTest(
+			new String[] {
+					"X.java",
+					"""
+					public class X {
+					  public void m() {
+					    Object o = new Object() {
+					      private record Foo() {}
+					      private static class Foo2 {}
+					      private class Foo3 {}
+					      Foo f = new Foo();
+					      Foo2 f2 = new Foo2();
+					      Foo3 f3 = new Foo3();
+					    };
+					    System.out.println(o != null);
+					  }
+					  public static void main(String[] args) {
+					    new X().m();
+					  }
+					}
+					"""
+				},
+			"true");
+	}
+	// JLS 16 8.1.3: an inner class (here a named local class) may declare static members.
+	public void testIssue2860StaticMembersInLocalClass() throws Exception {
+		runConformTest(
+			new String[] {
+					"X.java",
+					"""
+					public class X {
+					  public void m() {
+					    class Local {
+					      private record Foo() {}
+					      private static class Foo2 {}
+					      private class Foo3 {}
+					      void use() {
+					        Foo f = new Foo();
+					        Foo2 f2 = new Foo2();
+					        Foo3 f3 = new Foo3();
+					        System.out.println(f != null && f2 != null && f3 != null);
+					      }
+					    }
+					    new Local().use();
+					  }
+					  public static void main(String[] args) {
+					    new X().m();
+					  }
+					}
+					"""
+				},
+			"true");
+	}
+	// A static class member of a local/anonymous class is illegal before source 16.
+	public void testIssue2860StaticMembersInLocalClassPre16() throws Exception {
+		Map<String, String> options = getCompilerOptions();
+		options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
+		options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
+		options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
+		this.runNegativeTest(
+			new String[] {
+					"X.java",
+					"public class X {\n"+
+					"  public void m() {\n"+
+					"    class Local {\n"+
+					"      static class Foo2 {}\n"+
+					"    }\n"+
+					"  }\n"+
+					"}\n"
+				},
+			"----------\n" +
+			"1. ERROR in X.java (at line 4)\n" +
+			"	static class Foo2 {}\n" +
+			"	             ^^^^\n" +
+			"Illegal modifier for the local class Foo2; only abstract or final is permitted\n" +
+			"----------\n",
+			null,
+			true,
+			options);
 	}
 }

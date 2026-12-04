@@ -13,6 +13,8 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.codeassist.impl;
 
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.*;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 
@@ -22,53 +24,15 @@ import java.util.Arrays;
 
 import java.util.HashSet;
 import java.util.List;
-
 import org.eclipse.jdt.core.compiler.InvalidInputException;
 import org.eclipse.jdt.internal.compiler.ASTVisitor;
 import org.eclipse.jdt.internal.compiler.CompilationResult;
-import org.eclipse.jdt.internal.compiler.ast.ASTNode;
-import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.AbstractVariableDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.Annotation;
-import org.eclipse.jdt.internal.compiler.ast.Block;
-import org.eclipse.jdt.internal.compiler.ast.CaseStatement;
-import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.EmptyStatement;
-import org.eclipse.jdt.internal.compiler.ast.ExplicitConstructorCall;
-import org.eclipse.jdt.internal.compiler.ast.Expression;
-import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ForeachStatement;
-import org.eclipse.jdt.internal.compiler.ast.ImportReference;
-import org.eclipse.jdt.internal.compiler.ast.Initializer;
-import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
-import org.eclipse.jdt.internal.compiler.ast.LocalDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.MessageSend;
-import org.eclipse.jdt.internal.compiler.ast.MethodDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ModuleDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ModuleReference;
-import org.eclipse.jdt.internal.compiler.ast.NameReference;
-import org.eclipse.jdt.internal.compiler.ast.RequiresStatement;
-import org.eclipse.jdt.internal.compiler.ast.Statement;
-import org.eclipse.jdt.internal.compiler.ast.SuperReference;
-import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.TypePattern;
-import org.eclipse.jdt.internal.compiler.ast.TypeReference;
+import org.eclipse.jdt.internal.compiler.ast.*;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.lookup.Binding;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.ExtraCompilerModifiers;
-import org.eclipse.jdt.internal.compiler.parser.Parser;
-import org.eclipse.jdt.internal.compiler.parser.RecoveredBlock;
-import org.eclipse.jdt.internal.compiler.parser.RecoveredElement;
-import org.eclipse.jdt.internal.compiler.parser.RecoveredExportsStatement;
-import org.eclipse.jdt.internal.compiler.parser.RecoveredField;
-import org.eclipse.jdt.internal.compiler.parser.RecoveredInitializer;
-import org.eclipse.jdt.internal.compiler.parser.RecoveredLocalVariable;
-import org.eclipse.jdt.internal.compiler.parser.RecoveredMethod;
-import org.eclipse.jdt.internal.compiler.parser.RecoveredStatement;
-import org.eclipse.jdt.internal.compiler.parser.RecoveredType;
-import org.eclipse.jdt.internal.compiler.parser.RecoveredUnit;
+import org.eclipse.jdt.internal.compiler.parser.*;
 import org.eclipse.jdt.internal.compiler.problem.AbortCompilation;
 import org.eclipse.jdt.internal.compiler.problem.ProblemReporter;
 public abstract class AssistParser extends Parser {
@@ -82,7 +46,7 @@ public abstract class AssistParser extends Parser {
 	int[] blockStarts = new int[30];
 
 	// the previous token read by the scanner
-	protected int previousToken;
+	protected TerminalToken previousToken = TokenNameNotAToken;
 
 	// the index in the identifier stack of the previous identifier
 	protected int previousIdentifierPtr;
@@ -140,7 +104,7 @@ public abstract class AssistParser extends Parser {
 	static class ResumeState {
 		AssistParser parser;
 		int scannerCurrentPosition;
-		int currentToken;
+		TerminalToken currentToken;
 	}
 
 	ResumeState lastResumeState;
@@ -148,7 +112,7 @@ public abstract class AssistParser extends Parser {
 
 	public int cursorLocation = Integer.MAX_VALUE;
 
-	protected static final int[] RECOVERY_TOKENS = { TokenNameSEMICOLON, TokenNameRPAREN, TokenNameRBRACE, TokenNameRBRACKET, TokenNameCOLON};
+	protected static final TerminalToken[] RECOVERY_TOKENS = { TokenNameSEMICOLON, TokenNameRPAREN, TokenNameRBRACE, TokenNameRBRACKET, TokenNameCOLON};
 
 
 public AssistParser(ProblemReporter problemReporter) {
@@ -408,7 +372,7 @@ public RecoveredElement buildInitialRecoveryState(){
 		 if (isIndirectlyInsideLambdaExpression())
 			 this.ignoreNextClosingBrace = true;
 		 else
-			 this.currentToken = 0; // closing brace has already been taken care of
+			 this.currentToken = TokenNameNotAToken; // closing brace has already been taken care of
 	}
 
 	/* might need some extra block (after the last reduced node) */
@@ -566,7 +530,12 @@ protected boolean triggerRecoveryUponLambdaClosure(Statement statement, boolean 
 	} else {
 		statementEnd = statement.sourceEnd;
 	}
+	boolean insideType = false;
 	for (int i = this.elementPtr; i >= 0; --i) {
+		if (this.elementKindStack[i] == K_TYPE_DELIMITER) {
+			insideType = true;
+			break;
+		}
 		if (this.elementKindStack[i] != K_LAMBDA_EXPRESSION_DELIMITER)
 			continue;
 		LambdaExpression expression = (LambdaExpression) this.elementObjectInfoStack[i];
@@ -657,7 +626,7 @@ protected boolean triggerRecoveryUponLambdaClosure(Statement statement, boolean 
 			}
 		}
 	}
-	if (this.snapShotPtr > -1)
+	if (this.snapShotPtr > -1 && !insideType)
 		popSnapShot();
 	return lambdaClosed;
 }
@@ -893,7 +862,7 @@ protected void consumeModuleHeader() {
 	if (this.currentElement != null){
 		this.lastCheckPoint = typeDecl.bodyStart;
 		this.currentElement = this.currentElement.add(typeDecl, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	}
 }
 
@@ -931,7 +900,7 @@ protected void consumeOpenBlock() {
 						stackLength);
 			}
 			this.stack[this.stateStackTop++] = this.unstackedAct; // transition to Block ::= OpenBlock  .LBRACE BlockStatementsopt RBRACE
-			this.stack[this.stateStackTop] = tAction(this.unstackedAct, this.currentToken); // transition to Block ::= OpenBlock LBRACE  .BlockStatementsopt RBRACE
+			this.stack[this.stateStackTop] = tAction(this.unstackedAct, this.currentToken.tokenNumber()); // transition to Block ::= OpenBlock LBRACE  .BlockStatementsopt RBRACE
 			commit();
 			this.stateStackTop -= 2;
 		}
@@ -1070,8 +1039,9 @@ protected void consumeRestoreDiet() {
 	}
 }
 @Override
-protected void consumeSingleStaticImportDeclarationName() {
-	// SingleTypeImportDeclarationName ::= 'import' 'static' Name
+protected void consumeSingleModifierImportDeclarationName(int modifier) {
+	// SingleStaticImportDeclarationName ::= 'import' 'static' Name RejectTypeAnnotations
+	// SingleModuleImportDeclarationName ::= 'import' 'module' Name RejectTypeAnnotations
 	/* push an ImportRef build from the last name
 	stored in the identifier stack. */
 
@@ -1079,13 +1049,16 @@ protected void consumeSingleStaticImportDeclarationName() {
 
 	/* no need to take action if not inside assist identifiers */
 	if ((index = indexOfAssistIdentifier()) < 0) {
-		super.consumeSingleStaticImportDeclarationName();
+		super.consumeSingleModifierImportDeclarationName(modifier);
 		return;
 	}
 	/* retrieve identifiers subset and whole positions, the assist node positions
 		should include the entire replaced source. */
 	int length = this.identifierLengthStack[this.identifierLengthPtr];
-	char[][] subset = identifierSubSet(index+1); // include the assistIdentifier
+	int subsetLength = modifier == ClassFileConstants.AccStatic
+							? index + 1 // include the assistIdentifier
+							: length; // segments of a module name have no semantic relevance, use the entire name
+	char[][] subset = identifierSubSet(subsetLength);
 	this.identifierLengthPtr--;
 	this.identifierPtr -= length;
 	long[] positions = new long[length];
@@ -1097,7 +1070,7 @@ protected void consumeSingleStaticImportDeclarationName() {
 		length);
 
 	/* build specific assist node on import statement */
-	ImportReference reference = createAssistImportReference(subset, positions, ClassFileConstants.AccStatic);
+	ImportReference reference = createAssistImportReference(subset, positions, modifier);
 	this.assistNode = reference;
 	this.lastCheckPoint = reference.sourceEnd + 1;
 
@@ -1117,7 +1090,7 @@ protected void consumeSingleStaticImportDeclarationName() {
 	if (this.currentElement != null){
 		this.lastCheckPoint = reference.declarationSourceEnd+1;
 		this.currentElement = this.currentElement.add(reference, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		this.restartRecovery = true; // used to avoid branching back into the regular automaton
 	}
 }
@@ -1176,7 +1149,7 @@ protected void consumeSingleTargetModuleName() {
 		// TODO
 		this.lastCheckPoint = reference.sourceEnd+1;
 		this.currentElement = ((RecoveredExportsStatement) this.currentElement).add(reference, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		//this.restartRecovery = true; // used to avoid branching back into the regular automaton
 	}
 
@@ -1217,7 +1190,7 @@ protected void consumeSingleRequiresModuleName() {
 	if (this.currentElement != null){
 		this.lastCheckPoint = req.declarationSourceEnd + 1;
 		this.currentElement = this.currentElement.add(req, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	}
 
 }
@@ -1270,7 +1243,7 @@ protected void consumeSingleTypeImportDeclarationName() {
 	if (this.currentElement != null){
 		this.lastCheckPoint = reference.declarationSourceEnd+1;
 		this.currentElement = this.currentElement.add(reference, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		this.restartRecovery = true; // used to avoid branching back into the regular automaton
 	}
 }
@@ -1325,7 +1298,7 @@ protected void consumeStaticImportOnDemandDeclarationName() {
 	if (this.currentElement != null){
 		this.lastCheckPoint = reference.declarationSourceEnd+1;
 		this.currentElement = this.currentElement.add(reference, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		this.restartRecovery = true; // used to avoid branching back into the regular automaton
 	}
 }
@@ -1339,7 +1312,7 @@ protected void consumeStaticOnly() {
 	super.consumeStaticOnly();
 	pushOnElementStack(K_METHOD_DELIMITER);
 }
-private void adjustBracket(int token) {
+private void adjustBracket(TerminalToken token) {
 	switch (token) {
 		case TokenNameLPAREN :
 		case TokenNameLBRACE:
@@ -1351,10 +1324,12 @@ private void adjustBracket(int token) {
 		case TokenNameRPAREN:
 			this.bracketDepth--;
 			break;
+		default:
+			break;
 	}
 }
 @Override
-protected void consumeToken(int token) {
+protected void consumeToken(TerminalToken token) {
 	super.consumeToken(token);
 
 	if(this.isFirst) {
@@ -1386,6 +1361,8 @@ protected void consumeToken(int token) {
 							this.pushOnElementStack(K_SELECTOR, this.identifierPtr);
 						}
 						break;
+					default:
+						break;
 				}
 				break;
 			case TokenNameLBRACE:
@@ -1396,6 +1373,8 @@ protected void consumeToken(int token) {
 					}
 				}
 				break;
+			default:
+				break;
 		}
 	} else if (isInsideModuleInfo()) {
 		adjustBracket(token);
@@ -1405,6 +1384,8 @@ protected void consumeToken(int token) {
 				if(topKnownElementKind(ASSIST_PARSER) == K_TYPE_DELIMITER) {
 					popElement(K_TYPE_DELIMITER);
 				}
+				break;
+			default:
 				break;
 		}
 	}
@@ -1464,7 +1445,7 @@ protected void consumeTypeImportOnDemandDeclarationName() {
 	if (this.currentElement != null){
 		this.lastCheckPoint = reference.declarationSourceEnd+1;
 		this.currentElement = this.currentElement.add(reference, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		this.restartRecovery = true; // used to avoid branching back into the regular automaton
 	}
 }
@@ -1503,13 +1484,13 @@ protected void flushElementStack() {
  * Build specific type reference nodes in case the cursor is located inside the type reference
  */
 @Override
-protected TypeReference getTypeReference(int dim) {
+protected TypeReference constructTypeReference(int dim) {
 
 	int index;
 
 	/* no need to take action if not inside completed identifiers */
 	if ((index = indexOfAssistIdentifier(true)) < 0) {
-		return super.getTypeReference(dim);
+		return super.constructTypeReference(dim);
 	}
 	int length = this.identifierLengthStack[this.identifierLengthPtr];
 	TypeReference reference;
@@ -1984,38 +1965,11 @@ public void parseBlockStatements(ConstructorDeclaration cd, CompilationUnitDecla
 
 	// attach the statements as we might be searching for a reference to a local type
 	cd.explicitDeclarations = this.realBlockStack[this.realBlockPtr--];
-	int length;
-	if ((length = this.astLengthStack[this.astLengthPtr--]) != 0) {
-		this.astPtr -= length;
-		if (this.astStack[this.astPtr + 1] instanceof ExplicitConstructorCall)
-			//avoid a isSomeThing that would only be used here BUT what is faster between two alternatives ?
-			{
-			System.arraycopy(
-				this.astStack,
-				this.astPtr + 2,
-				cd.statements = new Statement[length - 1],
-				0,
-				length - 1);
-			cd.constructorCall = (ExplicitConstructorCall) this.astStack[this.astPtr + 1];
-		} else { //need to add explicitly the super();
-			System.arraycopy(
-				this.astStack,
-				this.astPtr + 1,
-				cd.statements = new Statement[length],
-				0,
-				length);
-			cd.constructorCall = SuperReference.implicitSuperConstructorCall();
-		}
-	} else {
-		cd.constructorCall = SuperReference.implicitSuperConstructorCall();
-		if (!containsComment(cd.bodyStart, cd.bodyEnd)) {
-			cd.bits |= ASTNode.UndocumentedEmptyBlock;
-		}
-	}
-
-	if (cd.constructorCall.sourceEnd == 0) {
-		cd.constructorCall.sourceEnd = cd.sourceEnd;
-		cd.constructorCall.sourceStart = cd.sourceStart;
+	int length = this.astLengthStack[this.astLengthPtr--];
+	this.astPtr -= length;
+	cd.buildBody(this.astStack, this.astPtr + 1, length, this.options);
+	if (length == 0 && !containsComment(cd.bodyStart, cd.bodyEnd)) {
+		cd.bits |= ASTNode.UndocumentedEmptyBlock;
 	}
 }
 /**
@@ -2348,7 +2302,7 @@ protected void shouldStackAssistNode() {
 	// Not relevant here.
 }
 
-protected int getNextToken() {
+protected TerminalToken getNextToken() {
 	try {
 		return this.scanner.getNextToken();
 	} catch (InvalidInputException e) {
@@ -2360,7 +2314,7 @@ protected abstract AssistParser createSnapShotParser();
 
 // We get here on real syntax error or syntax error triggered by fake EOF at completion site, never due to triggered recovery.
 protected int fallBackToSpringForward(Statement unused) {
-	int nextToken;
+	TerminalToken nextToken;
 	int automatonState = automatonState();
 
 	// If triggered fake EOF at completion site, see if the real next token would have passed muster.
@@ -2392,7 +2346,7 @@ protected int fallBackToSpringForward(Statement unused) {
 			ignoreNextClosingBrace(); // having ungotten it, recoveryTokenCheck will see this again.
 	}
 	// OK, next token is no good to resume "in place", attempt some local repair.
-	for (int token : RECOVERY_TOKENS) {
+	for (TerminalToken token : RECOVERY_TOKENS) {
 		if (automatonWillShift(token, automatonState)) {
 			this.currentToken = token;
 			return RESUME;
@@ -2457,8 +2411,6 @@ protected int resumeAfterRecovery() {
 	this.genericsIdentifiersLengthPtr = -1;
 	this.genericsLengthPtr = -1;
 	this.genericsPtr = -1;
-
-	this.valueLambdaNestDepth = -1;
 
 	this.modifiers = ClassFileConstants.AccDefault;
 	this.modifiersSourceStart = -1;

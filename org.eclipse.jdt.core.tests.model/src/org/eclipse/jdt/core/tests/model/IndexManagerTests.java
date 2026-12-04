@@ -13,7 +13,6 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.tests.model;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -24,15 +23,24 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
+import junit.framework.Test;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.Path;
+import org.eclipse.core.runtime.preferences.IEclipsePreferences;
+import org.eclipse.core.runtime.preferences.InstanceScope;
+import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.IJavaProject;
+import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.compiler.CharOperation;
+import org.eclipse.jdt.core.search.IJavaSearchConstants;
+import org.eclipse.jdt.core.search.IJavaSearchScope;
+import org.eclipse.jdt.core.search.SearchEngine;
 import org.eclipse.jdt.core.search.SearchPattern;
+import org.eclipse.jdt.core.tests.model.AbstractJavaSearchTests.JavaSearchResultCollector;
+import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.core.JavaModelManager;
 import org.eclipse.jdt.internal.core.index.EntryResult;
 import org.eclipse.jdt.internal.core.index.Index;
@@ -40,8 +48,6 @@ import org.eclipse.jdt.internal.core.index.MetaIndex;
 import org.eclipse.jdt.internal.core.search.indexing.IIndexConstants;
 import org.eclipse.jdt.internal.core.search.indexing.IndexManager;
 import org.eclipse.jdt.internal.core.search.indexing.ReadWriteMonitor;
-
-import junit.framework.Test;
 
 public class IndexManagerTests extends ModifyingResourceTests {
 	private static final boolean SKIP_TESTS = Boolean.parseBoolean(System.getProperty("org.eclipse.jdt.disableMetaIndex", "false"));
@@ -73,7 +79,7 @@ public class IndexManagerTests extends ModifyingResourceTests {
 	protected void setUp() throws Exception {
 		this.indexDisabledForTest = false;
 		super.setUp();
-		this.project = createJavaProject("IndexProject", new String[] { "src" }, new String[0], "bin", "1.8");
+		this.project = createJavaProject("IndexProject", new String[] { "src" }, new String[0], "bin", CompilerOptions.getFirstSupportedJavaVersion());
 		addClasspathEntry(this.project, getJRTLibraryEntry());
 	}
 
@@ -178,17 +184,55 @@ public class IndexManagerTests extends ModifyingResourceTests {
 		assertEquals("No results found", 1, indexNames.get().size());
 	}
 
+	public void testDisableIndexingForRestrictedFile() throws Exception {
+		if (SKIP_TESTS) return;
+		this.indexDisabledForTest = true;
+		IEclipsePreferences node = InstanceScope.INSTANCE.getNode(JavaCore.PLUGIN_ID);
+		String pref = JavaModelManager.DISABLE_RESTRICTED_FILE_INDEXING_PREFERENCE;
+		node.putBoolean(pref, true);
+		node.flush();
+		boolean wasIndexerEnabled = JavaModelManager.getIndexManager().isEnabled();
+		try {
+			disableIndexer();
+
+			createFolder("/IndexProject/src/p");
+			IFile file1 = createFile("/IndexProject/src/p/TestClass1.java", "package p;\n public class TestClass1 {\n" + "}");
+			createFile("/IndexProject/src/p/TestClass2.java", "package p;\n public class TestClass2 {\n" + "}");
+			file1.setContentRestricted(true);
+			JavaModelManager.getIndexManager().indexAll(this.project.getProject());
+			waitUntilIndexesReady();
+
+			JavaSearchResultCollector collector = new JavaSearchResultCollector();
+			IJavaSearchScope scope = SearchEngine.createJavaSearchScope(new IJavaElement[] {this.project});
+			search("TestClass1", IJavaSearchConstants.TYPE, IJavaSearchConstants.ALL_OCCURRENCES, scope, collector);
+			assertSearchResults(
+				"",
+				collector);
+
+			collector = new JavaSearchResultCollector();
+			search("TestClass2", IJavaSearchConstants.TYPE, IJavaSearchConstants.ALL_OCCURRENCES, scope, collector);
+			assertSearchResults(
+				"src/p/TestClass2.java p.TestClass2 [TestClass2]",
+				collector);
+		} finally {
+			if (wasIndexerEnabled) {
+				enableIndexer();
+			}
+			node.remove(pref);
+			node.flush();
+		}
+	}
+
 	private void changeFile(String path, String content) {
 		IFile file = getFile(path);
 		if (!file.exists()) {
 			throw new AssertionError("File expected at path " + path);
 		}
 
-		try (ByteArrayInputStream stream = new ByteArrayInputStream(content.getBytes())) {
-			file.setContents(stream, IResource.FORCE, new NullProgressMonitor());
-		} catch (IOException | CoreException e) {
-			e.printStackTrace();
-			throw new AssertionError("Failed to update file " + e.getMessage());
+		try {
+			file.setContents(content.getBytes(), IResource.FORCE, new NullProgressMonitor());
+		} catch (CoreException e) {
+			throw new AssertionError("Failed to update file " + e.getMessage(), e);
 		}
 	}
 

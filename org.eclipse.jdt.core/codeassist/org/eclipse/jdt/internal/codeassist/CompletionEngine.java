@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2023 IBM Corporation and others.
+ * Copyright (c) 2000, 2025 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -34,28 +34,10 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
-
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.OperationCanceledException;
-import org.eclipse.jdt.core.CompletionContext;
-import org.eclipse.jdt.core.CompletionFlags;
-import org.eclipse.jdt.core.CompletionProposal;
-import org.eclipse.jdt.core.CompletionRequestor;
-import org.eclipse.jdt.core.Flags;
-import org.eclipse.jdt.core.IAccessRule;
-import org.eclipse.jdt.core.IJavaElement;
-import org.eclipse.jdt.core.IJavaProject;
-import org.eclipse.jdt.core.IMethod;
-import org.eclipse.jdt.core.IModuleDescription;
-import org.eclipse.jdt.core.IPackageFragmentRoot;
-import org.eclipse.jdt.core.IType;
-import org.eclipse.jdt.core.ITypeHierarchy;
-import org.eclipse.jdt.core.ITypeRoot;
-import org.eclipse.jdt.core.JavaCore;
-import org.eclipse.jdt.core.JavaModelException;
-import org.eclipse.jdt.core.Signature;
-import org.eclipse.jdt.core.WorkingCopyOwner;
+import org.eclipse.jdt.core.*;
 import org.eclipse.jdt.core.compiler.CategorizedProblem;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.core.compiler.IProblem;
@@ -68,181 +50,32 @@ import org.eclipse.jdt.core.search.SearchMatch;
 import org.eclipse.jdt.core.search.SearchParticipant;
 import org.eclipse.jdt.core.search.SearchPattern;
 import org.eclipse.jdt.core.search.SearchRequestor;
-import org.eclipse.jdt.internal.codeassist.complete.AssistNodeParentAnnotationArrayInitializer;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionJavadoc;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionNode;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionNodeDetector;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionNodeFound;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnAnnotationOfType;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnArgumentName;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnBreakStatement;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnClassLiteralAccess;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnContinueStatement;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnExplicitConstructorCall;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnFieldName;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnFieldType;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnImportReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnJavadoc;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnJavadocAllocationExpression;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnJavadocFieldReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnJavadocMessageSend;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnJavadocModuleReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnJavadocParamNameReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnJavadocQualifiedTypeReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnJavadocSingleTypeReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnJavadocTag;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnJavadocTypeParamReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnKeyword;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnKeyword3;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnKeywordModuleDeclaration;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnKeywordModuleInfo;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnLocalName;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnMarkerAnnotationName;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnMemberAccess;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnMemberValueName;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnMessageSend;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnMessageSendName;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnMethodName;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnMethodReturnType;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnModuleDeclaration;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnModuleReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnPackageReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnPackageVisibilityReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnParameterizedQualifiedTypeReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnProvidesImplementationsQualifiedTypeReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnProvidesImplementationsSingleTypeReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnProvidesInterfacesQualifiedTypeReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnProvidesInterfacesSingleTypeReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnQualifiedAllocationExpression;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnQualifiedNameReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnQualifiedTypeReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnRecordComponentName;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnReferenceExpressionName;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnSingleNameReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnSingleTypeReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnStringLiteral;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnUsesQualifiedTypeReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionOnUsesSingleTypeReference;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionParser;
-import org.eclipse.jdt.internal.codeassist.complete.CompletionScanner;
-import org.eclipse.jdt.internal.codeassist.complete.InvalidCursorLocation;
+import org.eclipse.jdt.internal.codeassist.complete.*;
 import org.eclipse.jdt.internal.codeassist.impl.AssistParser;
 import org.eclipse.jdt.internal.codeassist.impl.Engine;
 import org.eclipse.jdt.internal.codeassist.impl.Keywords;
 import org.eclipse.jdt.internal.compiler.CompilationResult;
 import org.eclipse.jdt.internal.compiler.DefaultErrorHandlingPolicies;
 import org.eclipse.jdt.internal.compiler.ExtraFlags;
-import org.eclipse.jdt.internal.compiler.ast.AND_AND_Expression;
-import org.eclipse.jdt.internal.compiler.ast.ASTNode;
-import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.AbstractVariableDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.AllocationExpression;
+import org.eclipse.jdt.internal.compiler.ast.*;
 import org.eclipse.jdt.internal.compiler.ast.Annotation;
-import org.eclipse.jdt.internal.compiler.ast.Argument;
-import org.eclipse.jdt.internal.compiler.ast.ArrayInitializer;
-import org.eclipse.jdt.internal.compiler.ast.ArrayReference;
-import org.eclipse.jdt.internal.compiler.ast.AssertStatement;
-import org.eclipse.jdt.internal.compiler.ast.Assignment;
-import org.eclipse.jdt.internal.compiler.ast.BinaryExpression;
-import org.eclipse.jdt.internal.compiler.ast.Block;
-import org.eclipse.jdt.internal.compiler.ast.CaseStatement;
-import org.eclipse.jdt.internal.compiler.ast.CastExpression;
-import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ConditionalExpression;
-import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.Expression;
-import org.eclipse.jdt.internal.compiler.ast.ExpressionContext;
-import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.FieldReference;
-import org.eclipse.jdt.internal.compiler.ast.ForStatement;
-import org.eclipse.jdt.internal.compiler.ast.IfStatement;
-import org.eclipse.jdt.internal.compiler.ast.ImportReference;
 import org.eclipse.jdt.internal.compiler.ast.Initializer;
-import org.eclipse.jdt.internal.compiler.ast.InstanceOfExpression;
-import org.eclipse.jdt.internal.compiler.ast.Javadoc;
-import org.eclipse.jdt.internal.compiler.ast.JavadocImplicitTypeReference;
-import org.eclipse.jdt.internal.compiler.ast.JavadocModuleReference;
-import org.eclipse.jdt.internal.compiler.ast.JavadocQualifiedTypeReference;
-import org.eclipse.jdt.internal.compiler.ast.JavadocSingleTypeReference;
 import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
-import org.eclipse.jdt.internal.compiler.ast.LocalDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.MemberValuePair;
-import org.eclipse.jdt.internal.compiler.ast.MessageSend;
-import org.eclipse.jdt.internal.compiler.ast.MethodDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ModuleDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ModuleReference;
-import org.eclipse.jdt.internal.compiler.ast.NormalAnnotation;
-import org.eclipse.jdt.internal.compiler.ast.OperatorExpression;
-import org.eclipse.jdt.internal.compiler.ast.OperatorIds;
-import org.eclipse.jdt.internal.compiler.ast.PackageVisibilityStatement;
-import org.eclipse.jdt.internal.compiler.ast.ParameterizedQualifiedTypeReference;
-import org.eclipse.jdt.internal.compiler.ast.ParameterizedSingleTypeReference;
-import org.eclipse.jdt.internal.compiler.ast.ProvidesStatement;
-import org.eclipse.jdt.internal.compiler.ast.QualifiedAllocationExpression;
-import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
-import org.eclipse.jdt.internal.compiler.ast.QualifiedTypeReference;
-import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
-import org.eclipse.jdt.internal.compiler.ast.RequiresStatement;
-import org.eclipse.jdt.internal.compiler.ast.ReturnStatement;
-import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
-import org.eclipse.jdt.internal.compiler.ast.SingleTypeReference;
-import org.eclipse.jdt.internal.compiler.ast.Statement;
-import org.eclipse.jdt.internal.compiler.ast.SuperReference;
-import org.eclipse.jdt.internal.compiler.ast.SwitchStatement;
-import org.eclipse.jdt.internal.compiler.ast.ThisReference;
-import org.eclipse.jdt.internal.compiler.ast.TryStatement;
-import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.TypeParameter;
-import org.eclipse.jdt.internal.compiler.ast.TypeReference;
-import org.eclipse.jdt.internal.compiler.ast.UnaryExpression;
-import org.eclipse.jdt.internal.compiler.ast.UnionTypeReference;
-import org.eclipse.jdt.internal.compiler.ast.UsesStatement;
-import org.eclipse.jdt.internal.compiler.ast.WhileStatement;
-import org.eclipse.jdt.internal.compiler.ast.Wildcard;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.env.AccessRestriction;
 import org.eclipse.jdt.internal.compiler.env.ICompilationUnit;
 import org.eclipse.jdt.internal.compiler.env.INameEnvironment;
 import org.eclipse.jdt.internal.compiler.env.ISourceType;
 import org.eclipse.jdt.internal.compiler.env.NameEnvironmentAnswer;
+import org.eclipse.jdt.internal.compiler.impl.JavaFeature;
 import org.eclipse.jdt.internal.compiler.impl.ReferenceContext;
-import org.eclipse.jdt.internal.compiler.lookup.ArrayBinding;
-import org.eclipse.jdt.internal.compiler.lookup.BaseTypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.Binding;
-import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
-import org.eclipse.jdt.internal.compiler.lookup.ClassScope;
-import org.eclipse.jdt.internal.compiler.lookup.CompilationUnitScope;
-import org.eclipse.jdt.internal.compiler.lookup.ExtraCompilerModifiers;
-import org.eclipse.jdt.internal.compiler.lookup.FieldBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ImportBinding;
-import org.eclipse.jdt.internal.compiler.lookup.InferenceContext18;
-import org.eclipse.jdt.internal.compiler.lookup.InvocationSite;
-import org.eclipse.jdt.internal.compiler.lookup.LocalVariableBinding;
-import org.eclipse.jdt.internal.compiler.lookup.LookupEnvironment;
-import org.eclipse.jdt.internal.compiler.lookup.MethodBinding;
-import org.eclipse.jdt.internal.compiler.lookup.MethodScope;
-import org.eclipse.jdt.internal.compiler.lookup.ModuleBinding;
-import org.eclipse.jdt.internal.compiler.lookup.PackageBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ParameterizedMethodBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ParameterizedTypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ProblemMethodBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ProblemReasons;
-import org.eclipse.jdt.internal.compiler.lookup.ProblemReferenceBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ReferenceBinding;
-import org.eclipse.jdt.internal.compiler.lookup.Scope;
-import org.eclipse.jdt.internal.compiler.lookup.SourceTypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.SyntheticMethodBinding;
-import org.eclipse.jdt.internal.compiler.lookup.TagBits;
-import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.TypeConstants;
-import org.eclipse.jdt.internal.compiler.lookup.TypeIds;
-import org.eclipse.jdt.internal.compiler.lookup.TypeVariableBinding;
-import org.eclipse.jdt.internal.compiler.lookup.VariableBinding;
-import org.eclipse.jdt.internal.compiler.lookup.WildcardBinding;
+import org.eclipse.jdt.internal.compiler.lookup.*;
 import org.eclipse.jdt.internal.compiler.parser.JavadocTagConstants;
 import org.eclipse.jdt.internal.compiler.parser.ScannerHelper;
 import org.eclipse.jdt.internal.compiler.parser.SourceTypeConverter;
-import org.eclipse.jdt.internal.compiler.parser.TerminalTokens;
+import org.eclipse.jdt.internal.compiler.parser.TerminalToken;
 import org.eclipse.jdt.internal.compiler.problem.AbortCompilation;
 import org.eclipse.jdt.internal.compiler.problem.DefaultProblemFactory;
 import org.eclipse.jdt.internal.compiler.problem.ProblemReporter;
@@ -251,19 +84,7 @@ import org.eclipse.jdt.internal.compiler.util.HashtableOfObject;
 import org.eclipse.jdt.internal.compiler.util.ObjectVector;
 import org.eclipse.jdt.internal.compiler.util.SimpleSetOfCharArray;
 import org.eclipse.jdt.internal.compiler.util.SuffixConstants;
-import org.eclipse.jdt.internal.core.BasicCompilationUnit;
-import org.eclipse.jdt.internal.core.BinaryTypeConverter;
-import org.eclipse.jdt.internal.core.INamingRequestor;
-import org.eclipse.jdt.internal.core.InternalNamingConventions;
-import org.eclipse.jdt.internal.core.JarPackageFragmentRoot;
-import org.eclipse.jdt.internal.core.JavaElementRequestor;
-import org.eclipse.jdt.internal.core.JavaModelManager;
-import org.eclipse.jdt.internal.core.ModuleSourcePathManager;
-import org.eclipse.jdt.internal.core.SearchableEnvironment;
-import org.eclipse.jdt.internal.core.SourceMethod;
-import org.eclipse.jdt.internal.core.SourceMethodElementInfo;
-import org.eclipse.jdt.internal.core.SourceType;
-import org.eclipse.jdt.internal.core.SourceTypeElementInfo;
+import org.eclipse.jdt.internal.core.*;
 import org.eclipse.jdt.internal.core.search.BasicSearchEngine;
 import org.eclipse.jdt.internal.core.search.matching.JavaSearchNameEnvironment;
 import org.eclipse.jdt.internal.core.util.Messages;
@@ -277,7 +98,7 @@ import org.eclipse.jdt.internal.core.util.Util;
 @SuppressWarnings({ "rawtypes", "unchecked" })
 public final class CompletionEngine
 	extends Engine
-	implements ISearchRequestor, TypeConstants , TerminalTokens , RelevanceConstants, SuffixConstants {
+	implements ISearchRequestor, TypeConstants, RelevanceConstants, SuffixConstants, ICompletionEngine {
 
 	private static class AcceptedConstructor {
 		public int modifiers;
@@ -746,6 +567,7 @@ public final class CompletionEngine
 	private INameEnvironment noCacheNameEnvironment;
 	char[] source;
 	ModuleDeclaration moduleDeclaration;
+	ModuleBinding currentModule;
 	boolean skipDefaultPackage = false;
 	char[] completionToken;
 
@@ -1354,6 +1176,20 @@ public final class CompletionEngine
 		if (this.knownModules.containsKey(moduleName)) return;
 		if (this.assistNodeInJavadoc == 0 && this.moduleDeclaration != null && CharOperation.equals(moduleName, this.moduleDeclaration.moduleName)) return;
 		if (CharOperation.equals(moduleName, CharOperation.NO_CHAR)) return;
+		boolean isModuleRead;
+		if (this.currentModule == null || this.currentModule.isUnnamed()) {
+			isModuleRead = true;
+		} else if (CharOperation.equals(moduleName, this.currentModule.moduleName)) {
+			isModuleRead = true;
+		} else {
+			isModuleRead = false; // in a modular project reduce relevance for modules that are not (yet) read
+			for (ModuleBinding requiredModule : this.currentModule.getAllRequiredModules()) {
+				if (CharOperation.equals(moduleName, requiredModule.moduleName)) {
+					isModuleRead = true;
+					break;
+				}
+			}
+		}
 		this.knownModules.put(moduleName, this);
 		char[] completion = moduleName;
 		int relevance = computeBaseRelevance();
@@ -1361,7 +1197,9 @@ public final class CompletionEngine
 		relevance += computeRelevanceForInterestingProposal();
 		relevance += computeRelevanceForCaseMatching(this.qualifiedCompletionToken == null ? this.completionToken : this.qualifiedCompletionToken, moduleName);
 		relevance += computeRelevanceForQualification(true);
-		relevance += computeRelevanceForRestrictions(IAccessRule.K_ACCESSIBLE);
+		if (isModuleRead) {
+			relevance += computeRelevanceForRestrictions(IAccessRule.K_ACCESSIBLE);
+		}
 		this.noProposal = false;
 		if(!this.requestor.isIgnored(CompletionProposal.MODULE_REF)) {
 			InternalCompletionProposal proposal = createProposal(CompletionProposal.MODULE_REF, this.actualCompletionPosition);
@@ -1539,7 +1377,7 @@ public final class CompletionEngine
 				this.knownTypes.put(fullyQualifiedName, KNOWN_TYPE_WITH_UNKNOWN_CONSTRUCTORS);
 
 				if (this.resolvingImports) {
-					if(this.compilerOptions.complianceLevel >= ClassFileConstants.JDK1_4 && packageName.length == 0) {
+					if(packageName.length == 0) {
 						continue next; // import of default package is forbidden when compliance is 1.4 or higher
 					}
 
@@ -1551,12 +1389,11 @@ public final class CompletionEngine
 						} else if ((modifiers & ClassFileConstants.AccStatic) == 0) {
 							continue next;
 						} else {
-							completionName = appendUnlessNextToken(completionName, new char[] { ';' }, TerminalTokens.TokenNameSEMICOLON);
+							completionName = appendUnlessNextToken(completionName, new char[] { ';' }, TerminalToken.TokenNameSEMICOLON);
 						}
 					} else {
-						completionName = appendUnlessNextToken(completionName, new char[] {';'}, TerminalTokens.TokenNameSEMICOLON);
+						completionName = appendUnlessNextToken(completionName, new char[] {';'}, TerminalToken.TokenNameSEMICOLON);
 					}
-
 					int relevance = computeBaseRelevance();
 					relevance += computeRelevanceForResolution();
 					relevance += computeRelevanceForInterestingProposal(packageName, fullyQualifiedName);
@@ -1713,7 +1550,7 @@ public final class CompletionEngine
 		}
 	}
 
-	private char[] appendUnlessNextToken(char[] completionName, char[] suffix, int nextToken) {
+	private char[] appendUnlessNextToken(char[] completionName, char[] suffix, TerminalToken nextToken) {
 		if (this.source == null)
 			return CharOperation.concat(completionName, suffix);
 
@@ -1795,6 +1632,22 @@ public final class CompletionEngine
 		this.uninterestingBindings[this.uninterestingBindingsPtr] = binding;
 	}
 
+	// Returns whether the arguments appearing before completion node are compatible
+	private boolean areParametersCompatibleWith(MethodBinding method, TypeBinding[] argTypes, int minArgLength) {
+		for (int a = minArgLength; --a >= 0;){
+			if (argTypes[a] != null) { // can be null if it could not be resolved properly
+				TypeBinding argType = argTypes[a].erasure();
+				TypeBinding paramType = method.isVarargs()
+						? ((ArrayBinding) method.parameters[a]).elementsType()
+						: method.parameters[a];
+				paramType = paramType.erasure();
+				if (!argType.isCompatibleWith(paramType)) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
 	// this code is derived from MethodBinding#areParametersCompatibleWith(TypeBinding[])
 	private final boolean areParametersCompatibleWith(TypeBinding[] parameters, TypeBinding[] arguments, boolean isVarargs) {
 		int paramLength = parameters.length;
@@ -1807,7 +1660,7 @@ public final class CompletionEngine
 				TypeBinding lastArgument = arguments[lastIndex];
 				if (TypeBinding.notEquals(varArgType, lastArgument) && !lastArgument.isCompatibleWith(varArgType))
 					return false;
-			} else if (paramLength < argLength) { // all remainig argument types must be compatible with the elementsType of varArgType
+			} else if (paramLength < argLength) { // all remaining argument types must be compatible with the elementsType of varArgType
 				TypeBinding varArgType = ((ArrayBinding) parameters[lastIndex]).elementsType();
 				for (int i = lastIndex; i < argLength; i++)
 					if (TypeBinding.notEquals(varArgType, arguments[i]) && !arguments[i].isCompatibleWith(varArgType))
@@ -2054,6 +1907,8 @@ public final class CompletionEngine
 			completionOnMethodName(astNode, scope);
 		} else if (astNode instanceof CompletionOnFieldName) {
 			completionOnFieldName(astNode, scope);
+		} else if (astNode instanceof CompletionOnExpressionOfType) {
+			completionOnExpressionOfType(astNode, qualifiedBinding, scope);
 		} else if (astNode instanceof CompletionOnRecordComponentName) {
 			completionOnRecordComponentName(astNode, scope);
 		} else if (astNode instanceof CompletionOnLocalName) {
@@ -2114,8 +1969,13 @@ public final class CompletionEngine
 	 *  @param completionPosition int
 	 *      a position in the source where the completion is taking place.
 	 *      This position is relative to the source provided.
+	 *
+	 *  @param adjustment the amount to subtract from all positions in completion proposals passed to the requestor
+	 *
+	 *  @param root the type root of the compilation unit being completed
 	 */
-	public void complete(ICompilationUnit sourceUnit, int completionPosition, int pos, ITypeRoot root) {
+	@Override
+	public void complete(ICompilationUnit sourceUnit, int completionPosition, int adjustment, ITypeRoot root) {
 
 		if(DEBUG) {
 			trace("COMPLETION IN " + new String(sourceUnit.getFileName()) + " AT POSITION " + completionPosition);  //$NON-NLS-1$//$NON-NLS-2$
@@ -2127,7 +1987,7 @@ public final class CompletionEngine
 		try {
 			this.fileName = sourceUnit.getFileName();
 			this.actualCompletionPosition = completionPosition - 1;
-			this.offset = pos;
+			this.offset = adjustment;
 			this.typeRoot = root;
 			this.source = sourceUnit.getContents();
 
@@ -2268,8 +2128,22 @@ public final class CompletionEngine
 								long positions = importReference.sourcePositions[importReference.tokens.length - 1];
 								setSourceAndTokenRange((int) (positions >>> 32), (int) positions);
 
+								boolean isModuleImportsSupported = JavaFeature.MODULE_IMPORTS.isSupported(this.compilerOptions);
+								if ((importReference.modifiers & ClassFileConstants.AccModule) != 0 && isModuleImportsSupported) {
+									this.currentModule = this.unitScope.module(); // enable module-graph analysis for readability
+									this.completionToken = CharOperation.concatWithAll(importReference.tokens, '.');
+									this.tokenStart = importReference.sourceStart;
+									this.startPosition = importReference.sourceStart;
+									findModules(this.completionToken, true);
+									return;
+								}
 								char[][] oldTokens = importReference.tokens;
 								int tokenCount = oldTokens.length;
+								if (tokenCount <= 1 && isModuleImportsSupported) {
+									char[][] choices = new char[][] { Keywords.STATIC, Keywords.MODULE };
+									char[] token = tokenCount == 1 ? oldTokens[0] : CharOperation.NO_CHAR;
+									findKeywords(token, choices, false, false);
+								}
 								if (tokenCount == 1) {
 									findImports((CompletionOnImportReference)importReference, true);
 								} else if(tokenCount > 1){
@@ -2308,9 +2182,12 @@ public final class CompletionEngine
 							contextAccepted = true;
 							buildContext(importReference, null, parsedUnit, null, null);
 							if(!this.requestor.isIgnored(CompletionProposal.KEYWORD)) {
-								setSourceAndTokenRange(importReference.sourceStart, importReference.sourceEnd);
-								CompletionOnKeyword keyword = (CompletionOnKeyword)importReference;
-								findKeywords(keyword.getToken(), keyword.getPossibleKeywords(), false, parsedUnit.currentPackage != null);
+								// do not suggest `import` or `package` keywords if the cursor is before an existing package declaration
+								if (parsedUnit.currentPackage == null || importReference.sourceStart >= parsedUnit.currentPackage.sourceStart) {
+									setSourceAndTokenRange(importReference.sourceStart, importReference.sourceEnd);
+									CompletionOnKeyword keyword = (CompletionOnKeyword)importReference;
+									findKeywords(keyword.getToken(), keyword.getPossibleKeywords(), false, parsedUnit.currentPackage != null);
+								}
 							}
 							debugPrintf();
 							return;
@@ -2965,7 +2842,7 @@ public final class CompletionEngine
 				(this.assistNodeInJavadoc & CompletionOnJavadoc.BASE_TYPES) != 0,
 				false,
 				new ObjectVector());
-		findModules(typeRef, false);
+		findModules(typeRef.token, false);
 	}
 	//TODO
 	private void completionOnJavadocModuleReference(ASTNode astNode,  Binding qualifiedBinding, Scope scope) {
@@ -3161,23 +3038,39 @@ public final class CompletionEngine
 		this.completionToken = access.token;
 
 		if (qualifiedBinding.problemId() == ProblemReasons.NotFound) {
-			// complete method members with missing return type
-			// class X {
-			//   Missing f() {return null;}
-			//   void foo() {
-			//     f().|
-			//   }
-			// }
 			if (this.assistNodeInJavadoc == 0 &&
 					(this.requestor.isAllowingRequiredProposals(CompletionProposal.FIELD_REF, CompletionProposal.TYPE_REF) ||
 							this.requestor.isAllowingRequiredProposals(CompletionProposal.METHOD_REF, CompletionProposal.TYPE_REF))) {
-				ProblemMethodBinding problemMethodBinding = (ProblemMethodBinding) qualifiedBinding;
-				findFieldsAndMethodsFromMissingReturnType(
-						problemMethodBinding.selector,
-						problemMethodBinding.parameters,
-						scope,
-						access,
-						insideTypeAnnotation);
+				if (qualifiedBinding instanceof ProblemMethodBinding) {
+					// complete method members with missing return type
+					// class X {
+					//   Missing f() {return null;}
+					//   void foo() {
+					//     f().|
+					//   }
+					// }
+					ProblemMethodBinding problemMethodBinding = (ProblemMethodBinding) qualifiedBinding;
+					findFieldsAndMethodsFromMissingReturnType(problemMethodBinding.selector,
+							problemMethodBinding.parameters, scope, access, insideTypeAnnotation);
+				} else if (access.receiver instanceof AllocationExpression expr) {
+					// complete on missing type
+					// class X {
+					//   void foo() {
+					//     new ArrayList().|
+					//   }
+					// }
+					TypeReference type = expr.type;
+					char[] token = null;
+					if (type instanceof SingleTypeReference ref) {
+						token = ref.token;
+					}
+					if (type instanceof QualifiedTypeReference ref) {
+						token = ref.tokens[0];
+					}
+					if (token != null) {
+						findFieldsAndMethodsFromMissingType(type, scope, access, scope);
+					}
+				}
 			}
 		} else {
 			if (!access.isInsideAnnotation) {
@@ -3481,6 +3374,35 @@ public final class CompletionEngine
 		}
 	}
 
+
+	private void completionOnExpressionOfType(ASTNode astNode, Binding qualifiedBinding, Scope scope) {
+		CompletionOnExpressionOfType completion = (CompletionOnExpressionOfType) astNode;
+
+		// Resolve the method call's return type
+		TypeBinding receiverType = completion.methodCall.resolveType((BlockScope) scope);
+
+		if (receiverType != null && receiverType.isValidBinding()) {
+			// Propose all accessible fields and methods of the return type
+			this.completionToken = completion.token;
+			findFieldsAndMethods(
+					this.completionToken,
+					receiverType,
+					scope,
+					new ObjectVector(),
+					new ObjectVector(),
+					completion,
+					scope,
+					false, // not in javadoc
+					false, // not exact match
+					null,
+					null,
+					null,
+					false,
+					null,
+					-1,
+					-1);
+		}
+	}
 
 	private void completionOnMethodName(ASTNode astNode, Scope scope) {
 		if (!this.requestor.isIgnored(CompletionProposal.VARIABLE_DECLARATION)) {
@@ -3944,26 +3866,26 @@ public final class CompletionEngine
 		this.completionToken = singleNameReference.token;
 		SwitchStatement switchStatement = astNodeParent instanceof SwitchStatement ? (SwitchStatement) astNodeParent : null;
 		boolean isSwitchEnumOrType = false;
-		if((switchStatement != null
+		if ((switchStatement != null
 				&& switchStatement.expression.resolvedType != null)) {
 			TypeBinding resolvedType = switchStatement.expression.resolvedType;
 			isSwitchEnumOrType = resolvedType.isEnum();
-			if(!isSwitchEnumOrType) {
-				if( this.compilerOptions.complianceLevel >= ClassFileConstants.JDK17)
+			if (!isSwitchEnumOrType) {
+				if (this.compilerOptions.complianceLevel >= ClassFileConstants.JDK21)
 					isSwitchEnumOrType = resolvedType.isClass() || resolvedType.isInterface() || resolvedType.isRecord();
 			}
 
 		}
 		if (isSwitchEnumOrType) {
 			TypeBinding resolvedType = switchStatement.expression.resolvedType;
-			if(resolvedType.isEnum()) {
+			if (resolvedType.isEnum()) {
 				if (!this.requestor.isIgnored(CompletionProposal.FIELD_REF)) {
 					this.assistNodeIsEnum = true;
 					findEnumConstantsFromSwithStatement(this.completionToken, switchStatement);
 				}
-			}
-			else {
-					// if switch with class/interface/record - J17 onwards
+			} else {
+					// if switch with class/interface/record - J21 onwards
+					findTypesAndPackages(this.completionToken, scope, true, false, new ObjectVector());
 					char[][] keywords = new char[2][];
 					int count = 0;
 					if (switchStatement.defaultCase == null) {
@@ -4012,7 +3934,7 @@ public final class CompletionEngine
 			checkCancel();
 
 			// see if we can find argument type at position in case if we are at a vararg.
-			checkForVarargExpectedTypes(astNodeParent, scope);
+			checkForVarargExpectedTypes(astNodeParent, astNode, scope);
 			findVariablesAndMethods(this.completionToken, scope, singleNameReference, scope, insideTypeAnnotation,
 					singleNameReference.isInsideAnnotationAttribute, true, new ObjectVector());
 
@@ -4048,8 +3970,11 @@ public final class CompletionEngine
 		}
 	}
 
-	private void checkForVarargExpectedTypes(ASTNode astNodeParent, Scope scope) {
-		if (astNodeParent instanceof MessageSend m && this.expectedTypesPtr == -1) {
+	private void checkForVarargExpectedTypes(ASTNode astNodeParent, ASTNode astNode, Scope scope) {
+		if (astNodeParent instanceof MessageSend m
+				&& m.arguments() != null
+				&& Stream.of(m.arguments()).anyMatch(astNode::equals)
+				&& this.expectedTypesPtr == -1) {
 			final ObjectVector methodsToSearchOn = new ObjectVector();
 			final CompletionRequestor actual = this.requestor;
 			this.requestor = new CompletionRequestor(true) {
@@ -4523,7 +4448,7 @@ public final class CompletionEngine
 				}
 				addExpectedType(expected, scope);
 			} else {
-				TypeVariableBinding[] typeVariables = ((ReferenceBinding)ref.resolvedType).typeVariables();
+				TypeVariableBinding[] typeVariables = ref.resolvedType.typeVariables();
 				int length = ref.typeArguments == null ? 0 : ref.typeArguments.length;
 				if(typeVariables != null && typeVariables.length >= length) {
 					int index = length - 1;
@@ -4551,7 +4476,7 @@ public final class CompletionEngine
 				}
 				addExpectedType(expected, scope);
 			} else {
-				TypeVariableBinding[] typeVariables = ((ReferenceBinding)ref.resolvedType).typeVariables();
+				TypeVariableBinding[] typeVariables = ref.resolvedType.typeVariables();
 				if(typeVariables != null) {
 					int iLength = arguments == null ? 0 : arguments.length;
 					done: for (int i = 0; i < iLength; i++) {
@@ -4650,8 +4575,7 @@ public final class CompletionEngine
 			if (switchStatement.expression != null &&
 					switchStatement.expression.resolvedType != null) {
 				if (this.assistNodeIsInsideCase &&
-						switchStatement.expression.resolvedType.id == TypeIds.T_JavaLangString &&
-						this.compilerOptions.complianceLevel >= ClassFileConstants.JDK1_7) {
+						switchStatement.expression.resolvedType.id == TypeIds.T_JavaLangString) {
 					// set the field to true even though the expected types array will contain String as
 					// expected type to avoid traversing the array in every case later on.
 					// https://bugs.eclipse.org/bugs/show_bug.cgi?id=343476
@@ -4746,10 +4670,28 @@ public final class CompletionEngine
 			return;
 
 		MethodBinding[] methods = binding.availableMethods();
+
+		// First, check whether an overload exists whose arity exactly matches the number
+		// of arguments typed so far. If so, only such overloads should contribute expected
+		// types: an overload requiring additional, not-yet-typed arguments is a weaker guess
+		// at user intent and shouldn't dilute the relevance of proposals matching the type
+		// expected by an overload that already fits what's been typed.
+		// See https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5665
+		boolean hasExactArityMatch = false;
+		exactArityCheck : for (MethodBinding method : methods) {
+			if (method.isSynthetic()) continue exactArityCheck;
+			if (method.isConstructor()) continue exactArityCheck;
+			if (isStatic && !method.isStatic()) continue exactArityCheck;
+			if (this.options.checkVisibility && !method.canBeSeenBy(receiverType, invocationSite, scope)) continue exactArityCheck;
+			if (!CharOperation.equals(method.selector, selector)) continue exactArityCheck;
+			if (method.parameters.length == arguments.length) {
+				hasExactArityMatch = true;
+				break exactArityCheck;
+			}
+		}
+
 		nextMethod : for (MethodBinding method : methods) {
 			if (method.isSynthetic()) continue nextMethod;
-
-			if (method.isDefaultAbstract())	continue nextMethod;
 
 			if (method.isConstructor()) continue nextMethod;
 
@@ -4761,6 +4703,9 @@ public final class CompletionEngine
 
 			TypeBinding[] parameters = method.parameters;
 			if(parameters.length < arguments.length)
+				continue nextMethod;
+
+			if (hasExactArityMatch && parameters.length != arguments.length)
 				continue nextMethod;
 
 			int length = arguments.length - 1;
@@ -4964,6 +4909,13 @@ public final class CompletionEngine
 	private int computeRelevanceForEnum(){
 		if(this.assistNodeIsEnum) {
 			return R_ENUM;
+		}
+		return 0;
+	}
+
+	private int computeRelevanceForJavaLibrary(char[] packageName) {
+		if (new String(packageName).startsWith("java.")) { //$NON-NLS-1$
+			return R_JAVA_LIBRARY;
 		}
 		return 0;
 	}
@@ -5771,9 +5723,7 @@ public final class CompletionEngine
 					isQualified ?
 							CharOperation.concat(currentType.qualifiedPackageName(), currentType.qualifiedSourceName(), '.') :
 								currentType.sourceName();
-				if (this.source != null
-							&& this.source.length > this.endPosition
-							&& this.source[this.endPosition] == '(') {
+				if (omitParanthesis()) {
 					completion = CharOperation.NO_CHAR;
 				} else {
 					completion = new char[] { '(', ')' };
@@ -5921,18 +5871,16 @@ public final class CompletionEngine
 					createNonGenericTypeSignature(
 						CharOperation.concatWith(JAVA_LANG, '.'),
 						CLASS);
-				if (this.compilerOptions.sourceLevel > ClassFileConstants.JDK1_4) {
-					// add type argument
-					char[] typeArgument = getTypeSignature(receiverType);
-					int oldLength = signature.length;
-					int argumentLength = typeArgument.length;
-					int newLength = oldLength + argumentLength + 2;
-					System.arraycopy(signature, 0, signature = new char[newLength], 0, oldLength - 1);
-					signature[oldLength - 1] = '<';
-					System.arraycopy(typeArgument, 0, signature, oldLength , argumentLength);
-					signature[newLength - 2] = '>';
-					signature[newLength - 1] = ';';
-				}
+				// add type argument
+				char[] typeArgument = getTypeSignature(receiverType);
+				int oldLength = signature.length;
+				int argumentLength = typeArgument.length;
+				int newLength = oldLength + argumentLength + 2;
+				System.arraycopy(signature, 0, signature = new char[newLength], 0, oldLength - 1);
+				signature[oldLength - 1] = '<';
+				System.arraycopy(typeArgument, 0, signature, oldLength , argumentLength);
+				signature[newLength - 2] = '>';
+				signature[newLength - 1] = ';';
 				proposal.setSignature(signature);
 				//proposal.setDeclarationPackageName(null);
 				//proposal.setDeclarationTypeName(null);
@@ -6115,7 +6063,7 @@ public final class CompletionEngine
 					if (constructor.isSynthetic()) continue next;
 
 					if (this.options.checkDeprecation &&
-							constructor.isViewedAsDeprecated() &&
+							constructor.isDeprecated() &&
 							!scope.isDefinedInSameUnit(constructor.declaringClass))
 						continue next;
 
@@ -6129,13 +6077,9 @@ public final class CompletionEngine
 					int paramLength = parameters.length;
 					if (minArgLength > paramLength)
 						continue next;
-					for (int a = minArgLength; --a >= 0;)
-						if (argTypes[a] != null) { // can be null if it could not be resolved properly
-							if (!argTypes[a].isCompatibleWith(constructor.parameters[a])
-								// check if this type pair is parameterized types and their erasure types matches
-									&& !argTypes[a].erasure().isCompatibleWith(constructor.parameters[a].erasure()))
-								continue next;
-						}
+
+					if (areParametersCompatibleWith(constructor, argTypes, minArgLength))
+						continue next;
 
 					constructorsFound.add(new Object[] { constructor, currentType });
 					if (noCollection) {
@@ -6160,9 +6104,7 @@ public final class CompletionEngine
 								isQualified ?
 										CharOperation.concat(currentType.qualifiedPackageName(), currentType.qualifiedSourceName(), '.') :
 											currentType.sourceName();
-							if (this.source != null
-										&& this.source.length > this.endPosition
-										&& this.source[this.endPosition] == '(') {
+							if (omitParanthesis()) {
 								completion = CharOperation.NO_CHAR;
 							} else {
 								completion = new char[] { '(', ')' };
@@ -6323,9 +6265,7 @@ public final class CompletionEngine
 											CharOperation.concat(currentType.qualifiedPackageName(), currentType.qualifiedSourceName(), '.') :
 												currentType.sourceName();
 
-								if (this.source != null
-											&& this.source.length > this.endPosition
-											&& this.source[this.endPosition] == '(') {
+								if (omitParanthesis()) {
 									completion = CharOperation.NO_CHAR;
 								} else {
 									completion = new char[] { '(', ')' };
@@ -6461,6 +6401,16 @@ public final class CompletionEngine
 		}
 	}
 
+	private boolean argumentMismatch(AbstractVariableDeclaration[] arguments, char[][] parameterTypes) {
+		int argumentsLength = arguments == null ? 0 : arguments.length;
+		if (parameterTypes.length != argumentsLength)
+			return true;
+		for (int j = 0; j < argumentsLength; j++)
+			if (!CharOperation.equals(getTypeName(arguments[j].type), parameterTypes[j]))
+				return true;
+		return false;
+	}
+
 	private char[] getResolvedSignature(char[][] parameterTypes, char[] fullyQualifiedTypeName, int parameterCount, Scope scope) {
 		char[][] cn = CharOperation.splitOn('.', fullyQualifiedTypeName);
 
@@ -6498,25 +6448,23 @@ public final class CompletionEngine
 					TypeDeclaration typeDeclaration = refBinding.scope.referenceContext;
 					AbstractMethodDeclaration[] methods = typeDeclaration.methods;
 
+					if (methods == null)
+						return null;
+
 					next : for (AbstractMethodDeclaration method : methods) {
-						if (!method.isConstructor()) continue next;
-
-						Argument[] arguments = method.arguments;
-						int argumentsLength = arguments == null ? 0 : arguments.length;
-
-						if (parameterCount != argumentsLength) continue next;
-
-						for (int j = 0; j < argumentsLength; j++) {
-							char[] argumentTypeName = getTypeName(arguments[j].type);
-
-							if (!CharOperation.equals(argumentTypeName, parameterTypes[j])) {
-								continue next;
-							}
-						}
-
+						if (!method.isConstructor() || argumentMismatch(method.arguments(true), parameterTypes))
+							continue next;
 						refBinding.resolveTypesFor(method.binding); // force resolution
 						if (method.binding == null) continue next;
 						return getSignature(method.binding);
+					}
+					if (typeDeclaration.isRecord() && !argumentMismatch(typeDeclaration.recordComponents, parameterTypes)) {
+						MethodBinding [] constructors = refBinding.getMethods(TypeConstants.INIT, parameterTypes.length);
+						if (constructors != null) {
+							for (MethodBinding constructor : constructors)
+								if (constructor instanceof SyntheticMethodBinding)
+									return getSignature(constructor);
+						}
 					}
 				}
 			}
@@ -6843,7 +6791,7 @@ public final class CompletionEngine
 			return;
 
 		if (this.options.checkDeprecation &&
-				exceptionType.isViewedAsDeprecated() &&
+				exceptionType.isDeprecated() &&
 				!scope.isDefinedInSameUnit(exceptionType))
 			return;
 
@@ -7033,7 +6981,7 @@ public final class CompletionEngine
 					if (constructor.isSynthetic()) continue next;
 
 					if (this.options.checkDeprecation &&
-							constructor.isViewedAsDeprecated() &&
+							constructor.isDeprecated() &&
 							!scope.isDefinedInSameUnit(constructor.declaringClass))
 						continue next;
 
@@ -7053,9 +7001,7 @@ public final class CompletionEngine
 					char[][] parameterNames = findMethodParameterNames(constructor,parameterTypeNames);
 
 					char[] completion = CharOperation.NO_CHAR;
-					if (this.source != null
-						&& this.source.length > this.endPosition
-						&& this.source[this.endPosition] == '(')
+					if (omitParanthesis())
 						completion = name;
 					else
 						completion = CharOperation.concat(name, new char[] { '(', ')' });
@@ -7184,7 +7130,7 @@ public final class CompletionEngine
 			if (isFailedMatch(fieldName, field.name))	continue next;
 
 			if (this.options.checkDeprecation &&
-					field.isViewedAsDeprecated() &&
+					field.isDeprecated() &&
 					!scope.isDefinedInSameUnit(field.declaringClass))
 				continue next;
 
@@ -7258,6 +7204,8 @@ public final class CompletionEngine
 			if(prefixRequired || this.options.forceImplicitQualification){
 				char[] prefix = computePrefix(scope.enclosingSourceType(), invocationScope.enclosingSourceType(), field.isStatic());
 				completion = CharOperation.concat(prefix,completion,'.');
+			} else if (invocationSite instanceof CompletionOnExpressionOfType) {
+				completion = CharOperation.concat(new char[] {'.'}, completion);
 			}
 
 
@@ -7674,9 +7622,7 @@ public final class CompletionEngine
 					relevance += computeRelevanceForMissingElements(missingElementsHaveProblems);
 				}
 				char[] completion;
-				if (this.source != null
-					&& this.source.length > this.endPosition
-					&& this.source[this.endPosition] == '(') {
+				if (omitParanthesis()) {
 					completion = cloneMethod;
 					} else {
 					completion = CharOperation.concat(cloneMethod, new char[] { '(', ')' });
@@ -7692,7 +7638,7 @@ public final class CompletionEngine
 						InternalCompletionProposal proposal =  createProposal(CompletionProposal.METHOD_REF, this.actualCompletionPosition);
 						proposal.setDeclarationSignature(getSignature(receiverType));
 						proposal.setSignature(
-								this.compilerOptions.sourceLevel > ClassFileConstants.JDK1_4 && receiverType.isArrayType() ?
+								receiverType.isArrayType() ?
 										createMethodSignature(
 												CharOperation.NO_CHAR_CHAR,
 												CharOperation.NO_CHAR_CHAR,
@@ -7738,7 +7684,7 @@ public final class CompletionEngine
 						InternalCompletionProposal proposal =  createProposal(CompletionProposal.METHOD_REF_WITH_CASTED_RECEIVER, this.actualCompletionPosition);
 						proposal.setDeclarationSignature(getSignature(receiverType));
 						proposal.setSignature(
-								this.compilerOptions.sourceLevel > ClassFileConstants.JDK1_4 && receiverType.isArrayType() ?
+								receiverType.isArrayType() ?
 										createMethodSignature(
 												CharOperation.NO_CHAR_CHAR,
 												CharOperation.NO_CHAR_CHAR,
@@ -8462,7 +8408,7 @@ public final class CompletionEngine
 			if (isFailedMatch(fieldName, field.name))	continue next;
 
 			if (this.options.checkDeprecation &&
-					field.isViewedAsDeprecated() &&
+					field.isDeprecated() &&
 					!scope.isDefinedInSameUnit(field.declaringClass))
 				continue next;
 
@@ -8493,8 +8439,7 @@ public final class CompletionEngine
 
 			this.noProposal = false;
 
-			if (this.compilerOptions.complianceLevel < ClassFileConstants.JDK1_5 ||
-					!this.options.suggestStaticImport) {
+			if (!this.options.suggestStaticImport) {
 				if (!this.isIgnored(CompletionProposal.FIELD_REF, CompletionProposal.TYPE_IMPORT)) {
 					char[] completion = CharOperation.concat(receiverType.sourceName, field.name, '.');
 
@@ -8707,7 +8652,7 @@ public final class CompletionEngine
 			if (isFailedMatch(typeName, memberType.sourceName))
 				continue next;
 
-			if (this.options.checkDeprecation && memberType.isViewedAsDeprecated()) continue next;
+			if (this.options.checkDeprecation && memberType.isDeprecated()) continue next;
 
 			if (this.options.checkVisibility
 				&& !memberType.canBeSeenBy(this.unitScope.fPackage))
@@ -8763,7 +8708,7 @@ public final class CompletionEngine
 			if (isFailedMatch(fieldName, field.name))
 				continue next;
 
-			if (this.options.checkDeprecation && field.isViewedAsDeprecated()) continue next;
+			if (this.options.checkDeprecation && field.isDeprecated()) continue next;
 
 			if (this.options.checkVisibility
 				&& !field.canBeSeenBy(this.unitScope.fPackage))
@@ -8810,13 +8755,11 @@ public final class CompletionEngine
 
 			if (method.isSynthetic()) continue next;
 
-			if (method.isDefaultAbstract())	continue next;
-
 			if (method.isConstructor()) continue next;
 
 			if (!method.isStatic()) continue next;
 
-			if (this.options.checkDeprecation && method.isViewedAsDeprecated()) continue next;
+			if (this.options.checkDeprecation && method.isDeprecated()) continue next;
 
 			if (this.options.checkVisibility
 				&& !method.canBeSeenBy(this.unitScope.fPackage)) continue next;
@@ -9192,8 +9135,7 @@ public final class CompletionEngine
 			}
 		}
 
-		if (astNode instanceof CompletionOnFieldType &&
-	        this.compilerOptions.sourceLevel >= ClassFileConstants.JDK1_8) {
+		if (astNode instanceof CompletionOnFieldType) {
 	        FieldBinding astNodeBinding = ((CompletionOnFieldType) astNode).binding;
 	        ReferenceBinding declaringClass = astNodeBinding != null ? astNodeBinding.declaringClass : null;
 	        if (declaringClass != null && declaringClass.isInterface() && !declaringClass.isAnnotationType())
@@ -9327,8 +9269,6 @@ public final class CompletionEngine
 			MethodBinding method = methods[f];
 			if (method.isSynthetic())	continue next;
 
-			if (method.isDefaultAbstract()) continue next;
-
 			if (method.isConstructor()) continue next;
 
 			if (method.isFinal()) {
@@ -9337,7 +9277,7 @@ public final class CompletionEngine
             }
 
 			if (this.options.checkDeprecation &&
-					method.isViewedAsDeprecated() &&
+					method.isDeprecated() &&
 					!scope.isDefinedInSameUnit(method.declaringClass))
 				continue next;
 
@@ -9488,14 +9428,14 @@ public final class CompletionEngine
 		next : for (int f = methods.length; --f >= 0;) {
 			MethodBinding method = methods[f];
 
+			if (completingInPreamble(method))
+				continue next;
 			if (method.isSynthetic()) continue next;
-
-			if (method.isDefaultAbstract())	continue next;
 
 			if (method.isConstructor()) continue next;
 
 			if (this.options.checkDeprecation &&
-					method.isViewedAsDeprecated() &&
+					method.isDeprecated() &&
 					!scope.isDefinedInSameUnit(method.declaringClass))
 				continue next;
 
@@ -9533,13 +9473,8 @@ public final class CompletionEngine
 			if (minArgLength > method.parameters.length)
 				continue next;
 
-			for (int a = minArgLength; --a >= 0;){
-				if (argTypes[a] != null) { // can be null if it could not be resolved properly
-					if (!argTypes[a].isCompatibleWith(method.parameters[a])) {
-						continue next;
-					}
-				}
-			}
+			if (areParametersCompatibleWith(method, argTypes, minArgLength))
+				continue next;
 
 			boolean prefixRequired = false;
 
@@ -9653,9 +9588,7 @@ public final class CompletionEngine
 				if (!exactMatch) {
 					if (completionOnReferenceExpressionName)
 						completion = method.selector;
-					else if (this.source != null
-						&& this.source.length > this.endPosition
-						&& this.source[this.endPosition] == '(')
+					else if (omitParanthesis())
 						completion = method.selector;
 					else
 						completion = CharOperation.concat(method.selector, new char[] { '(', ')' });
@@ -9675,6 +9608,8 @@ public final class CompletionEngine
 				if(prefixRequired || this.options.forceImplicitQualification){
 					char[] prefix = computePrefix(scope.enclosingSourceType(), invocationScope.enclosingSourceType(), method.isStatic());
 					completion = CharOperation.concat(prefix,completion,'.');
+				} else if (invocationSite instanceof CompletionOnExpressionOfType) {
+					completion = CharOperation.concat(new char[] {'.'}, completion);
 				}
 			}
 
@@ -9708,6 +9643,30 @@ public final class CompletionEngine
 				// Standard proposal
 				if(!this.isIgnored(CompletionProposal.METHOD_REF, missingElements != null) && (this.assistNodeInJavadoc & CompletionOnJavadoc.ONLY_INLINE_TAG) == 0) {
 					InternalCompletionProposal proposal =  createProposal(completionOnReferenceExpressionName ? CompletionProposal.METHOD_NAME_REFERENCE : CompletionProposal.METHOD_REF, this.actualCompletionPosition);
+
+					if (method.declaringClass.isRecord() && method instanceof SyntheticMethodBinding smb) {
+						MethodBinding[] overridden = null;
+						switch(smb.purpose) {
+							case SyntheticMethodBinding.RecordOverrideToString:
+								overridden = scope.getJavaLangObject().getMethods(TypeConstants.TOSTRING);
+								break;
+							case SyntheticMethodBinding.RecordOverrideHashCode:
+								overridden = scope.getJavaLangObject().getMethods(TypeConstants.HASHCODE);
+								break;
+							case SyntheticMethodBinding.RecordOverrideEquals:
+								overridden = scope.getJavaLangObject().getMethods(TypeConstants.EQUALS);
+								break;
+							case SyntheticMethodBinding.RecordComponentReadAccess:
+								proposal.flagRecordComponentAccessor();
+								break;
+							default:
+								break;
+						}
+						if (overridden != null && overridden.length > 0) {
+							method = overridden[0];
+						}
+					}
+
 					proposal.setBinding(method);
 					proposal.setDeclarationSignature(getSignature(method.declaringClass));
 					proposal.setSignature(getSignature(method));
@@ -9734,7 +9693,13 @@ public final class CompletionEngine
 						}
 						proposal.setRequiredProposals(subProposals);
 					}
-					proposal.setCompletion(completion);
+
+					if (this.parser.assistNodeParent instanceof Javadoc jdoc && jdoc.isMarkdown) {
+						proposal.displayString = completion;
+						proposal.setCompletion(CharOperation.replace(completion, "[]".toCharArray(), "\\[\\]".toCharArray()));  //$NON-NLS-1$//$NON-NLS-2$
+					} else {
+						proposal.setCompletion(completion);
+					}
 					proposal.setFlags(method.modifiers);
 					proposal.setReplaceRange(this.startPosition - this.offset, this.endPosition - this.offset);
 					proposal.setTokenRange(this.tokenStart - this.offset, this.tokenEnd - this.offset);
@@ -9826,6 +9791,23 @@ public final class CompletionEngine
 		methodsFound.addAll(newMethodsFound);
 	}
 
+	protected boolean completingInPreamble(MethodBinding method) {
+		// don't propose a method within its own annotation, detected via source positions:
+		AbstractMethodDeclaration sourceMethod = method.sourceMethod();
+		if (sourceMethod == null)
+			return false;
+		int completionPosition = this.actualCompletionPosition + 1; // field is initialized as completionPosition-1
+		if (completionPosition < sourceMethod.declarationSourceStart)
+			return false;
+		if (completionPosition >= sourceMethod.bodyStart)
+			return false;
+		if (sourceMethod.javadoc != null) {
+			if (completionPosition > sourceMethod.javadoc.sourceStart && completionPosition < sourceMethod.javadoc.sourceEnd)
+				return false; // within javadoc, doesn't count as 'preamble'
+		}
+		return true;
+	}
+
 	private char[] capitalize(char[] name) {
 		char[] result = new char[name.length];
 		for (int i = 0; i < name.length; i++) {
@@ -9903,12 +9885,10 @@ public final class CompletionEngine
 
 				if (method.isSynthetic()) continue next;
 
-				if (method.isDefaultAbstract())	continue next;
-
 				if (method.isConstructor()) continue next;
 
 				if (this.options.checkDeprecation &&
-						method.isViewedAsDeprecated() &&
+						method.isDeprecated() &&
 						!scope.isDefinedInSameUnit(method.declaringClass))
 					continue next;
 
@@ -9950,8 +9930,7 @@ public final class CompletionEngine
 					}
 				}
 
-				boolean proposeStaticImport = !(this.compilerOptions.complianceLevel < ClassFileConstants.JDK1_5) &&
-					this.options.suggestStaticImport;
+				boolean proposeStaticImport = this.options.suggestStaticImport;
 
 				boolean isAlreadyImported = false;
 				if (!proposeStaticImport) {
@@ -9998,9 +9977,7 @@ public final class CompletionEngine
 				int previousStartPosition = this.startPosition;
 				int previousTokenStart = this.tokenStart;
 
-				if (this.source != null
-					&& this.source.length > this.endPosition
-					&& this.source[this.endPosition] == '(') {
+				if (omitParanthesis()) {
 					completion = method.selector;
 				} else {
 					completion = CharOperation.concat(method.selector, new char[] { '(', ')' });
@@ -10193,14 +10170,12 @@ public final class CompletionEngine
 
 			if (method.isSynthetic()) continue next;
 
-			if (method.isDefaultAbstract())	continue next;
-
 			if (method.isConstructor()) continue next;
 
 			if (!method.isStatic()) continue next;
 
 			if (this.options.checkDeprecation &&
-					method.isViewedAsDeprecated() &&
+					method.isDeprecated() &&
 					!scope.isDefinedInSameUnit(method.declaringClass))
 				continue next;
 
@@ -10240,9 +10215,7 @@ public final class CompletionEngine
 			int previousTokenStart = this.tokenStart;
 
 			if (!exactMatch) {
-				if (this.source != null
-					&& this.source.length > this.endPosition
-					&& this.source[this.endPosition] == '(') {
+				if (omitParanthesis()) {
 					completion = method.selector;
 				} else {
 					completion = CharOperation.concat(method.selector, new char[] { '(', ')' });
@@ -10706,7 +10679,7 @@ public final class CompletionEngine
 				continue next;
 
 			if (this.options.checkDeprecation &&
-					memberType.isViewedAsDeprecated() &&
+					memberType.isDeprecated() &&
 					!scope.isDefinedInSameUnit(memberType))
 				continue next;
 
@@ -10933,9 +10906,7 @@ public final class CompletionEngine
 							CharOperation.equals(smb.selector, TypeConstants.TOSTRING))
 					continue; // allow proposals to override compiler supplied implementations.
 				}
-				if(!receiverTypeMethod.isDefaultAbstract()) {
-					methodsFound.add(receiverTypeMethod);
-				}
+				methodsFound.add(receiverTypeMethod);
 			}
 		}
 
@@ -10959,7 +10930,6 @@ public final class CompletionEngine
 		}
 
 		boolean hasPotentialDefaultAbstractMethods = true;
-		boolean java8Plus = this.compilerOptions.sourceLevel >= ClassFileConstants.JDK1_8;
 		while (currentType != null) {
 
 			MethodBinding[] methods = currentType.availableMethods();
@@ -10973,11 +10943,7 @@ public final class CompletionEngine
 					receiverType);
 			}
 
-			if (hasPotentialDefaultAbstractMethods && (java8Plus ||
-					(currentType.isAbstract() ||
-							currentType.isTypeVariable() ||
-							currentType.isIntersectionType() ||
-							currentType.isEnum()))){
+			if (hasPotentialDefaultAbstractMethods){
 
 				ReferenceBinding[] superInterfaces = currentType.superInterfaces();
 
@@ -11002,6 +10968,9 @@ public final class CompletionEngine
 		TypeBinding erasure =  method.declaringClass.erasure();
 		if(!(erasure instanceof ReferenceBinding)) return null;
 
+		if (method.isCanonicalConstructor() && method instanceof SyntheticMethodBinding synthesizedCCtor)
+			return synthesizedCCtor.parameterNames;
+
 		char[][] parameterNames = null;
 
 		int length = parameterTypeNames.length;
@@ -11020,7 +10989,7 @@ public final class CompletionEngine
 					AbstractMethodDeclaration methodDecl = parsedType.declarationOf(method.original());
 
 					if (methodDecl != null){
-						Argument[] arguments = methodDecl.arguments;
+						AbstractVariableDeclaration[] arguments = methodDecl.arguments(true);
 						parameterNames = new char[length][];
 
 						for(int i = 0 ; i < length ; i++){
@@ -11137,7 +11106,6 @@ public final class CompletionEngine
 			}
 		}
 		boolean hasPotentialDefaultAbstractMethods = true;
-		boolean java8Plus = this.compilerOptions.sourceLevel >= ClassFileConstants.JDK1_8;
 		while (currentType != null) {
 
 			MethodBinding[] methods = currentType.availableMethods();
@@ -11170,8 +11138,7 @@ public final class CompletionEngine
 			   For 1.8 even a concrete type's superinterfaces should be searched as they could have default methods which are not implemented by the concrete
 			   type.
 			*/
-			if (hasPotentialDefaultAbstractMethods &&
-					(java8Plus || (currentType.isAbstract() || currentType.isTypeVariable() || currentType.isIntersectionType() || currentType.isEnum()))) {
+			if (hasPotentialDefaultAbstractMethods) {
 
 				ReferenceBinding[] superInterfaces = currentType.superInterfaces();
 				if (superInterfaces != null && currentType.isIntersectionType()) {
@@ -11202,9 +11169,6 @@ public final class CompletionEngine
 					castedReceiver,
 					receiverStart,
 					receiverEnd);
-			} else {
-				if (!java8Plus)
-					hasPotentialDefaultAbstractMethods = false;
 			}
 			currentType = currentType.superclass();
 		}
@@ -11443,7 +11407,7 @@ public final class CompletionEngine
 			}
 		}
 	}
-	private void findModules(CompletionOnJavadocSingleTypeReference typeReference, boolean targetted) {
+	private void findModules(char[] token, boolean targetted) {
 		if (JavaCore.compareJavaVersions(this.sourceLevel, JavaCore.VERSION_15) >= 0 ) {
 			boolean isIgnoredModuleRef = false;
 			try {
@@ -11451,7 +11415,7 @@ public final class CompletionEngine
 					this.requestor.setIgnored(CompletionProposal.MODULE_REF, false);
 					isIgnoredModuleRef = true;
 				}
-				this.nameEnvironment.findModules(CharOperation.toLowerCase(typeReference.token), this, targetted ? this.javaProject : null);
+				this.nameEnvironment.findModules(CharOperation.toLowerCase(token), this, targetted ? this.javaProject : null);
 			} finally {
 				this.requestor.setIgnored(CompletionProposal.MODULE_REF, isIgnoredModuleRef);
 			}
@@ -11488,7 +11452,7 @@ public final class CompletionEngine
 		ReferenceBinding refBinding = (ReferenceBinding) ref.resolvedType;
 		if(refBinding != null) {
 			if (this.options.checkDeprecation &&
-					refBinding.isViewedAsDeprecated() &&
+					refBinding.isDeprecated() &&
 					!scope.isDefinedInSameUnit(refBinding))
 				return;
 
@@ -11625,7 +11589,6 @@ public final class CompletionEngine
 	}
 
 	private void findTypeParameters(char[] token, Scope scope) {
-		if (this.compilerOptions.sourceLevel < ClassFileConstants.JDK1_5) return;
 
 		TypeParameter[] typeParameters = null;
 		while (scope != null) { // done when a COMPILATION_UNIT_SCOPE is found
@@ -11798,6 +11761,7 @@ public final class CompletionEngine
 				relevance += computeRelevanceForCaseMatching(token, sourceType.sourceName);
 				relevance += computeRelevanceForExpectingType(sourceType);
 				relevance += computeRelevanceForQualification(false);
+				relevance += computeRelevanceForJavaLibrary(sourceType.qualifiedPackageName());
 				relevance += computeRelevanceForRestrictions(IAccessRule.K_ACCESSIBLE); // no access restriction for type in the current unit
 
 				if (sourceType.isAnnotationType()) {
@@ -12143,7 +12107,7 @@ public final class CompletionEngine
 						&& !(this.options.camelCaseMatch && CharOperation.camelCaseMatch(token, sourceType.sourceName)))	continue;
 
 				if (this.options.checkDeprecation &&
-						sourceType.isViewedAsDeprecated() &&
+						sourceType.isDeprecated() &&
 						!scope.isDefinedInSameUnit(sourceType))
 					continue;
 
@@ -12301,7 +12265,7 @@ public final class CompletionEngine
 						continue next;
 					}
 					if (this.options.checkDeprecation &&
-							refBinding.isViewedAsDeprecated() &&
+							refBinding.isDeprecated() &&
 							!scope.isDefinedInSameUnit(refBinding))
 						continue next;
 
@@ -12374,6 +12338,7 @@ public final class CompletionEngine
 							isArrayCompletion ? originalExpectedType : refBinding);
 						relevance += computeRelevanceForQualification(isQualified);
 						relevance += computeRelevanceForRestrictions(accessibility);
+						relevance += computeRelevanceForJavaLibrary(packageName);
 
 						if(refBinding.isClass()) {
 							relevance += computeRelevanceForClass();
@@ -13839,7 +13804,7 @@ public final class CompletionEngine
 
 		if(parent instanceof ParameterizedSingleTypeReference) {
 			ParameterizedSingleTypeReference ref = (ParameterizedSingleTypeReference) parent;
-			TypeVariableBinding[] typeVariables = ((ReferenceBinding)ref.resolvedType).typeVariables();
+			TypeVariableBinding[] typeVariables = ref.resolvedType.typeVariables();
 			int length = ref.typeArguments == null ? 0 : ref.typeArguments.length;
 			int nodeIndex = -1;
 			for(int i = length - 1 ; i > -1 ; i--) {
@@ -13863,7 +13828,7 @@ public final class CompletionEngine
 			}
 		} else if(parent instanceof ParameterizedQualifiedTypeReference) {
 			ParameterizedQualifiedTypeReference ref = (ParameterizedQualifiedTypeReference) parent;
-			TypeVariableBinding[] typeVariables = ((ReferenceBinding)ref.resolvedType).typeVariables();
+			TypeVariableBinding[] typeVariables = ref.resolvedType.typeVariables();
 			TypeReference[][] arguments = ref.typeArguments;
 			int iLength = arguments == null ? 0 : arguments.length;
 			for (int i = 0; i < iLength; i++) {
@@ -14123,7 +14088,11 @@ public final class CompletionEngine
 			buffer.append('\t');
 		}
 	}
-
+	private boolean omitParanthesis() {
+		return this.source != null
+				&& this.source.length > this.endPosition
+				&& (this.source[this.endPosition] == '(' || this.source[this.endPosition] == '<');
+	}
 	private void proposeConstructor(AcceptedConstructor deferredProposal, Scope scope) {
 		if (deferredProposal.proposeConstructor) {
 			proposeConstructor(
@@ -14217,9 +14186,7 @@ public final class CompletionEngine
 		}
 
 		char[] completion;
-		if (this.source != null
-					&& this.source.length > this.endPosition
-					&& this.source[this.endPosition] == '(') {
+		if (omitParanthesis()) {
 			completion = CharOperation.NO_CHAR;
 		} else {
 			completion = new char[] { '(', ')' };
@@ -14531,6 +14498,7 @@ public final class CompletionEngine
 		relevance += computeRelevanceForCaseMatching(this.completionToken, simpleTypeName);
 		relevance += computeRelevanceForExpectingType(packageName, simpleTypeName);
 		relevance += computeRelevanceForQualification(isQualified);
+		relevance += computeRelevanceForJavaLibrary(packageName);
 
 		int kind = modifiers & (ClassFileConstants.AccInterface | ClassFileConstants.AccEnum | ClassFileConstants.AccAnnotation);
 		switch (kind) {
@@ -14697,8 +14665,7 @@ public final class CompletionEngine
 	}
 
 	private void findLambdaExpressions(Scope scope) {
-		if (this.requestor.isIgnored(CompletionProposal.LAMBDA_EXPRESSION) ||
-				this.compilerOptions.sourceLevel < ClassFileConstants.JDK1_8) {
+		if (this.requestor.isIgnored(CompletionProposal.LAMBDA_EXPRESSION)) {
 			return;
 		}
 

@@ -13,21 +13,39 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.tests.builder;
 
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.Hashtable;
+import java.util.Map;
 import org.eclipse.core.resources.*;
-import org.eclipse.core.runtime.*;
+import org.eclipse.core.runtime.Assert;
+import org.eclipse.core.runtime.CoreException;
+import org.eclipse.core.runtime.IPath;
+import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.core.runtime.IStatus;
+import org.eclipse.core.runtime.MultiStatus;
+import org.eclipse.core.runtime.OperationCanceledException;
+import org.eclipse.core.runtime.Path;
 import org.eclipse.core.runtime.jobs.Job;
-
-import org.eclipse.jdt.core.*;
+import org.eclipse.jdt.core.IAccessRule;
+import org.eclipse.jdt.core.IClasspathAttribute;
+import org.eclipse.jdt.core.IClasspathEntry;
+import org.eclipse.jdt.core.IJavaModelMarker;
+import org.eclipse.jdt.core.IJavaProject;
+import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.core.tests.util.AbstractCompilerTest;
 import org.eclipse.jdt.core.tests.util.Util;
-
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.core.ClasspathEntry;
 import org.eclipse.jdt.internal.core.JavaModelManager;
 import org.eclipse.jdt.internal.core.JavaProject;
-
-import java.io.*;
-import java.util.*;
 
 public class TestingEnvironment {
 
@@ -89,12 +107,7 @@ public class TestingEnvironment {
 	public IPath addClass(IPath packagePath, String className, String contents) {
 		checkAssertion("a workspace must be open", this.isOpen); //$NON-NLS-1$
 		IPath classPath = packagePath.append(className + ".java"); //$NON-NLS-1$
-		try {
-			createFile(classPath, contents.getBytes("UTF8")); //$NON-NLS-1$
-		} catch (UnsupportedEncodingException e) {
-			e.printStackTrace();
-			checkAssertion("e1", false); //$NON-NLS-1$
-		}
+		createFile(classPath, contents.getBytes(StandardCharsets.UTF_8));
 		return classPath;
 	}
 
@@ -113,6 +126,18 @@ public class TestingEnvironment {
 			return addClass(packagePath, className, contents);
 		}
 		return addClass(packageFragmentRootPath, className, contents);
+	}
+
+	/**
+	 * replace the given class with new content
+	 */
+	public void editClass(IPath path, String contents) {
+		try {
+			IFile file = this.workspace.getRoot().getFile(path);
+			file.setContents(contents.getBytes(StandardCharsets.UTF_8), true, false, null);
+		} catch (CoreException e) {
+			handle(e);
+		}
 	}
 
 /**
@@ -162,6 +187,19 @@ public void addClassFolder(IPath projectPath, IPath classFolderPath, boolean isE
 	 * Returns the path of the added package fragment root.
 	 */
 	public IPath addPackageFragmentRoot(IPath projectPath, String sourceFolderName, IPath[] inclusionPatterns, IPath[] exclusionPatterns, String specificOutputLocation, boolean isTest) throws JavaModelException {
+		IClasspathAttribute[] extraAttributes = isTest ? new IClasspathAttribute[] {JavaCore.newClasspathAttribute(IClasspathAttribute.TEST, "true")} : ClasspathEntry.NO_EXTRA_ATTRIBUTES;
+		return addPackageFragmentRoot(projectPath, sourceFolderName, inclusionPatterns, exclusionPatterns,
+				specificOutputLocation, extraAttributes);
+	}
+
+	public IPath addPackageFragmentRoot(IPath projectPath, String sourceFolderName, IClasspathAttribute[] extraAttributes)
+			throws JavaModelException {
+		return addPackageFragmentRoot(projectPath, sourceFolderName, null, null, null, extraAttributes);
+	}
+
+	public IPath addPackageFragmentRoot(IPath projectPath, String sourceFolderName, IPath[] inclusionPatterns,
+			IPath[] exclusionPatterns, String specificOutputLocation, IClasspathAttribute[] extraAttributes)
+			throws JavaModelException {
 		checkAssertion("a workspace must be open", this.isOpen); //$NON-NLS-1$
 		IPath path = getPackageFragmentRootPath(projectPath, sourceFolderName);
 		createFolder(path);
@@ -175,7 +213,7 @@ public void addClassFolder(IPath projectPath, IPath classFolderPath, boolean isE
 			inclusionPatterns == null ? new Path[0] : inclusionPatterns,
 			exclusionPatterns == null ? new Path[0] : exclusionPatterns,
 			outputPath,
-			isTest ? new IClasspathAttribute[] {JavaCore.newClasspathAttribute(IClasspathAttribute.TEST, "true")} : ClasspathEntry.NO_EXTRA_ATTRIBUTES);
+			extraAttributes);
 		addEntry(projectPath, entry);
 		return path;
 	}
@@ -185,27 +223,15 @@ public void addClassFolder(IPath projectPath, IPath classFolderPath, boolean isE
 	}
 
 	public IPath addProject(String projectName){
-		return addProject(projectName, "1.4");
+		return addProject(projectName, CompilerOptions.getFirstSupportedJavaVersion());
 	}
 
 	public IPath addProject(String projectName, String compliance){
 		checkAssertion("a workspace must be open", this.isOpen); //$NON-NLS-1$
 		IProject project = createProject(projectName);
-		int requiredComplianceFlag = 0;
+		long requiredComplianceFlag = 0;
 		String compilerVersion = null;
-		if ("1.5".equals(compliance)) {
-			requiredComplianceFlag = AbstractCompilerTest.F_1_5;
-			compilerVersion = CompilerOptions.VERSION_1_5;
-		}
-		else if ("1.6".equals(compliance)) {
-			requiredComplianceFlag = AbstractCompilerTest.F_1_6;
-			compilerVersion = CompilerOptions.VERSION_1_6;
-		}
-		else if ("1.7".equals(compliance)) {
-			requiredComplianceFlag = AbstractCompilerTest.F_1_7;
-			compilerVersion = CompilerOptions.VERSION_1_7;
-		}
-		else if ("1.8".equals(compliance)) {
+		if ("1.8".equals(compliance)) {
 			requiredComplianceFlag = AbstractCompilerTest.F_1_8;
 			compilerVersion = CompilerOptions.VERSION_1_8;
 		}
@@ -243,9 +269,30 @@ public void addClassFolder(IPath projectPath, IPath classFolderPath, boolean isE
 			requiredComplianceFlag = AbstractCompilerTest.F_18;
 			compilerVersion = CompilerOptions.VERSION_18;
 		} else if ("19".equals(compliance)) {
-			requiredComplianceFlag = AbstractCompilerTest.F_19;
+			requiredComplianceFlag = ClassFileConstants.JDK19;
 			compilerVersion = CompilerOptions.VERSION_19;
-		} else if (!"1.4".equals(compliance) && !"1.3".equals(compliance)) {
+		} else if ("20".equals(compliance)) {
+			requiredComplianceFlag = ClassFileConstants.JDK20;
+			compilerVersion = CompilerOptions.VERSION_20;
+		} else if ("21".equals(compliance)) {
+			requiredComplianceFlag = ClassFileConstants.JDK21;
+			compilerVersion = CompilerOptions.VERSION_21;
+		} else if ("22".equals(compliance)) {
+			requiredComplianceFlag = ClassFileConstants.JDK22;
+			compilerVersion = CompilerOptions.VERSION_22;
+		} else if ("23".equals(compliance)) {
+			requiredComplianceFlag = ClassFileConstants.JDK23;
+			compilerVersion = CompilerOptions.VERSION_23;
+		} else if ("24".equals(compliance)) {
+			requiredComplianceFlag = ClassFileConstants.JDK24;
+			compilerVersion = CompilerOptions.VERSION_24;
+		} else if ("25".equals(compliance)) {
+			requiredComplianceFlag = ClassFileConstants.JDK25;
+			compilerVersion = CompilerOptions.VERSION_25;
+		} else if ("26".equals(compliance)) {
+			requiredComplianceFlag = ClassFileConstants.JDK26;
+			compilerVersion = CompilerOptions.VERSION_26;
+		} else {
 			throw new UnsupportedOperationException("Test framework doesn't support compliance level: " + compliance);
 		}
 		if (requiredComplianceFlag != 0) {
@@ -370,12 +417,7 @@ public void addLibrary(IPath projectPath, IPath libraryPath, IPath sourceAttachm
 	public IPath addFile(IPath root, String fileName, String contents){
 		checkAssertion("a workspace must be open", this.isOpen); //$NON-NLS-1$
 		IPath filePath = root.append(fileName);
-		try {
-			createFile(filePath, contents.getBytes("UTF8")); //$NON-NLS-1$
-		} catch (UnsupportedEncodingException e) {
-			e.printStackTrace();
-			checkAssertion("e1", false); //$NON-NLS-1$
-		}
+		createFile(filePath, contents.getBytes(StandardCharsets.UTF_8));
 		return filePath;
 	}
 
@@ -468,27 +510,12 @@ public void cleanBuild(String projectName) {
 	}
 
 	private IFile createFile(IPath path, byte[] contents) {
-		ByteArrayInputStream is = null;
 		try {
 			IFile file = this.workspace.getRoot().getFile(path);
-
-			is = new ByteArrayInputStream(contents);
-			if (file.exists()) {
-				file.setContents(is, true, false, null);
-			} else {
-				file.create(is, true, null);
-			}
+			file.write(contents, true, false, false, null);
 			return file;
 		} catch (CoreException e) {
 			handle(e);
-		} finally {
-			if (is != null) {
-				try {
-					is.close();
-				} catch (IOException e) {
-					// ignore
-				}
-			}
 		}
 		return null;
 	}
@@ -916,7 +943,9 @@ public void cleanBuild(String projectName) {
 	public void incrementalBuild(IPath projectPath) {
 		checkAssertion("a workspace must be open", this.isOpen); //$NON-NLS-1$
 		try {
-			getProject(projectPath).build(IncrementalProjectBuilder.INCREMENTAL_BUILD, null);
+			IProject project = getProject(projectPath);
+			checkAssertion("project for path "+projectPath+" not found", project !=null);
+			project.build(IncrementalProjectBuilder.INCREMENTAL_BUILD, null);
 		} catch (Throwable e) {
 			handle(e);
 		}
@@ -1229,6 +1258,12 @@ public void cleanBuild(String projectName) {
 			checkAssertion("JavaModelException", false); //$NON-NLS-1$
 		}
 		return outputPath;
+	}
+
+	public void setProjectOption(IPath projectPath, String key, String value) {
+		checkAssertion("a workspace must be open", this.isOpen); //$NON-NLS-1$
+		IJavaProject javaProject = JavaCore.create(getProject(projectPath));
+		javaProject.setOption(key, value);
 	}
 
 	private void setup() {

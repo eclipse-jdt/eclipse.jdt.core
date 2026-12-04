@@ -14,41 +14,12 @@
 package org.eclipse.jdt.internal.compiler;
 
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
-
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.ISourceElementRequestor.ParameterInfo;
 import org.eclipse.jdt.internal.compiler.ISourceElementRequestor.TypeParameterInfo;
-import org.eclipse.jdt.internal.compiler.ast.ASTNode;
-import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.AbstractVariableDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.AllocationExpression;
-import org.eclipse.jdt.internal.compiler.ast.Annotation;
-import org.eclipse.jdt.internal.compiler.ast.AnnotationMethodDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.Argument;
-import org.eclipse.jdt.internal.compiler.ast.ArrayAllocationExpression;
-import org.eclipse.jdt.internal.compiler.ast.ArrayInitializer;
-import org.eclipse.jdt.internal.compiler.ast.ArrayReference;
-import org.eclipse.jdt.internal.compiler.ast.Assignment;
-import org.eclipse.jdt.internal.compiler.ast.ClassLiteralAccess;
-import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ExplicitConstructorCall;
-import org.eclipse.jdt.internal.compiler.ast.ExportsStatement;
-import org.eclipse.jdt.internal.compiler.ast.Expression;
-import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ImportReference;
-import org.eclipse.jdt.internal.compiler.ast.Initializer;
-import org.eclipse.jdt.internal.compiler.ast.MessageSend;
-import org.eclipse.jdt.internal.compiler.ast.MethodDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ModuleDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.OpensStatement;
-import org.eclipse.jdt.internal.compiler.ast.QualifiedAllocationExpression;
-import org.eclipse.jdt.internal.compiler.ast.ThisReference;
-import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.TypeParameter;
-import org.eclipse.jdt.internal.compiler.ast.TypeReference;
-import org.eclipse.jdt.internal.compiler.ast.ImplicitTypeDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.*;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.ClassScope;
@@ -81,13 +52,18 @@ public class SourceElementNotifier {
 			return (TypeDeclaration) this.declaringTypes.get(size-1);
 		}
 		@Override
+		public boolean visit(Block block, BlockScope scope) {
+			notifySourceElementRequestor(null, block);
+			return false; // don't visit members as this was done during notifySourceElementRequestor(...)
+		}
+		@Override
 		public boolean visit(TypeDeclaration typeDeclaration, BlockScope scope) {
-			notifySourceElementRequestor(typeDeclaration, true, peekDeclaringType(), this.currentPackage);
+			notifySourceElementRequestor(null, typeDeclaration, true, peekDeclaringType(), this.currentPackage);
 			return false; // don't visit members as this was done during notifySourceElementRequestor(...)
 		}
 		@Override
 		public boolean visit(TypeDeclaration typeDeclaration, ClassScope scope) {
-			notifySourceElementRequestor(typeDeclaration, true, peekDeclaringType(), this.currentPackage);
+			notifySourceElementRequestor(null, typeDeclaration, true, peekDeclaringType(), this.currentPackage);
 			return false; // don't visit members as this was done during notifySourceElementRequestor(...)
 		}
 	}
@@ -114,13 +90,13 @@ public SourceElementNotifier(ISourceElementRequestor requestor, boolean reportLo
 	this.superTypeNames = new char[4][];
 	this.nestedTypeIndex = 0;
 }
-protected Object[][] getArgumentInfos(Argument[] arguments) {
+protected Object[][] getArgumentInfos(AbstractVariableDeclaration[] arguments) {
 	int argumentLength = arguments.length;
 	char[][] argumentTypes = new char[argumentLength][];
 	char[][] argumentNames = new char[argumentLength][];
 	ParameterInfo[] parameterInfos = new ParameterInfo[argumentLength];
 	for (int i = 0; i < argumentLength; i++) {
-		Argument argument = arguments[i];
+		AbstractVariableDeclaration argument = arguments[i];
 		argumentTypes[i] = CharOperation.concatWith(argument.type.getParameterizedTypeName(), '.');
 		char[] name = argument.name;
 		argumentNames[i] = name;
@@ -166,8 +142,44 @@ protected char[] getSuperclassName(TypeDeclaration typeDeclaration) {
 	TypeReference superclass = typeDeclaration.superclass;
 	return superclass != null ? CharOperation.concatWith(superclass.getParameterizedTypeName(), '.') : null;
 }
-protected char[][] getPermittedSubTypes(TypeDeclaration typeDeclaration) {
-	return extractTypeReferences(typeDeclaration.permittedTypes);
+private void gatherPermittedTypesOf(TypeDeclaration potentialSubtype, TypeDeclaration sealedType, List<char []> list, char [] prefix) {
+	if (potentialSubtype != sealedType) {
+		char[][] qName = potentialSubtype.superclass == null ? null : potentialSubtype.superclass.getTypeName();
+		if (qName != null && CharOperation.equals(qName[qName.length - 1], sealedType.name)) {
+			char [] subTypeName = CharOperation.concat(prefix, potentialSubtype.name, '.');
+			list.add(subTypeName);
+		}
+		if (potentialSubtype.superInterfaces != null) {
+			for (TypeReference ref : potentialSubtype.superInterfaces) {
+				qName = ref.getTypeName();
+				if (CharOperation.equals(qName[qName.length - 1], sealedType.name)) {
+					char [] subTypeName = CharOperation.concat(prefix, potentialSubtype.name, '.');
+					list.add(subTypeName);
+					break;
+				}
+			}
+		}
+	}
+	if (potentialSubtype.memberTypes != null) {
+		for (int i = 0, size = potentialSubtype.memberTypes.length; i < size; i++) {
+			char [] prefixNow = CharOperation.concat(prefix, potentialSubtype.name, '.');
+			gatherPermittedTypesOf(potentialSubtype.memberTypes[i], sealedType, list, prefixNow);
+		}
+	}
+}
+protected char[][] getPermittedSubTypes(CompilationUnitDeclaration parsedUnit, TypeDeclaration sealedType) {
+
+	if (sealedType.permittedTypes != null)
+		return extractTypeReferences(sealedType.permittedTypes);
+
+	// compute implicit permitted types on the fly.
+	List<char []> list = new ArrayList();
+	if (parsedUnit != null) { // == null for local types.
+		for (TypeDeclaration type : parsedUnit.types) {
+			gatherPermittedTypesOf(type, sealedType, list, CharOperation.NO_CHAR);
+		}
+	}
+	return list.toArray(new char[list.size()][]);
 }
 protected char[][] getThrownExceptions(AbstractMethodDeclaration methodDeclaration) {
 	return extractTypeReferences(methodDeclaration.thrownExceptions);
@@ -255,28 +267,15 @@ protected void notifySourceElementRequestor(AbstractMethodDeclaration methodDecl
 		return;
 	}
 
-	final boolean isImplicit = (methodDeclaration.bits & org.eclipse.jdt.internal.compiler.ast.ASTNode.IsImplicit) != 0;
-
 	if (methodDeclaration.isDefaultConstructor()) {
 		if (this.reportReferenceInfo) {
 			ConstructorDeclaration constructorDeclaration = (ConstructorDeclaration) methodDeclaration;
 			ExplicitConstructorCall constructorCall = constructorDeclaration.constructorCall;
 			if (constructorCall != null) {
-				switch(constructorCall.accessMode) {
-					case ExplicitConstructorCall.This :
-						this.requestor.acceptConstructorReference(
-							this.typeNames[this.nestedTypeIndex-1],
-							constructorCall.arguments == null ? 0 : constructorCall.arguments.length,
-							constructorCall.sourceStart);
-						break;
-					case ExplicitConstructorCall.Super :
-					case ExplicitConstructorCall.ImplicitSuper :
-						this.requestor.acceptConstructorReference(
-							this.superTypeNames[this.nestedTypeIndex-1],
-							constructorCall.arguments == null ? 0 : constructorCall.arguments.length,
-							constructorCall.sourceStart);
-						break;
-				}
+				this.requestor.acceptConstructorReference(
+					this.superTypeNames[this.nestedTypeIndex-1],
+					constructorCall.arguments == null ? 0 : constructorCall.arguments.length,
+					constructorCall.sourceStart);
 			}
 		}
 		return;
@@ -284,7 +283,7 @@ protected void notifySourceElementRequestor(AbstractMethodDeclaration methodDecl
 	char[][] argumentTypes = null;
 	char[][] argumentNames = null;
 	boolean isVarArgs = false;
-	Argument[] arguments = methodDeclaration.arguments;
+	AbstractVariableDeclaration[] arguments = methodDeclaration.arguments(true);
 	ParameterInfo[] parameterInfos = null;
 	ISourceElementRequestor.MethodInfo methodInfo = new ISourceElementRequestor.MethodInfo();
 	methodInfo.typeAnnotated = ((methodDeclaration.bits & ASTNode.HasTypeAnnotations) != 0);
@@ -328,11 +327,8 @@ protected void notifySourceElementRequestor(AbstractMethodDeclaration methodDecl
 			methodInfo.declaringTypeModifiers = declaringType.modifiers;
 			methodInfo.extraFlags = ExtraFlags.getExtraFlags(declaringType);
 			methodInfo.node = methodDeclaration;
-			if(isImplicit) {
-				this.requestor.enterCompactConstructor(methodInfo);
-			} else {
-				this.requestor.enterConstructor(methodInfo);
-			}
+			methodInfo.enclosingType = declaringType;
+			this.requestor.enterConstructor(methodInfo);
 		}
 		if (this.reportReferenceInfo) {
 			ConstructorDeclaration constructorDeclaration = (ConstructorDeclaration) methodDeclaration;
@@ -357,11 +353,7 @@ protected void notifySourceElementRequestor(AbstractMethodDeclaration methodDecl
 		}
 		this.visitIfNeeded(methodDeclaration);
 		if (isInRange){
-			if(isImplicit) {
-				this.requestor.exitCompactConstructor(methodDeclaration.declarationSourceEnd);
-			} else {
-				this.requestor.exitConstructor(methodDeclaration.declarationSourceEnd);
-			}
+			this.requestor.exitConstructor(methodDeclaration.declarationSourceEnd);
 		}
 		return;
 	}
@@ -485,7 +477,7 @@ public void notifySourceElementRequestor(
 						notifySourceElementRequestor(importRef, false);
 					}
 				} else if (node instanceof TypeDeclaration && !new String(parsedUnit.getFileName()).endsWith(TypeConstants.MODULE_INFO_FILE_NAME_STRING)) {
-					notifySourceElementRequestor((TypeDeclaration)node, true, null, currentPackage);
+					notifySourceElementRequestor(parsedUnit, (TypeDeclaration)node, true, null, currentPackage);
 				} else if (node instanceof ModuleDeclaration) {
 					notifySourceElementRequestor(parsedUnit.moduleDeclaration);
 				}
@@ -503,7 +495,7 @@ public void notifySourceElementRequestor(
 /*
 * Update the bodyStart of the corresponding parse node
 */
-protected void notifySourceElementRequestor(FieldDeclaration fieldDeclaration, TypeDeclaration declaringType) {
+protected void notifySourceElementRequestor(AbstractVariableDeclaration fieldDeclaration, TypeDeclaration declaringType) {
 
 	// range check
 	boolean isInRange =
@@ -523,6 +515,7 @@ protected void notifySourceElementRequestor(FieldDeclaration fieldDeclaration, T
 				}
 			}
 			// $FALL-THROUGH$
+		case AbstractVariableDeclaration.RECORD_COMPONENT:
 		case AbstractVariableDeclaration.FIELD:
 			int fieldEndPosition = this.sourceEnds.get(fieldDeclaration);
 			if (fieldEndPosition == -1) {
@@ -531,6 +524,8 @@ protected void notifySourceElementRequestor(FieldDeclaration fieldDeclaration, T
 			}
 			if (isInRange) {
 				int currentModifiers = fieldDeclaration.modifiers;
+				if (fieldDeclaration instanceof RecordComponent component && component.isVarArgs())
+					currentModifiers |= ClassFileConstants.AccVarargs;
 
 				// remember deprecation so as to not lose it below
 				boolean deprecated = (currentModifiers & ClassFileConstants.AccDeprecated) != 0 || hasDeprecatedAnnotation(fieldDeclaration.annotations);
@@ -549,8 +544,7 @@ protected void notifySourceElementRequestor(FieldDeclaration fieldDeclaration, T
 				fieldInfo.declarationStart = fieldDeclaration.declarationSourceStart;
 				fieldInfo.name = fieldDeclaration.name;
 				fieldInfo.modifiers = deprecated ? (currentModifiers & ExtraCompilerModifiers.AccJustFlag) | ClassFileConstants.AccDeprecated : currentModifiers & ExtraCompilerModifiers.AccJustFlag;
-				if (fieldDeclaration.isARecordComponent) {
-					fieldInfo.modifiers |= ExtraCompilerModifiers.AccRecord;
+				if (fieldDeclaration.getKind() == AbstractVariableDeclaration.RECORD_COMPONENT) {
 					fieldInfo.isRecordComponent = true;
 				}
 				fieldInfo.type = typeName;
@@ -670,7 +664,17 @@ protected void notifySourceElementRequestor(ModuleDeclaration moduleDeclaration)
 //	}
 //
 //}
-protected void notifySourceElementRequestor(TypeDeclaration typeDeclaration, boolean notifyTypePresence, TypeDeclaration declaringType, ImportReference currentPackage) {
+protected void notifySourceElementRequestor(CompilationUnitDeclaration parsedUnit, Block block) {
+	boolean isInRange =
+			this.initialPosition <= block.sourceStart
+			&& this.eofPosition >= block.sourceEnd;
+	if (isInRange) {
+		this.requestor.enterBlock(block.sourceStart);
+		this.visitIfNeeded(block);
+		this.requestor.exitBlock(block.sourceEnd);
+	}
+}
+protected void notifySourceElementRequestor(CompilationUnitDeclaration parsedUnit, TypeDeclaration typeDeclaration, boolean notifyTypePresence, TypeDeclaration declaringType, ImportReference currentPackage) {
 
 	if (CharOperation.equals(TypeConstants.PACKAGE_INFO_NAME, typeDeclaration.name)) return;
 
@@ -679,10 +683,10 @@ protected void notifySourceElementRequestor(TypeDeclaration typeDeclaration, boo
 		this.initialPosition <= typeDeclaration.declarationSourceStart
 		&& this.eofPosition >= typeDeclaration.declarationSourceEnd;
 
-	FieldDeclaration[] fields = typeDeclaration.fields;
+	AbstractVariableDeclaration[] variableDeclarartions = typeDeclaration.protoFieldDeclarations();
 	AbstractMethodDeclaration[] methods = typeDeclaration.methods;
 	TypeDeclaration[] memberTypes = typeDeclaration.memberTypes;
-	int fieldCounter = fields == null ? 0 : fields.length;
+	int fieldCounter = variableDeclarartions.length;
 	int methodCounter = methods == null ? 0 : methods.length;
 	int memberTypeCounter = memberTypes == null ? 0 : memberTypes.length;
 	int fieldIndex = 0;
@@ -734,7 +738,7 @@ protected void notifySourceElementRequestor(TypeDeclaration typeDeclaration, boo
 			typeInfo.extraFlags = ExtraFlags.getExtraFlags(typeDeclaration);
 			typeInfo.node = typeDeclaration;
 			if ((currentModifiers & ExtraCompilerModifiers.AccSealed) != 0) {
-				typeInfo.permittedSubtypes = getPermittedSubTypes(typeDeclaration);
+				typeInfo.permittedSubtypes = getPermittedSubTypes(parsedUnit, typeDeclaration);
 			}
 			switch (kind) {
 				case TypeDeclaration.CLASS_DECL :
@@ -768,14 +772,14 @@ protected void notifySourceElementRequestor(TypeDeclaration typeDeclaration, boo
 	while ((fieldIndex < fieldCounter)
 			|| (memberTypeIndex < memberTypeCounter)
 			|| (methodIndex < methodCounter)) {
-		FieldDeclaration nextFieldDeclaration = null;
+		AbstractVariableDeclaration nextFieldDeclaration = null;
 		AbstractMethodDeclaration nextMethodDeclaration = null;
 		TypeDeclaration nextMemberDeclaration = null;
 
 		int position = Integer.MAX_VALUE;
 		int nextDeclarationType = -1;
 		if (fieldIndex < fieldCounter) {
-			nextFieldDeclaration = fields[fieldIndex];
+			nextFieldDeclaration = variableDeclarartions[fieldIndex];
 			if (nextFieldDeclaration.declarationSourceStart < position) {
 				position = nextFieldDeclaration.declarationSourceStart;
 				nextDeclarationType = 0; // FIELD
@@ -806,7 +810,7 @@ protected void notifySourceElementRequestor(TypeDeclaration typeDeclaration, boo
 				break;
 			case 2 :
 				memberTypeIndex++;
-				notifySourceElementRequestor(nextMemberDeclaration, true, null, currentPackage);
+				notifySourceElementRequestor(parsedUnit, nextMemberDeclaration, true, null, currentPackage);
 				break;
 		}
 	}
@@ -934,12 +938,6 @@ private int sourceEnd(TypeDeclaration typeDeclaration) {
 private void visitIfNeeded(AbstractMethodDeclaration method) {
 	if (this.localDeclarationVisitor != null
 		&& (method.bits & ASTNode.HasLocalType) != 0) {
-			if (method instanceof ConstructorDeclaration) {
-				ConstructorDeclaration constructorDeclaration = (ConstructorDeclaration) method;
-				if (constructorDeclaration.constructorCall != null) {
-					constructorDeclaration.constructorCall.traverse(this.localDeclarationVisitor, method.scope);
-				}
-			}
 			if (method.statements != null) {
 				int statementsLength = method.statements.length;
 				for (int i = 0; i < statementsLength; i++)
@@ -948,7 +946,7 @@ private void visitIfNeeded(AbstractMethodDeclaration method) {
 	}
 }
 
-private void visitIfNeeded(FieldDeclaration field, TypeDeclaration declaringType) {
+private void visitIfNeeded(AbstractVariableDeclaration field, TypeDeclaration declaringType) {
 	if (this.localDeclarationVisitor != null
 		&& (field.bits & ASTNode.HasLocalType) != 0) {
 			if (field.initialization != null) {
@@ -968,6 +966,15 @@ private void visitIfNeeded(Initializer initializer) {
 			if (initializer.block != null) {
 				initializer.block.traverse(this.localDeclarationVisitor, null);
 			}
+	}
+}
+private void visitIfNeeded(Block block) {
+	if (this.localDeclarationVisitor != null) {
+		if (block.statements != null) {
+			int statementsLength = block.statements.length;
+			for (int i = 0; i < statementsLength; i++)
+				block.statements[i].traverse(this.localDeclarationVisitor, block.scope);
+		}
 	}
 }
 }

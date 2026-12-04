@@ -19,13 +19,12 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.zip.CRC32;
-
 import junit.framework.Test;
-
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.Path;
+import org.eclipse.core.runtime.URIUtil;
 import org.eclipse.core.runtime.preferences.IEclipsePreferences;
 import org.eclipse.core.runtime.preferences.InstanceScope;
 import org.eclipse.jdt.core.ClasspathContainerInitializer;
@@ -34,7 +33,7 @@ import org.eclipse.jdt.core.IClasspathEntry;
 import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.JavaCore;
-import org.eclipse.jdt.core.index.*;
+import org.eclipse.jdt.core.index.JavaIndexer;
 import org.eclipse.jdt.core.search.SearchEngine;
 import org.eclipse.jdt.core.tests.util.Util;
 import org.eclipse.jdt.internal.core.ClasspathEntry;
@@ -43,6 +42,7 @@ import org.eclipse.jdt.internal.core.UserLibraryClasspathContainer;
 import org.eclipse.jdt.internal.core.index.DiskIndex;
 import org.eclipse.jdt.internal.core.index.Index;
 import org.eclipse.jdt.internal.core.search.indexing.IndexManager;
+import org.eclipse.jdt.internal.core.search.processing.JobManager;
 import org.osgi.service.prefs.BackingStoreException;
 
 public class JavaIndexTests extends AbstractJavaSearchTests  {
@@ -56,6 +56,20 @@ public class JavaIndexTests extends AbstractJavaSearchTests  {
 
 	public static Test suite() {
 		return buildModelTestSuite(JavaIndexTests.class);
+	}
+
+	@Override
+	protected void setUp() throws Exception {
+		super.setUp();
+		JobManager.VERBOSE = true;
+		IndexManager.DEBUG = true;
+	}
+
+	@Override
+	protected void tearDown() throws Exception {
+		JobManager.VERBOSE = false;
+		IndexManager.DEBUG = false;
+		super.tearDown();
 	}
 
 	// Test that the index file is really generated.
@@ -183,7 +197,8 @@ public class JavaIndexTests extends AbstractJavaSearchTests  {
 	public void testUseIndexInternalJarAfterRestart() throws IOException, CoreException {
 		String indexFilePath = getExternalResourcePath("Test.index");
 		String jarFilePath = "/P/Test.jar";
-		String fullJarPath = getWorkspacePath() + jarFilePath;
+		String workspacePath = getWorkspacePath();
+		String fullJarPath = Paths.get(workspacePath, jarFilePath).toString();
 		try {
 			IJavaProject p = createJavaProject("P");
 			createJar(new String[] {
@@ -781,7 +796,7 @@ public class JavaIndexTests extends AbstractJavaSearchTests  {
 	}
 
 	// Test that it works if the index file is in the jar file
-	public void testIndexInJar() throws IOException, CoreException {
+	public void testIndexInJar() throws Exception {
 		String indexFilePath = getExternalResourcePath("Test.index");
 		String jarFilePath = getExternalResourcePath("Test.jar");
 		String indexZipPath =  getExternalResourcePath("TestIndex.zip");
@@ -799,6 +814,8 @@ public class JavaIndexTests extends AbstractJavaSearchTests  {
 			IJavaProject p = createJavaProject("P");
 			Path libPath = new Path(jarFilePath);
 			String url = "jar:file:"+indexZipPath+"!/Test.index";
+			if (url.indexOf('\\') != -1)
+				url = url.replace('\\', '/');
 			IClasspathAttribute attribute = JavaCore.newClasspathAttribute(IClasspathAttribute.INDEX_LOCATION_ATTRIBUTE_NAME, url);
 			IClasspathEntry entry = JavaCore.newLibraryEntry(libPath, null, null, null, new IClasspathAttribute[]{attribute}, false);
 			setClasspath(p, new IClasspathEntry[] {entry});
@@ -806,7 +823,7 @@ public class JavaIndexTests extends AbstractJavaSearchTests  {
 
 			IndexManager indexManager = JavaModelManager.getIndexManager();
 			Index index = indexManager.getIndex(libPath, false, false);
-			assertEquals(url, index.getIndexLocation().getUrl().toString());
+			assertEquals(URIUtil.fromString(url).toString(), index.getIndexLocation().getUrl().toString());
 
 			search("Test", TYPE, DECLARATIONS, EXACT_RULE, SearchEngine.createJavaSearchScope(new IJavaElement[]{p}));
 			assertSearchResults(getExternalPath() + "Test.jar pkg.Test");
@@ -817,7 +834,7 @@ public class JavaIndexTests extends AbstractJavaSearchTests  {
 
 			this.resultCollector = new JavaSearchResultCollector();
 			index = indexManager.getIndex(libPath, false, false);
-			assertEquals(url, index.getIndexLocation().getUrl().toString());
+			assertEquals(URIUtil.fromString(url).toURL().toString(), index.getIndexLocation().getUrl().toString());
 			search("Test", TYPE, DECLARATIONS, EXACT_RULE, SearchEngine.createJavaSearchScope(new IJavaElement[]{p}));
 			assertSearchResults(getExternalPath() + "Test.jar pkg.Test");
 		} finally {
@@ -882,7 +899,7 @@ public class JavaIndexTests extends AbstractJavaSearchTests  {
 	// Test shared index location functionality
 	public void testSharedIndexLocation() throws CoreException, IOException {
 		// Create temporary testing folder
-		String sharedIndexDir = Files.createTempDirectory("shared_index").toFile().getCanonicalPath();
+		String sharedIndexDir = Files.createTempDirectory("shared_index").toFile().toPath().normalize().toAbsolutePath().toString();
 		// enable shared index
 		ClasspathEntry.setSharedIndexLocation(sharedIndexDir, getClass());
 		// path of library must be platform neutral

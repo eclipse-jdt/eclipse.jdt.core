@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2013, 2018 GK Software AG, and others
+ * Copyright (c) 2013, 2026 GK Software AG, and others
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -17,7 +17,6 @@ package org.eclipse.jdt.internal.compiler.lookup;
 
 import java.util.ArrayList;
 import java.util.List;
-
 import org.eclipse.jdt.internal.compiler.ast.Invocation;
 import org.eclipse.jdt.internal.compiler.ast.Wildcard;
 
@@ -36,6 +35,8 @@ class ConstraintTypeFormula extends ConstraintFormula {
 
 	// this flag contributes to the workaround controlled by InferenceContext18.ARGUMENT_CONSTRAINTS_ARE_SOFT:
 	boolean isSoft;
+
+	boolean fromInvocationArgument;
 
 	public static ConstraintTypeFormula create(TypeBinding exprType, TypeBinding right, int relation) {
 		if (exprType == null || right == null)
@@ -63,6 +64,31 @@ class ConstraintTypeFormula extends ConstraintFormula {
 	// return: ReductionResult or ConstraintFormula[]
 	@Override
 	public Object reduce(InferenceContext18 inferenceContext) {
+		Object result = reduceFormula(inferenceContext);
+		if (this.fromInvocationArgument)
+			markFromInvocationArgument(result);
+		return result;
+	}
+
+	private static void markFromInvocationArgument(Object result) {
+		if (result instanceof ConstraintTypeFormula formula) {
+			if (formula != TRUE && formula != FALSE)
+				formula.fromInvocationArgument = true;
+		} else if (result instanceof ConstraintFormula[] formulas) {
+			for (ConstraintFormula formula : formulas)
+				markFromInvocationArgument(formula);
+		}
+	}
+
+	private Object reduceFormula(InferenceContext18 inferenceContext) {
+		if ((this.left.tagBits & TagBits.HasMissingType) != 0) {
+			inferenceContext.missingType = this.left;
+			return TRUE;
+		}
+		if ((this.right.tagBits & TagBits.HasMissingType) != 0) {
+			inferenceContext.missingType = this.right;
+			return TRUE;
+		}
 		switch (this.relation) {
 		case COMPATIBLE:
 			// 18.2.2:
@@ -114,7 +140,7 @@ class ConstraintTypeFormula extends ConstraintFormula {
 				} else {
 					// TODO: speculative addition:
 					//       see also note in BoundSet.combineSameSameWithProperType(..)
-					if (this.right instanceof InferenceVariable)
+					if (this.right instanceof InferenceVariable && !this.fromInvocationArgument)
 						return new TypeBound((InferenceVariable) this.right, this.left, SAME, this.isSoft);
 					return FALSE;
 				}
@@ -246,10 +272,16 @@ class ConstraintTypeFormula extends ConstraintFormula {
 				return TRUE;
 			return FALSE;
 		}
-		if (subCandidate.id == TypeIds.T_null)
+		if (subCandidate.id == TypeIds.T_null) {
+			if (superCandidate instanceof InferenceVariable ivar && scope.environment().usesNullTypeAnnotations())
+				ivar.nullHints |= TagBits.AnnotationNullable;
 			return TRUE;
-		if (superCandidate.id == TypeIds.T_null)
+		}
+		if (superCandidate.id == TypeIds.T_null) {
+			if (subCandidate instanceof InferenceVariable ivar && scope.environment().usesNullTypeAnnotations())
+				ivar.nullHints |= TagBits.AnnotationNullable;
 			return FALSE;
+		}
 		if (subCandidate instanceof InferenceVariable)
 			return new TypeBound((InferenceVariable)subCandidate, superCandidate, SUBTYPE, this.isSoft);
 		if (superCandidate instanceof InferenceVariable)

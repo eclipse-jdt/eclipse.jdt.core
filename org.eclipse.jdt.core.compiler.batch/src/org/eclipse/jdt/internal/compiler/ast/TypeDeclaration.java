@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2020 IBM Corporation and others.
+ * Copyright (c) 2000, 2025 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -24,36 +24,50 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.ast;
 
-import java.util.ArrayList;
-import java.util.Arrays;
+import static org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration.ConstructorFlowAnalysisMode.EPILOGUE_ANALYSIS;
+import static org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration.ConstructorFlowAnalysisMode.FULL_ANALYSIS;
+import static org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration.ConstructorFlowAnalysisMode.PROLOGUE_ANALYSIS;
+
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
-
-import org.eclipse.jdt.core.compiler.*;
-import org.eclipse.jdt.internal.compiler.*;
-import org.eclipse.jdt.internal.compiler.impl.*;
+import java.util.stream.Stream;
+import org.eclipse.jdt.core.compiler.CategorizedProblem;
+import org.eclipse.jdt.core.compiler.CharOperation;
+import org.eclipse.jdt.core.compiler.IProblem;
+import org.eclipse.jdt.internal.compiler.ASTVisitor;
+import org.eclipse.jdt.internal.compiler.ClassFile;
+import org.eclipse.jdt.internal.compiler.CompilationResult;
+import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration.ConstructorFlowAnalysisMode;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
-import org.eclipse.jdt.internal.compiler.codegen.*;
-import org.eclipse.jdt.internal.compiler.flow.*;
+import org.eclipse.jdt.internal.compiler.codegen.CodeStream;
+import org.eclipse.jdt.internal.compiler.flow.FlowContext;
+import org.eclipse.jdt.internal.compiler.flow.FlowInfo;
+import org.eclipse.jdt.internal.compiler.flow.InitializationFlowContext;
+import org.eclipse.jdt.internal.compiler.flow.InstanceFieldsFlowInfo;
+import org.eclipse.jdt.internal.compiler.flow.UnconditionalFlowInfo;
+import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
+import org.eclipse.jdt.internal.compiler.impl.JavaFeature;
+import org.eclipse.jdt.internal.compiler.impl.ReferenceContext;
+import org.eclipse.jdt.internal.compiler.impl.StringConstant;
 import org.eclipse.jdt.internal.compiler.lookup.*;
-import org.eclipse.jdt.internal.compiler.parser.*;
-import org.eclipse.jdt.internal.compiler.problem.*;
+import org.eclipse.jdt.internal.compiler.parser.Parser;
+import org.eclipse.jdt.internal.compiler.problem.AbortCompilation;
+import org.eclipse.jdt.internal.compiler.problem.AbortCompilationUnit;
+import org.eclipse.jdt.internal.compiler.problem.AbortMethod;
+import org.eclipse.jdt.internal.compiler.problem.AbortType;
+import org.eclipse.jdt.internal.compiler.problem.ProblemReporter;
+import org.eclipse.jdt.internal.compiler.problem.ProblemSeverities;
 import org.eclipse.jdt.internal.compiler.util.SimpleSetOfCharArray;
 import org.eclipse.jdt.internal.compiler.util.Util;
 
-public class TypeDeclaration extends Statement implements ProblemSeverities, ReferenceContext {
+public class TypeDeclaration extends Statement implements ProblemSeverities, ReferenceContext, TypeOrLambda {
 	// Type decl kinds
 	public static final int CLASS_DECL = 1;
 	public static final int INTERFACE_DECL = 2;
 	public static final int ENUM_DECL = 3;
 	public static final int ANNOTATION_TYPE_DECL = 4;
-	/*
-	 * @noreference This field is not intended to be referenced by clients as it is a part of Java preview feature.
-	 */
 	public static final int RECORD_DECL = 5;
 
 	public int modifiers = ClassFileConstants.AccDefault;
@@ -90,19 +104,18 @@ public class TypeDeclaration extends Statement implements ProblemSeverities, Ref
 	// 1.5 support
 	public TypeParameter[] typeParameters;
 
-	// 14 Records preview support
-	public RecordComponent[] recordComponents;
-	public int nRecordComponents;
+	// 16 Records support
+	public RecordComponent[] recordComponents = NO_RECORD_COMPONENTS;
 	public static Set<String> disallowedComponentNames;
 
-	// 15 Sealed Type preview support
+	// 17 Sealed Type support
 	public TypeReference[] permittedTypes;
 
 	// TEST ONLY: disable one fix here to challenge another related fix (in TypeSystem):
 	public static boolean TESTING_GH_2158 = false;
 
 	static {
-		disallowedComponentNames = new HashSet<>(6);
+		disallowedComponentNames = new HashSet<>(9);
 		disallowedComponentNames.add("clone"); //$NON-NLS-1$
 		disallowedComponentNames.add("finalize"); //$NON-NLS-1$
 		disallowedComponentNames.add("getClass"); //$NON-NLS-1$
@@ -111,6 +124,7 @@ public class TypeDeclaration extends Statement implements ProblemSeverities, Ref
 		disallowedComponentNames.add("notifyAll");//$NON-NLS-1$
 		disallowedComponentNames.add("toString"); //$NON-NLS-1$
 		disallowedComponentNames.add("wait"); //$NON-NLS-1$
+		disallowedComponentNames.add("this"); //$NON-NLS-1$
 	}
 
 public TypeDeclaration(CompilationResult compilationResult){
@@ -324,7 +338,8 @@ public boolean checkConstructors(Parser parser) {
 					// the constructor was in fact a method with no return type
 					// unless an explicit constructor call was supplied
 					ConstructorDeclaration c = (ConstructorDeclaration) am;
-					if (c.constructorCall == null || c.constructorCall.isImplicitSuper()) { //changed to a method
+					ExplicitConstructorCall constructorCall = c.constructorCall;
+					if (constructorCall == null || constructorCall.isImplicitSuper()) { // change to a method
 						MethodDeclaration m = parser.convertToMethodDeclaration(c, this.compilationResult);
 						this.methods[i] = m;
 					}
@@ -353,94 +368,7 @@ public CompilationResult compilationResult() {
 	return this.compilationResult;
 }
 
-
-public ConstructorDeclaration createDefaultConstructorForRecord(boolean needExplicitConstructorCall, boolean needToInsert) {
-	//Add to method'set, the default constuctor that just recall the
-	//super constructor with no arguments
-	//The arguments' type will be positionned by the TC so just use
-	//the default int instead of just null (consistency purpose)
-
-	ConstructorDeclaration constructor = new ConstructorDeclaration(this.compilationResult);
-	constructor.bits |= ASTNode.IsCanonicalConstructor | ASTNode.IsImplicit;
-	constructor.selector = this.name;
-	constructor.modifiers = this.modifiers & ExtraCompilerModifiers.AccVisibilityMASK;
-//	constructor.modifiers = this.modifiers & ClassFileConstants.AccPublic;
-//	constructor.modifiers |= ClassFileConstants.AccPublic; // JLS 14 8.10.5
-	constructor.arguments = getArgumentsFromComponents(this.recordComponents);
-
-	for (Argument argument : constructor.arguments) {
-		if ((argument.bits & ASTNode.HasTypeAnnotations) != 0) {
-			constructor.bits |= ASTNode.HasTypeAnnotations;
-			break;
-		}
-	}
-	constructor.declarationSourceStart = constructor.sourceStart =
-			constructor.bodyStart = this.sourceStart;
-	constructor.declarationSourceEnd =
-		constructor.sourceEnd = constructor.bodyEnd =  this.sourceStart - 1;
-
-	//the super call inside the constructor
-	if (needExplicitConstructorCall) {
-		constructor.constructorCall = SuperReference.implicitSuperConstructorCall();
-		constructor.constructorCall.sourceStart = this.sourceStart;
-		constructor.constructorCall.sourceEnd = this.sourceEnd;
-	}
-/* The body of the implicitly declared canonical constructor initializes each field corresponding
-	 * to a record component with the corresponding formal parameter in the order that they appear
-	 * in the record component list.*/
-	List<Statement> statements = new ArrayList<>();
-	int l = this.recordComponents != null ? this.recordComponents.length : 0;
-	if (l > 0 && this.fields != null) {
-		List<String> fNames = Arrays.stream(this.fields)
-				.filter(f -> f.isARecordComponent)
-				.map(f ->new String(f.name))
-				.collect(Collectors.toList());
-		for (int i = 0; i < l; ++i) {
-			RecordComponent component = this.recordComponents[i];
-			if (!fNames.contains(new String(component.name)))
-				continue;
-			FieldReference lhs = new FieldReference(component.name, 0);
-			lhs.receiver = ThisReference.implicitThis();
-			statements.add(new Assignment(lhs, new SingleNameReference(component.name, 0), 0));
-		}
-	}
-	constructor.statements = statements.toArray(new Statement[0]);
-
-	//adding the constructor in the methods list: rank is not critical since bindings will be sorted
-	if (needToInsert) {
-		if (this.methods == null) {
-			this.methods = new AbstractMethodDeclaration[] { constructor };
-		} else {
-			AbstractMethodDeclaration[] newMethods;
-			System.arraycopy(
-				this.methods,
-				0,
-				newMethods = new AbstractMethodDeclaration[this.methods.length + 1],
-				1,
-				this.methods.length);
-			newMethods[0] = constructor;
-			this.methods = newMethods;
-		}
-	}
-	return constructor;
-}
-
-
-private Argument[] getArgumentsFromComponents(RecordComponent[] comps) {
-	Argument[] args2 = comps == null || comps.length == 0 ? ASTNode.NO_ARGUMENTS :
-		new Argument[comps.length];
-	int count = 0;
-	for (RecordComponent comp : comps) {
-		Argument argument = new Argument(comp.name, ((long)comp.sourceStart) << 32 | comp.sourceEnd,
-				comp.type, 0); // no modifiers allowed for record components - enforce
-		args2[count++] = argument;
-	}
-	return args2;
-}
-
-public ConstructorDeclaration createDefaultConstructor(	boolean needExplicitConstructorCall, boolean needToInsert) {
-	if (this.isRecord())
-		return createDefaultConstructorForRecord(needExplicitConstructorCall, needToInsert);
+public ConstructorDeclaration createDefaultConstructor(boolean needExplicitConstructorCall, boolean needToInsert) {
 	//Add to method'set, the default constuctor that just recall the
 	//super constructor with no arguments
 	//The arguments' type will be positionned by the TC so just use
@@ -458,11 +386,8 @@ public ConstructorDeclaration createDefaultConstructor(	boolean needExplicitCons
 	constructor.declarationSourceEnd =
 		constructor.sourceEnd = constructor.bodyEnd = this.sourceEnd;
 
-	//the super call inside the constructor
 	if (needExplicitConstructorCall) {
-		constructor.constructorCall = SuperReference.implicitSuperConstructorCall();
-		constructor.constructorCall.sourceStart = this.sourceStart;
-		constructor.constructorCall.sourceEnd = this.sourceEnd;
+		constructor.chainUpwards();
 	}
 
 	//adding the constructor in the methods list: rank is not critical since bindings will be sorted
@@ -509,14 +434,13 @@ public MethodBinding createDefaultConstructorWithBinding(MethodBinding inherited
 			arguments[i] = new Argument((baseName + i).toCharArray(), 0L, null /*type ref*/, ClassFileConstants.AccDefault);
 		}
 	}
-	//the super call inside the constructor
-	constructor.constructorCall = SuperReference.implicitSuperConstructorCall();
-	constructor.constructorCall.sourceStart = this.sourceStart;
-	constructor.constructorCall.sourceEnd = this.sourceEnd;
+
+	constructor.chainUpwards();
 
 	if (argumentsLength > 0) {
 		Expression[] args1;
-		args1 = constructor.constructorCall.arguments = new Expression[argumentsLength];
+		ExplicitConstructorCall constructorCall = (ExplicitConstructorCall) constructor.statements[0];
+		args1 = constructorCall.arguments = new Expression[argumentsLength];
 		for (int i = argumentsLength; --i >= 0;) {
 			args1[i] = new SingleNameReference((baseName + i).toCharArray(), 0L);
 		}
@@ -558,7 +482,7 @@ public MethodBinding createDefaultConstructorWithBinding(MethodBinding inherited
 
 	constructor.scope = new MethodScope(this.scope, constructor, true);
 	constructor.bindArguments();
-	constructor.constructorCall.resolve(constructor.scope);
+	constructor.statements[0].resolve(constructor.scope);
 
 	MethodBinding[] methodBindings = sourceType.methods(); // trigger sorting
 	int length;
@@ -619,11 +543,9 @@ public AbstractMethodDeclaration declarationOf(MethodBinding methodBinding) {
  * Find the matching parse node, answers null if nothing found
  */
 public RecordComponent declarationOf(RecordComponentBinding recordComponentBinding) {
-	if (recordComponentBinding != null && this.recordComponents != null) {
-		for (RecordComponent recordComponent : this.recordComponents) {
-			if (recordComponent.binding == recordComponentBinding)
-				return recordComponent;
-		}
+	for (RecordComponent component : this.recordComponents) {
+		if (component.binding == recordComponentBinding)
+			return component;
 	}
 	return null;
 }
@@ -663,49 +585,6 @@ public CompilationUnitDeclaration getCompilationUnitDeclaration() {
 }
 
 /**
- * This is applicable only for records - ideally get the canonical constructor, if not
- * get a constructor and at the client side tentatively marked as canonical constructor
- * which gets checked at the binding time. If there are no constructors, then null is returned.
- **/
-public ConstructorDeclaration getConstructor(Parser parser) {
-	ConstructorDeclaration cd = null;
-	if (this.methods != null) {
-		for (int i = this.methods.length; --i >= 0;) {
-			AbstractMethodDeclaration am;
-			if ((am = this.methods[i]).isConstructor()) {
-				if (!CharOperation.equals(am.selector, this.name)) {
-					// the constructor was in fact a method with no return type
-					// unless an explicit constructor call was supplied
-					ConstructorDeclaration c = (ConstructorDeclaration) am;
-					if (c.constructorCall == null || c.constructorCall.isImplicitSuper()) { //changed to a method
-						MethodDeclaration m = parser.convertToMethodDeclaration(c, this.compilationResult);
-						this.methods[i] = m;
-					}
-				} else {
-					if (am instanceof CompactConstructorDeclaration) {
-						CompactConstructorDeclaration ccd = (CompactConstructorDeclaration) am;
-						ccd.recordDeclaration = this;
-						if (ccd.arguments == null)
-							ccd.arguments = getArgumentsFromComponents(this.recordComponents);
-						return ccd;
-					}
-					// now we are looking at a "normal" constructor
-					if ((this.recordComponents == null || this.recordComponents.length == 0)
-							&& am.arguments == null)
-						return (ConstructorDeclaration) am;
-					cd = (ConstructorDeclaration) am; // just return the last constructor
-				}
-			}
-		}
-	}
-//	/* At this point we can only say that there is high possibility that there is a constructor
-//	 * If it is a CCD, then definitely it is there (except for empty one); else we need to check
-//	 * the bindings to say that there is a canonical constructor. To take care at binding resolution time.
-//	 */
-	return cd; // the last constructor
-}
-
-/**
  * Generic bytecode generation for type
  */
 public void generateCode(ClassFile enclosingClassFile) {
@@ -723,6 +602,8 @@ public void generateCode(ClassFile enclosingClassFile) {
 	try {
 		// create the result for a compiled type
 		ClassFile classFile = ClassFile.getNewInstance(this.binding);
+		if (this.compilationResult.usesPreview)
+			classFile.targetJDK |= ClassFileConstants.MINOR_VERSION_PREVIEW;
 		classFile.initialize(this.binding, enclosingClassFile, false);
 		if (this.binding.isMemberType()) {
 			classFile.recordInnerClasses(this.binding);
@@ -730,12 +611,7 @@ public void generateCode(ClassFile enclosingClassFile) {
 			enclosingClassFile.recordInnerClasses(this.binding);
 			classFile.recordInnerClasses(this.binding);
 		}
-		SourceTypeBinding nestHost = this.binding.getNestHost();
-		if (nestHost != null && !TypeBinding.equalsEquals(nestHost, this.binding)) {
-			ClassFile ocf = enclosingClassFile.outerMostEnclosingClassFile();
-			if (ocf != null)
-				ocf.recordNestMember(this.binding);
-		}
+
 		TypeVariableBinding[] typeVariables = this.binding.typeVariables();
 		for (TypeVariableBinding typeVariableBinding : typeVariables) {
 			if ((typeVariableBinding.tagBits & TagBits.ContainsNestedTypeReferences) != 0) {
@@ -743,7 +619,7 @@ public void generateCode(ClassFile enclosingClassFile) {
 			}
 		}
 
-		// generate all fiels
+		// generate all fields
 		classFile.addFieldInfos();
 
 		if (this.memberTypes != null) {
@@ -837,7 +713,7 @@ public boolean hasErrors() {
 /**
  *	Common flow analysis for all types
  */
-private void internalAnalyseCode(FlowContext flowContext, FlowInfo flowInfo) {
+private void internalAnalyseCode(FlowContext flowContext, final FlowInfo flowInfo) {
 	if (CharOperation.equals(this.name, TypeConstants.YIELD)) {
 		this.scope.problemReporter().validateRestrictedKeywords(this.name, this);
 	}
@@ -868,20 +744,40 @@ private void internalAnalyseCode(FlowContext flowContext, FlowInfo flowInfo) {
 	InitializationFlowContext initializerContext = new InitializationFlowContext(parentContext, this, flowInfo, flowContext, this.initializerScope);
 	// no static initializer in local classes, thus no need to set parent:
 	InitializationFlowContext staticInitializerContext = new InitializationFlowContext(null, this, flowInfo, flowContext, this.staticInitializerScope);
-	FlowInfo nonStaticFieldInfo = flowInfo.unconditionalFieldLessCopy();
+	FlowInfo nonStaticFieldInfo = flowInfo.unconditionalFieldLessCopy();	// discards info about fields of inclosing classes
 	FlowInfo staticFieldInfo = flowInfo.unconditionalFieldLessCopy();
+
+	if (JavaFeature.FLEXIBLE_CONSTRUCTOR_BODIES.isSupported(this.scope.compilerOptions())) {
+		if (this.methods != null) {
+			// collect field initializations happening in constructor prologues
+			FlowInfo prologueInfo = null;
+			for (AbstractMethodDeclaration method : this.methods) {
+				if (method instanceof ConstructorDeclaration constructor && constructor.invokesSuper()) {
+					FlowInfo ctorInfo = flowInfo.unconditionalFieldLessCopy();
+					constructor.analyseCode(this.scope, initializerContext, ctorInfo, ctorInfo.reachMode(), PROLOGUE_ANALYSIS);
+					ctorInfo = constructor.getPrologueFlowInfo();
+					if (ctorInfo != null) {
+						if (prologueInfo == null)
+							prologueInfo = ctorInfo;
+						else
+							prologueInfo = prologueInfo.mergedWith(ctorInfo.unconditionalInits()); // will only evaluate field inits below
+					}
+				}
+			}
+			if (prologueInfo != null)
+				nonStaticFieldInfo = new InstanceFieldsFlowInfo(nonStaticFieldInfo.unconditionalInits(), prologueInfo);
+		}
+	}
+
 	if (this.fields != null) {
 		for (FieldDeclaration field : this.fields) {
 			if (field.isStatic()) {
 				if ((staticFieldInfo.tagBits & FlowInfo.UNREACHABLE_OR_DEAD) != 0)
 					field.bits &= ~ASTNode.IsReachable;
 
-				/*if (field.isField()){
-					staticInitializerContext.handledExceptions = NoExceptions; // no exception is allowed jls8.3.2
-				} else {*/
 				staticInitializerContext.handledExceptions = Binding.ANY_EXCEPTION; // tolerate them all, and record them
-				/*}*/
 				staticFieldInfo = field.analyseCode(this.staticInitializerScope, staticInitializerContext, staticFieldInfo);
+
 				// in case the initializer is not reachable, use a reinitialized flowInfo and enter a fake reachable
 				// branch, since the previous initializer already got the blame.
 				if (staticFieldInfo == FlowInfo.DEAD_END) {
@@ -892,19 +788,17 @@ private void internalAnalyseCode(FlowContext flowContext, FlowInfo flowInfo) {
 				if ((nonStaticFieldInfo.tagBits & FlowInfo.UNREACHABLE_OR_DEAD) != 0)
 					field.bits &= ~ASTNode.IsReachable;
 
-				/*if (field.isField()){
-					initializerContext.handledExceptions = NoExceptions; // no exception is allowed jls8.3.2
-				} else {*/
-					initializerContext.handledExceptions = Binding.ANY_EXCEPTION; // tolerate them all, and record them
-				/*}*/
+				initializerContext.handledExceptions = Binding.ANY_EXCEPTION; // tolerate them all, and record them
 				nonStaticFieldInfo = field.analyseCode(this.initializerScope, initializerContext, nonStaticFieldInfo);
+
 				// in case the initializer is not reachable, use a reinitialized flowInfo and enter a fake reachable
 				// branch, since the previous initializer already got the blame.
 				if (nonStaticFieldInfo == FlowInfo.DEAD_END) {
 					this.initializerScope.problemReporter().initializerMustCompleteNormally(field);
 					nonStaticFieldInfo = FlowInfo.initial(this.maxFieldCount).setReachMode(FlowInfo.UNREACHABLE_OR_DEAD);
 				}
-				if (fieldNeedingClose == null && useOwningAnnotations && isCloseable && (field.binding.tagBits & TagBits.AnnotationOwning) != 0) {
+				if (fieldNeedingClose == null && useOwningAnnotations && isCloseable
+						&& !(field instanceof Initializer) && (field.binding.tagBits & TagBits.AnnotationOwning) != 0) {
 					fieldNeedingClose = field;
 				}
 			}
@@ -937,21 +831,19 @@ private void internalAnalyseCode(FlowContext flowContext, FlowInfo flowInfo) {
 	}
 	if (this.methods != null) {
 		UnconditionalFlowInfo outerInfo = flowInfo.unconditionalFieldLessCopy();
+		if (nonStaticFieldInfo instanceof InstanceFieldsFlowInfo iffi)
+			nonStaticFieldInfo = iffi.withoutPrologues();
 		FlowInfo constructorInfo = nonStaticFieldInfo.unconditionalInits().discardNonFieldInitializations().addInitializationsFrom(outerInfo);
 		SimpleSetOfCharArray jUnitMethodSourceValues = getJUnitMethodSourceValues();
 		for (AbstractMethodDeclaration method : this.methods) {
 			if (method.ignoreFurtherInvestigation)
 				continue;
-			if (method.isInitializationMethod()) {
-				// pass down the appropriate initializerContext:
-				if (method.isStatic()) { // <clinit>
-					((Clinit)method).analyseCode(
-						this.scope,
-						staticInitializerContext,
-						staticFieldInfo.unconditionalInits().discardNonFieldInitializations().addInitializationsFrom(outerInfo));
-				} else { // constructor
-					((ConstructorDeclaration)method).analyseCode(this.scope, initializerContext, constructorInfo.copy(), flowInfo.reachMode());
-				}
+			if (method instanceof Clinit clinit) {
+				clinit.analyseCode(this.scope, staticInitializerContext, staticFieldInfo.unconditionalInits().discardNonFieldInitializations().addInitializationsFrom(outerInfo));
+			} else if (method instanceof ConstructorDeclaration cd) {
+				ConstructorFlowAnalysisMode mode = cd.getPrologueFlowInfo() != null ? EPILOGUE_ANALYSIS : FULL_ANALYSIS;
+				// constructors that chain to an alternate constructor via `this(...)` should not see field initialization or any other prologue!
+				cd.analyseCode(this.scope, initializerContext, cd.invokesSuper() ? constructorInfo.copy() : outerInfo.copy(), outerInfo.reachMode(), mode);
 			} else { // regular method
 				// JUnit 5 only accepts methods without arguments for method sources
 				if (method.arguments == null && jUnitMethodSourceValues.includes(method.selector) && method.binding != null) {
@@ -1034,6 +926,13 @@ public final static int kind(int flags) {
 public boolean isRecord() {
 	return (this.modifiers & ExtraCompilerModifiers.AccRecord) != 0;
 }
+
+public boolean isStatic () {
+	if (this.binding != null)
+		return this.binding.isStatic();
+	return (this.modifiers & ClassFileConstants.AccStatic) != 0;
+}
+
 public boolean isImplicitType() {
 	return false;
 }
@@ -1050,8 +949,15 @@ public void manageEnclosingInstanceAccessIfNecessary(BlockScope currentScope, Fl
 	NestedTypeBinding nestedType = (NestedTypeBinding) this.binding;
 
 	MethodScope methodScope = currentScope.methodScope();
-	if (!methodScope.isStatic && !methodScope.isConstructorCall){
-		nestedType.addSyntheticArgumentAndField(nestedType.enclosingType());
+	if (!methodScope.isStatic) {
+		boolean earlySeen = false;
+		Scope outerScope = currentScope.parent;
+		if (!methodScope.isConstructorCall) {
+			nestedType.addSyntheticArgumentAndField(nestedType.enclosingType());
+			outerScope = outerScope.enclosingInstanceScope();
+			earlySeen = methodScope.isInsideEarlyConstructionContext(nestedType.enclosingType(), false);
+		}
+		addSyntheticArgumentsBeyondEarlyConstructionContext(earlySeen, outerScope);
 	}
 	// add superclass enclosing instance arg for anonymous types (if necessary)
 	if (nestedType.isAnonymousType()) {
@@ -1072,7 +978,7 @@ public void manageEnclosingInstanceAccessIfNecessary(BlockScope currentScope, Fl
 		//		M() { this(new Object() { void baz() { foo(); }}); } // access to #foo() indirects through constructor synthetic arg: val$this$0
 		//	}
 		//}
-		if (!methodScope.isStatic && methodScope.isConstructorCall && currentScope.compilerOptions().complianceLevel >= ClassFileConstants.JDK1_5) {
+		if (!methodScope.isStatic && methodScope.isConstructorCall) {
 			ReferenceBinding enclosing = nestedType.enclosingType();
 			if (enclosing.isNestedType()) {
 				NestedTypeBinding nestedEnclosing = (NestedTypeBinding)enclosing;
@@ -1087,6 +993,7 @@ public void manageEnclosingInstanceAccessIfNecessary(BlockScope currentScope, Fl
 	}
 }
 
+
 /**
  * Access emulation for a local member type
  * force to emulation of access to direct enclosing instance.
@@ -1098,9 +1005,16 @@ public void manageEnclosingInstanceAccessIfNecessary(BlockScope currentScope, Fl
  */
 public void manageEnclosingInstanceAccessIfNecessary(ClassScope currentScope, FlowInfo flowInfo) {
 	if ((flowInfo.tagBits & FlowInfo.UNREACHABLE_OR_DEAD) == 0) {
-	NestedTypeBinding nestedType = (NestedTypeBinding) this.binding;
-	nestedType.addSyntheticArgumentAndField(this.binding.enclosingType());
+		NestedTypeBinding nestedType = (NestedTypeBinding) this.binding;
+		nestedType.addSyntheticArgumentAndField(this.binding.enclosingType());
+		boolean earlySeen = this.scope.insideEarlyConstructionContext;
+		addSyntheticArgumentsBeyondEarlyConstructionContext(earlySeen, currentScope);
 	}
+}
+
+@Override
+public void ensureSyntheticOuterAccess(SourceTypeBinding targetEnclosing) {
+	((NestedTypeBinding) this.binding).addSyntheticArgumentAndField(targetEnclosing);
 }
 
 /**
@@ -1239,13 +1153,9 @@ public StringBuilder printHeader(int indent, StringBuilder output) {
 	output.append(this.name);
 	if (this.isRecord()) {
 		output.append('(');
-		if (this.nRecordComponents > 0 && this.fields != null) {
-			for (int i = 0; i < this.nRecordComponents; i++) {
-				if (i > 0) output.append(", "); //$NON-NLS-1$
-				output.append(this.fields[i].type.getTypeName()[0]);
-				output.append(' ');
-				output.append(this.fields[i].name);
-			}
+		for (int i = 0, length = this.recordComponents.length; i < length; i++) {
+			if (i > 0) output.append(", "); //$NON-NLS-1$
+			this.recordComponents[i].print(indent, output);
 		}
 		output.append(')');
 	}
@@ -1294,6 +1204,10 @@ public StringBuilder printStatement(int tab, StringBuilder output) {
 	return print(tab, output);
 }
 
+public AbstractVariableDeclaration [] protoFieldDeclarations() {
+	return Stream.concat(Stream.of(this.recordComponents), Stream.of(this.fields == null ? ASTNode.NO_FIELD_DECLARATIONS : this.fields)).toArray(AbstractVariableDeclaration[]::new);
+}
+
 /*
  * Keep track of number of lambda/method reference expressions in this type declaration.
  * Return the 0 based "ordinal" in the TypeDeclaration.
@@ -1319,23 +1233,25 @@ public void resolve() {
 		this.scope.problemReporter().validateRestrictedKeywords(this.name, this);
 		// resolve annotations and check @Deprecated annotation
 		long annotationTagBits = sourceType.getAnnotationTagBits();
-		if ((annotationTagBits & TagBits.AnnotationDeprecated) == 0
-				&& (sourceType.modifiers & ClassFileConstants.AccDeprecated) != 0
-				&& this.scope.compilerOptions().sourceLevel >= ClassFileConstants.JDK1_5) {
+		boolean isDeprecated = (annotationTagBits & TagBits.AnnotationDeprecated) != 0;
+		if (!isDeprecated && (sourceType.modifiers & ClassFileConstants.AccDeprecated) != 0) {
 			this.scope.problemReporter().missingDeprecatedAnnotationForType(this);
 		}
 		if ((annotationTagBits & TagBits.AnnotationFunctionalInterface) != 0) {
-			if(!this.binding.isFunctionalInterface(this.scope)) {
+			if (this.binding.isSealed()) {
+				this.scope.problemReporter().functionalInterfaceMayNotBeSealed(this);
+			} else if (!this.binding.isFunctionalInterface(this.scope)) {
 				this.scope.problemReporter().notAFunctionalInterface(this);
 			}
 		}
 
-		if ((this.bits & ASTNode.UndocumentedEmptyBlock) != 0 && this.nRecordComponents == 0) {
-			this.scope.problemReporter().undocumentedEmptyBlock(this.bodyStart-1, this.bodyEnd);
-		}
+		if (!sourceType.isRecord() && (this.bits & ASTNode.UndocumentedEmptyBlock) != 0)
+			this.scope.problemReporter().undocumentedEmptyBlock(this.bodyStart - 1, this.bodyEnd);
+
 		boolean needSerialVersion =
 						this.scope.compilerOptions().getSeverity(CompilerOptions.MissingSerialVersion) != ProblemSeverities.Ignore
 						&& sourceType.isClass()
+						&& !sourceType.isAnonymousType()
 						&& !sourceType.isRecord()
 						&& sourceType.findSuperTypeOriginatingFrom(TypeIds.T_JavaIoExternalizable, false /*Externalizable is not a class*/) == null
 						&& sourceType.findSuperTypeOriginatingFrom(TypeIds.T_JavaIoSerializable, false /*Serializable is not a class*/) != null;
@@ -1407,11 +1323,12 @@ public void resolve() {
 				memberType.resolve(this.scope);
 			}
 		}
-		if (this.recordComponents != null) {
-			for (RecordComponent rc : this.recordComponents) {
-				rc.resolve(this.initializerScope);
-			}
+
+		for (RecordComponent rc : this.recordComponents) {
+			localMaxFieldCount++;
+			rc.resolve(this.initializerScope);
 		}
+
 		if (this.fields != null) {
 			for (int i = 0, count = this.fields.length; i < count; i++) {
 				FieldDeclaration field = this.fields[i];
@@ -1450,6 +1367,8 @@ public void resolve() {
 					field.javadoc = this.javadoc;
 				}
 				field.resolve(field.isStatic() ? this.staticInitializerScope : this.initializerScope);
+				if (isDeprecated)
+					checkMemberOfDeprecated(sourceType, field.binding, field);
 			}
 		}
 		if (this.maxFieldCount < localMaxFieldCount) {
@@ -1512,7 +1431,13 @@ public void resolve() {
 		if (this.methods != null) {
 			for (AbstractMethodDeclaration method : this.methods) {
 				method.resolve(this.scope);
+				if (isDeprecated)
+					checkMemberOfDeprecated(sourceType, method.binding, method);
 			}
+		}
+		if (this.memberTypes != null && isDeprecated) {
+			for (TypeDeclaration member : this.memberTypes)
+				checkMemberOfDeprecated(sourceType, member.binding, member);
 		}
 		// Resolve javadoc
 		if (this.javadoc != null) {
@@ -1537,7 +1462,7 @@ public void resolve() {
 				reporter.close();
 			}
 		}
-		updateNestHost();
+		updateNestRelations();
 		FieldDeclaration[] fieldsDecls = this.fields;
 		if (fieldsDecls != null) {
 			for (FieldDeclaration fieldDeclaration : fieldsDecls)
@@ -1551,6 +1476,22 @@ public void resolve() {
 	} catch (AbortType e) {
 		this.ignoreFurtherInvestigation = true;
 		return;
+	}
+}
+
+private void checkMemberOfDeprecated(SourceTypeBinding declaringType, Binding memberBinding, ASTNode memberDeclaration) {
+	if (declaringType.isAnnotationType())
+		return; // don't suggest to deprecate annotation attributes
+
+	if (memberBinding instanceof MethodBinding method && method.isPrivate()) return;
+	else if (memberBinding instanceof FieldBinding field && field.isPrivate()) return;
+	else if (memberBinding instanceof ReferenceBinding type && type.isPrivate()) return;
+
+	if (memberBinding != null && memberBinding.isValidBinding() && (memberBinding.tagBits & TagBits.HasMissingType) == 0) {
+		if (memberDeclaration instanceof ConstructorDeclaration ctor && ctor.isDefaultConstructor())
+			return;
+		if ((memberBinding.tagBits & TagBits.AnnotationDeprecated) == 0)
+			this.scope.problemReporter().memberOfDeprecatedTypeNotDeprecated(memberDeclaration, declaringType);
 	}
 }
 
@@ -1681,11 +1622,10 @@ public void traverse(ASTVisitor visitor, CompilationUnitScope unitScope) {
 					this.typeParameters[i].traverse(visitor, this.scope);
 				}
 			}
-			if (this.recordComponents != null) {
-				int length = this.recordComponents.length;
-				for (int i = 0; i < length; i++)
-					this.recordComponents[i].traverse(visitor, this.initializerScope);
-			}
+
+			for (RecordComponent component : this.recordComponents)
+				component.traverse(visitor, this.initializerScope);
+
 			if (this.memberTypes != null) {
 				int length = this.memberTypes.length;
 				for (int i = 0; i < length; i++)
@@ -1747,11 +1687,10 @@ public void traverse(ASTVisitor visitor, BlockScope blockScope) {
 					this.typeParameters[i].traverse(visitor, this.scope);
 				}
 			}
-			if (this.recordComponents != null) {
-				int length = this.recordComponents.length;
-				for (int i = 0; i < length; i++)
-					this.recordComponents[i].traverse(visitor, this.initializerScope);
-			}
+
+			for (RecordComponent component : this.recordComponents)
+				component.traverse(visitor, this.initializerScope);
+
 			if (this.memberTypes != null) {
 				int length = this.memberTypes.length;
 				for (int i = 0; i < length; i++)
@@ -1812,11 +1751,10 @@ public void traverse(ASTVisitor visitor, ClassScope classScope) {
 					this.typeParameters[i].traverse(visitor, this.scope);
 				}
 			}
-			if (this.recordComponents != null) {
-				int length = this.recordComponents.length;
-				for (int i = 0; i < length; i++)
-					this.recordComponents[i].traverse(visitor, this.initializerScope);
-			}
+
+			for (RecordComponent component : this.recordComponents)
+				component.traverse(visitor, this.initializerScope);
+
 			if (this.memberTypes != null) {
 				int length = this.memberTypes.length;
 				for (int i = 0; i < length; i++)
@@ -1866,19 +1804,37 @@ void updateMaxFieldCount() {
 	}
 }
 
-private SourceTypeBinding findNestHost() {
-	ClassScope classScope = this.scope.enclosingTopMostClassScope();
-	return classScope != null ? classScope.referenceContext.binding : null;
-}
+private final void updateNestRelations() {
 
-void updateNestHost() {
-	if (this.binding == null)
-		return;
-	SourceTypeBinding nestHost = findNestHost();
-	if (nestHost != null && !this.binding.equals(nestHost)) {// member
+	ClassScope outerMostClassScope = this.scope;
+	Scope skope = this.scope;
+	boolean concreteType = true;
+	while (skope != null && skope.kind != Scope.COMPILATION_UNIT_SCOPE) {
+		switch (skope.kind) {
+			case Scope.METHOD_SCOPE :
+				ReferenceContext context = ((MethodScope) skope).referenceContext;
+				if (context instanceof LambdaExpression lambdaExpression) {
+					if (lambdaExpression != lambdaExpression.original) // transient unreal universe.
+						concreteType = false;
+				}
+				break;
+			case Scope.CLASS_SCOPE:
+				outerMostClassScope = (ClassScope) skope;
+				break;
+		}
+		skope = skope.parent;
+	}
+
+	SourceTypeBinding nestHost =  outerMostClassScope != null ? outerMostClassScope.referenceContext.binding : null;
+	if (nestHost != null && !this.binding.equals(nestHost)) {
+		// https://bugs.eclipse.org/bugs/show_bug.cgi?id=572190 && https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4204:
+		// The nest host is valid even for a transient type, but a transient type from a lambda copy is not a member of the nest host (its non-transient original is/will be)
 		this.binding.setNestHost(nestHost);
+		if (concreteType)
+			nestHost.addNestMember(this.binding);
 	}
 }
+
 public boolean isPackageInfo() {
 	return CharOperation.equals(this.name,  TypeConstants.PACKAGE_INFO_NAME);
 }
@@ -1892,9 +1848,6 @@ public void updateSupertypesWithAnnotations(Map<ReferenceBinding,ReferenceBindin
 	if (this.binding == null)
 		return;
 	this.binding.getAnnotationTagBits();
-	if (this.binding instanceof MemberTypeBinding) {
-		((MemberTypeBinding) this.binding).updateDeprecationFromEnclosing();
-	}
 	Map<ReferenceBinding,ReferenceBinding> updates = new HashMap<>();
 	if (this.typeParameters != null) {
 		for (TypeParameter typeParameter : this.typeParameters) {
@@ -1927,15 +1880,6 @@ public void updateSupertypesWithAnnotations(Map<ReferenceBinding,ReferenceBindin
 protected ReferenceBinding updateWithAnnotations(TypeReference typeRef, ReferenceBinding previousType,
 		Map<ReferenceBinding, ReferenceBinding> outerUpdates, Map<ReferenceBinding, ReferenceBinding> updates)
 {
-	if (!TESTING_GH_2158
-			&& previousType instanceof ParameterizedTypeBinding previousPTB
-			&& previousPTB.original() instanceof SourceTypeBinding previousOriginal
-			&& previousOriginal.supertypeAnnotationsUpdated) {
-		// re-initialized parameterized type with updated annotations from the original:
-		typeRef.resolvedType = this.scope.environment().createParameterizedType(previousOriginal,		// <- has been updated
-				previousPTB.arguments, previousType.enclosingType(), previousType.getAnnotations());	// <- no changes here
-	}
-
 	typeRef.updateWithAnnotations(this.scope, 0);
 	ReferenceBinding updatedType = (ReferenceBinding) typeRef.resolvedType;
 	if (updatedType instanceof ParameterizedTypeBinding) {
@@ -1949,10 +1893,8 @@ protected ReferenceBinding updateWithAnnotations(TypeReference typeRef, Referenc
 	if (previousType != null) {
 		if (previousType.id == TypeIds.T_JavaLangObject && ((this.binding.tagBits & TagBits.HierarchyHasProblems) != 0))
 			return previousType; // keep this cycle breaker
-		if (previousType != updatedType) { //$IDENTITY-COMPARISON$
+		if (previousType != updatedType) //$IDENTITY-COMPARISON$
 			updates.put(previousType, updatedType);
-			this.binding.supertypeAnnotationsUpdated = true;
-		}
 	}
 	return updatedType;
 }

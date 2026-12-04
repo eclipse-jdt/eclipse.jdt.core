@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2019 IBM Corporation and others.
+ * Copyright (c) 2000, 2025 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -27,16 +27,8 @@ import org.eclipse.jdt.internal.compiler.codegen.Opcodes;
 import org.eclipse.jdt.internal.compiler.flow.FlowContext;
 import org.eclipse.jdt.internal.compiler.flow.FlowInfo;
 import org.eclipse.jdt.internal.compiler.impl.Constant;
-import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
-import org.eclipse.jdt.internal.compiler.lookup.ExtraCompilerModifiers;
-import org.eclipse.jdt.internal.compiler.lookup.FieldBinding;
-import org.eclipse.jdt.internal.compiler.lookup.LocalVariableBinding;
-import org.eclipse.jdt.internal.compiler.lookup.MethodBinding;
-import org.eclipse.jdt.internal.compiler.lookup.MethodScope;
-import org.eclipse.jdt.internal.compiler.lookup.Scope;
-import org.eclipse.jdt.internal.compiler.lookup.TagBits;
-import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.TypeIds;
+import org.eclipse.jdt.internal.compiler.impl.JavaFeature;
+import org.eclipse.jdt.internal.compiler.lookup.*;
 
 public abstract class Reference extends Expression  {
 /**
@@ -63,7 +55,7 @@ public boolean checkNPE(BlockScope scope, FlowContext flowContext, FlowInfo flow
 protected boolean checkNullableFieldDereference(Scope scope, FieldBinding field, long sourcePosition, FlowContext flowContext, int ttlForFieldCheck) {
 	if (field != null) {
 		if (ttlForFieldCheck > 0 && scope.compilerOptions().enableSyntacticNullAnalysisForFields)
-			flowContext.recordNullCheckedFieldReference(this, ttlForFieldCheck);
+			flowContext.recordNullCheckedFieldReference(this, ttlForFieldCheck, FlowInfo.NON_NULL);
 		// preference to type annotations if we have any
 		if ((field.type.tagBits & TagBits.AnnotationNullable) != 0) {
 			scope.problemReporter().dereferencingNullableExpression(sourcePosition, scope.environment());
@@ -193,6 +185,44 @@ void reportOnlyUselesslyReadPrivateField(BlockScope currentScope, FieldBinding f
 		}
 	}
 }
+
+protected void checkFieldAccessInEarlyConstructionContext(BlockScope scope, char[] token, FieldBinding fieldBinding, TypeBinding actualReceiverType) {
+	if (actualReceiverType != null) {
+		if (scope.isInsideEarlyConstructionContext(actualReceiverType, false)) {
+			// §6.5.6.1 (JEP 513):
+			// If the declaration denotes an instance variable of a class C ... then .. or a compile time occurs:
+			// - [...]
+			// - If the expression name appears in an early construction context of C (8.8.7.1),
+			// 		then it is the left-hand operand of a simple assignment expression (15.26),
+			//		and the declaration of the named variable lacks an initializer.
+			if ((this.bits & ASTNode.IsStrictlyAssigned) == 0) {
+				// Error: not 'left-hand operand of a simple assignment expression'
+				if (JavaFeature.FLEXIBLE_CONSTRUCTOR_BODIES.isSupported(scope.compilerOptions())) {
+					scope.problemReporter().fieldReadInEarlyConstructionContext(token, this.sourceStart, this.sourceEnd);
+				}
+				// otherwise we leave it to later phase to detect if required enclosing instance is available
+				return;
+			} else if (TypeBinding.notEquals(fieldBinding.declaringClass, scope.enclosingReceiverType())) {
+				// Error: not field of class C
+				scope.problemReporter().superFieldAssignInEarlyConstructionContext(this, fieldBinding);
+				return;
+			} else {
+				if (scope.methodScope().isLambdaScope()) {
+					scope.problemReporter().fieldAssignInEarlyConstructionContextInLambda(this, fieldBinding);
+					return;
+				}
+				FieldDeclaration sourceField = fieldBinding.sourceField();
+				if (sourceField != null && sourceField.initialization != null) {
+					// Error: field has an initializer
+					scope.problemReporter().assignFieldWithInitializerInEarlyConstructionContext(token, this.sourceStart, this.sourceEnd);
+					return;
+				}
+			}
+			// otherwise legal if JEP 513 is enabled
+			scope.problemReporter().validateJavaFeatureSupport(JavaFeature.FLEXIBLE_CONSTRUCTOR_BODIES, this.sourceStart, this.sourceEnd);
+		}
+	}
+}
 /* report a local/arg that is only read from a 'special operator',
  * i.e., in a postIncrement expression or a compound assignment,
  * where the information is never flowing out off the local/arg. */
@@ -229,12 +259,12 @@ static void reportOnlyUselesslyReadLocal(BlockScope currentScope, LocalVariableB
 
 			if (shouldReport) {
 				// report the case of an argument that is unread except through a special operator
-				currentScope.problemReporter().unusedArgument(localBinding.declaration);
+				currentScope.problemReporter().unusedArgument((LocalDeclaration) localBinding.declaration);
 			}
 		}
 	} else {
 		// report the case of a local variable that is unread except for a special operator
-		currentScope.problemReporter().unusedLocalVariable(localBinding.declaration);
+		currentScope.problemReporter().unusedLocalVariable((LocalDeclaration) localBinding.declaration);
 	}
 }
 }

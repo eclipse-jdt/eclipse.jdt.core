@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2014, 2016 IBM Corporation and others.
+ * Copyright (c) 2014, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -21,7 +21,6 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintStream;
-import java.io.UnsupportedEncodingException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -34,7 +33,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
-
+import junit.framework.Test;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IMarker;
 import org.eclipse.core.resources.IResource;
@@ -42,35 +41,14 @@ import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.Path;
 import org.eclipse.core.runtime.Platform;
-import org.eclipse.jdt.core.IAccessRule;
-import org.eclipse.jdt.core.IClasspathAttribute;
-import org.eclipse.jdt.core.IClasspathEntry;
-import org.eclipse.jdt.core.ICompilationUnit;
-import org.eclipse.jdt.core.IField;
-import org.eclipse.jdt.core.IJavaElement;
-import org.eclipse.jdt.core.IJavaProject;
-import org.eclipse.jdt.core.IMethod;
-import org.eclipse.jdt.core.IParent;
-import org.eclipse.jdt.core.IType;
-import org.eclipse.jdt.core.JavaCore;
-import org.eclipse.jdt.core.JavaModelException;
-import org.eclipse.jdt.core.ToolFactory;
-import org.eclipse.jdt.core.search.IJavaSearchConstants;
-import org.eclipse.jdt.core.search.IJavaSearchScope;
-import org.eclipse.jdt.core.search.MethodNameMatch;
-import org.eclipse.jdt.core.search.MethodNameMatchRequestor;
-import org.eclipse.jdt.core.search.SearchEngine;
-import org.eclipse.jdt.core.search.SearchMatch;
-import org.eclipse.jdt.core.search.SearchParticipant;
-import org.eclipse.jdt.core.search.SearchPattern;
-import org.eclipse.jdt.core.search.TypeNameMatch;
-import org.eclipse.jdt.core.search.TypeNameMatchRequestor;
+import org.eclipse.jdt.core.*;
+import org.eclipse.jdt.core.search.*;
 import org.eclipse.jdt.core.util.ClassFileBytesDisassembler;
+import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.core.search.matching.MatchLocator;
 import org.eclipse.jdt.internal.core.search.matching.MethodPattern;
+import org.eclipse.jdt.internal.core.search.processing.JobManager;
 import org.eclipse.osgi.service.environment.Constants;
-
-import junit.framework.Test;
 
 // The size of JavaSearchBugsTests.java is very big, Hence continuing here.
 @SuppressWarnings({"rawtypes", "unchecked"})
@@ -82,7 +60,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	}
 
 	static {
-		//TESTS_NAMES = new String[] {"testBug378390"};
+//		TESTS_NAMES = new String[] {"testCaptureBindingReentrantInitializeBoundsNPE_importCycle"};
 	}
 
 	public static Test suite() {
@@ -99,11 +77,22 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		}
 	}
 
+	private boolean wasVerbose;
+
 	@Override
 	protected void setUp() throws Exception {
+		this.wasVerbose = JobManager.VERBOSE;
+		JobManager.VERBOSE = true;
 		super.setUp();
 		this.resultCollector = new TestCollector();
 		this.resultCollector.showAccuracy(true);
+		waitUntilIndexesReady();
+	}
+
+	@Override
+	protected void tearDown() throws Exception {
+		super.tearDown();
+		JobManager.VERBOSE = this.wasVerbose;
 	}
 
 	/**
@@ -111,12 +100,12 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	 */
 	public void testBug362633() throws CoreException, IOException {
 		try {
-			IJavaProject p = createJavaProject("P", new String[] {}, new String[] { "/P/lib325418.jar", "JCL15_LIB" }, "", "1.5");
+			IJavaProject p = createJavaProject("P", new String[] {}, new String[] { "/P/lib325418.jar", "JCL18_LIB" }, "", CompilerOptions.getFirstSupportedJavaVersion());
 			org.eclipse.jdt.core.tests.util.Util.createJar(new String[] {
 					"p325418M/Missing.java",
 					"package p325418M;\n" +
 					"public class Missing{}\n" },
-					p.getProject().getLocation().append("lib325418M.jar").toOSString(), "1.5");
+					p.getProject().getLocation().append("lib325418M.jar").toOSString(), CompilerOptions.getFirstSupportedJavaVersion());
 
 			org.eclipse.jdt.core.tests.util.Util.createJar(
 							new String[] {
@@ -134,7 +123,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 							null,
 							p.getProject().getLocation().append("lib325418.jar").toOSString(),
 							new String[] { p.getProject().getLocation().append("lib325418M.jar").toOSString() },
-							"1.5");
+							CompilerOptions.getFirstSupportedJavaVersion());
 			refresh(p);
 			int mask = IJavaSearchScope.APPLICATION_LIBRARIES | IJavaSearchScope.SOURCES;
 			IJavaSearchScope scope = SearchEngine.createJavaSearchScope(new IJavaElement[] { p }, mask);
@@ -158,7 +147,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		IJavaProject project = null;
 		try
 		{
-			project = createJavaProject("P", new String[] {""}, new String[] {"JCL15_LIB"}, "","1.5");
+			project = createJavaProject("P", new String[] {""}, new String[] {"JCL18_LIB"}, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createFile("/P/Sub.java",
 					"abstract class Sup<C> {\n" +
 					"    protected void m(C classifier) {}\n"+
@@ -182,7 +171,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		IJavaProject project = null;
 		try
 		{
-			project = createJavaProject("P", new String[] {""}, new String[] {"JCL15_LIB"}, "","1.5");
+			project = createJavaProject("P", new String[] {""}, new String[] {"JCL18_LIB"}, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createFile("/P/Sub.java",
 					"abstract class Sup<C> {\n" +
 					"    protected void m(C classifier) {}\n"+
@@ -209,8 +198,9 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		try
 		{
 			// create the common project and create an interface
-			project = createJavaProject("P", new String[] {""}, new String[] {"JCL15_LIB"}, "","1.5");
+			project = createJavaProject("P", new String[] {""}, new String[] {"JCL18_LIB"}, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createFile("/P/Test.java",
+				"import java.io.Serializable;\n" +
 				"class Test {\n"+
 				"    void calc(Property prop, Property<? extends Serializable> p2) {\n"+
 				"        prop.compute(null);\n"+
@@ -233,14 +223,45 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 			deleteProject(project);
 		}
 	}
+	public void testBug123836c_missingImport() throws CoreException {
+		// original version with missing import, will now give POTENTIAL_MATCH
+		IJavaProject project = null;
+		try
+		{
+			// create the common project and create an interface
+			project = createJavaProject("P", new String[] {""}, new String[] {"JCL18_LIB"}, "", CompilerOptions.getFirstSupportedJavaVersion());
+			createFile("/P/Test.java",
+				"class Test {\n"+
+				"    void calc(Property prop, Property<? extends Serializable> p2) {\n"+
+				"        prop.compute(null);\n"+
+				"        p2.compute(null);\n"+
+				"    }\n"+
+				"}\n"+
+				"abstract class Property<E> {\n"+
+				"    public abstract void compute(E e);\n"+
+				"}\n"+
+				"class StringProperty extends Property<String> {\n"+
+				"    @Override public void compute(String e) {\n"+
+				"        System.out.println(e);\n"+
+				"    }");
+			IType type = getCompilationUnit("/P/Test.java").getType("StringProperty");
+			IMethod method = type.getMethod("compute", new String[]{"QString;"});
+			search(method, REFERENCES, EXACT_RULE, SearchEngine.createWorkspaceScope(), this.resultCollector);
+			assertSearchResults("Test.java void Test.calc(Property, Property<? extends Serializable>) [compute(null)] EXACT_MATCH\n" +
+								"Test.java void Test.calc(Property, Property<? extends Serializable>) [compute(null)] POTENTIAL_MATCH");
+		} finally {
+			deleteProject(project);
+		}
+	}
 	// Test inner class
 	public void testBug123836d() throws CoreException {
 		IJavaProject project = null;
 		try
 		{
 			// create the common project and create an interface
-			project = createJavaProject("P", new String[] {""}, new String[] {"JCL15_LIB"}, "","1.5");
+			project = createJavaProject("P", new String[] {""}, new String[] {"JCL18_LIB"}, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createFile("/P/Test.java",
+				"import java.io.Serializable;\n" +
 				"class Test {\n"+
 				"    void calc(Property prop, Property<? extends Serializable> p2) {\n"+
 				"        prop.compute(null);\n"+
@@ -270,8 +291,9 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		try
 		{
 			// create the common project and create an interface
-			project = createJavaProject("P", new String[] {""}, new String[] {"JCL15_LIB"}, "","1.5");
+			project = createJavaProject("P", new String[] {""}, new String[] {"JCL18_LIB"}, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createFile("/P/Test.java",
+				"import java.io.Serializable;\n" +
 				"class Test {\n"+
 				"    void calc(Property prop, Property<? extends Serializable> p2) {\n"+
 				"        prop.compute(null);\n"+
@@ -300,8 +322,9 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		try
 		{
 			// create the common project and create an interface
-			project = createJavaProject("P", new String[] {""}, new String[] {"JCL15_LIB"}, "","1.5");
+			project = createJavaProject("P", new String[] {""}, new String[] {"JCL18_LIB"}, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createFile("/P/Test.java",
+				"import java.io.Serializable;\n" +
 				"class Test {\n"+
 				"    void calc(Property prop, Property<? extends Serializable> p2) {\n"+
 				"        prop.compute(null);\n"+
@@ -330,8 +353,9 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		try
 		{
 			// create the common project and create an interface
-			project = createJavaProject("P", new String[] {""}, new String[] {"JCL15_LIB"}, "","1.5");
+			project = createJavaProject("P", new String[] {""}, new String[] {"JCL18_LIB"}, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createFile("/P/Test.java",
+				"import java.io.Serializable;\n" +
 				"class Test {\n"+
 				"	{\n" +
 				"		new Property<String>() {\n" +
@@ -360,8 +384,9 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		try
 		{
 			// create the common project and create an interface
-			project = createJavaProject("P", new String[] {""}, new String[] {"JCL15_LIB"}, "","1.5");
+			project = createJavaProject("P", new String[] {""}, new String[] {"JCL18_LIB"}, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createFile("/P/Test.java",
+				"import java.io.Serializable;\n" +
 				"class Test {\n"+
 				"	static {\n" +
 				"		new Property<String>() {\n" +
@@ -390,8 +415,9 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		try
 		{
 			// create the common project and create an interface
-			project = createJavaProject("P", new String[] {""}, new String[] {"JCL15_LIB"}, "","1.5");
+			project = createJavaProject("P", new String[] {""}, new String[] {"JCL18_LIB"}, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createFile("/P/Test.java",
+				"import java.io.Serializable;\n" +
 				"class Test {\n"+
 				"	Property <?>p = new Property<String>() {\n" +
 				"			@Override public void compute(String e) {}\n" +
@@ -417,8 +443,9 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		try
 		{
 			// create the common project and create an interface
-			project = createJavaProject("P", new String[] {""}, new String[] {"JCL15_LIB"}, "","1.5");
+			project = createJavaProject("P", new String[] {""}, new String[] {"JCL18_LIB"}, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createFile("/P/Test.java",
+				"import java.io.Serializable;\n" +
 				"class Test {\n"+
 				"    void calc(Property prop, Property<? extends Serializable> p2) {\n"+
 				"        prop.compute(null);\n"+
@@ -453,7 +480,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		try
 		{
 			// create the common project and create an interface
-			project = createJavaProject("P", new String[] {""}, new String[] {"JCL15_LIB"}, "","1.5");
+			project = createJavaProject("P", new String[] {""}, new String[] {"JCL18_LIB"}, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createFile("/P/Sub.java",
 					"abstract class Sup<C> {\n" +
 					"    protected void m(C classifier) {}\n"+
@@ -480,7 +507,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		try
 		{
 			// create the common project and create an interface
-			project = createJavaProject("P", new String[] {""}, new String[] {"JCL15_LIB"}, "","1.5");
+			project = createJavaProject("P", new String[] {""}, new String[] {"JCL18_LIB"}, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createFile("/P/Sub.java",
 					"abstract class Sup<C> {\n" +
 					"    protected void m(C classifier) {}\n"+
@@ -501,6 +528,90 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		}
 	}
 	/**
+	 * <p>
+	 * {@code TypeVariableBinding#connectTypeVariables} pre-initializes {@code superInterfaces} to
+	 * {@code NO_SUPERINTERFACES}, so a captured wildcard variable's {@code superInterfaces()} is only
+	 * {@code null} while its declaring generic type is <b>built but not yet connected</b>. This is
+	 * arranged as follows:
+	 * <ul>
+	 * <li>{@code z.G} is a <b>possible match</b> (it references the searched {@code s.Marker}), so it
+	 *     is built up-front - its type variable exists but {@code superInterfaces} is still null until
+	 *     its connect step runs.</li>
+	 * <li>{@code a.U} is another possible match ordered <b>before</b> {@code z.G}; connecting {@code U}
+	 *     resolves its superclass {@code m.Y}, which is <b>not</b> a possible match and is therefore
+	 *     pulled in lazily via {@code askForType} -&gt; {@code MatchLocator.accept} -&gt;
+	 *     {@code completeTypeBindings(Y, true)}.</li>
+	 * <li>Completing {@code Y} integrates its supertype declaration annotation {@code @Ann(v = G.K)},
+	 *     which resolves {@code G.K} -&gt; {@code G.fields()} -&gt; the field of type {@code G<?>} -&gt; capture
+	 *     of {@code G<?>} while {@code G} is still unconnected, so {@code G}'s type variable has
+	 *     {@code superInterfaces() == null}.</li>
+	 * </ul>
+	 */
+	public void testCaptureBindingReentrantInitializeBoundsNPE_importCycle() throws CoreException {
+		IJavaProject project = null;
+		try {
+			project = createJavaProject("P", new String[] { "src" }, new String[] { "JCL18_LIB" }, "bin",
+					CompilerOptions.getFirstSupportedJavaVersion());
+			createFolder("/P/src/sup");
+			createFolder("/P/src/puller");
+			createFolder("/P/src/lazy");
+			createFolder("/P/src/victim");
+			// Ann is used as a *declaration* annotation on the lazily pulled type, so it is resolved via
+			// SourceTypeBinding.getAnnotationTagBits() from TypeDeclaration.updateSupertypesWithAnnotations
+			// (the exact frame in the reported stack), forcing evaluation of its member value G.K.
+			createFile("/P/src/sup/Ann.java",
+					"package sup;\n" +
+					"import java.lang.annotation.*;\n" +
+					"@Target({ElementType.TYPE, ElementType.FIELD})\n" +
+					"public @interface Ann { int v(); }\n");
+			createFile("/P/src/sup/Sup.java",
+					"package sup;\n" +
+					"public class Sup<X> {}\n");
+			// The searched token - present only in puller.U and victim.G (the possible matches), not in lazy.Y.
+			createFile("/P/src/sup/Marker.java",
+					"package sup;\n" +
+					"public class Marker {}\n");
+			// Victim generic: a possible match (references Marker) so it is built up-front but only
+			// connected later; its field of type G<?> is captured before its connect step runs.
+			createFile("/P/src/victim/G.java",
+					"package victim;\n" +
+					"import sup.Sup;\n" +
+					"import sup.Marker;\n" +
+					"public class G<T extends Sup<T>> extends Sup<G<?>> {\n" +
+					"    public static final int K = 1;\n" +
+					"    Marker m1;\n" +
+					"    G<?> f;\n" +
+					"}\n");
+			// Lazily pulled-in type (NOT a possible match): its *declaration* annotation @Ann(v = G.K)
+			// references G.K, forcing G.fields() during its re-entrant completion while G is still
+			// unconnected (so G's type variable has superInterfaces() == null).
+			createFile("/P/src/lazy/Y.java",
+					"package lazy;\n" +
+					"import sup.Sup;\n" +
+					"import sup.Ann;\n" +
+					"import victim.G;\n" +
+					"@Ann(v = G.K) public class Y extends Sup<Y> {}\n");
+			// Possible match ordered before victim.G (\"puller\" < \"victim\"); connecting it pulls in lazy.Y.
+			createFile("/P/src/puller/U.java",
+					"package puller;\n" +
+					"import lazy.Y;\n" +
+					"import sup.Marker;\n" +
+					"public class U extends Y { Marker m2; }\n");
+			waitUntilIndexesReady();
+
+			// Search references to sup.Marker: possible matches are puller/U.java and victim/G.java
+			// (\"puller\" sorts before \"victim\"), so U connects first and pulls in lazy.Y, capturing
+			// G<?> before G is connected. Must not abort with an internal NPE from
+			// CaptureBinding.initializeBounds.
+			SearchPattern pattern = SearchPattern.createPattern("sup.Marker", TYPE, REFERENCES, EXACT_RULE);
+			search(pattern, SearchEngine.createWorkspaceScope(), this.resultCollector);
+			assertTrue("search should complete without an internal error and find the Marker reference",
+					this.resultCollector.toString().contains("U.java"));
+		} finally {
+			deleteProject(project);
+		}
+	}
+	/**
 	 * bug297825: [search] Rename refactoring doesn't update enclosing type
 	 * test Search for references for enclosing type's subclass should return a match.
 	 * @see "https://bugs.eclipse.org/bugs/show_bug.cgi?id=297825"
@@ -508,7 +619,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	public void testBug297825a() throws CoreException {
 		try {
 			IJavaProject p = createJavaProject("P", new String[] { "src" },
-					new String[] {"JCL_LIB"}, "bin");
+					new String[] {"JCL18_LIB"}, "bin");
 			createFolder("/P/src/b297825");
 			createFile("/P/src/b297825/_Foo.java",
 					"package b297825;\n" +
@@ -550,7 +661,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	public void testBug297825b() throws CoreException {
 		try {
 			IJavaProject p = createJavaProject("P", new String[] { "src" },
-					new String[] {"JCL_LIB"}, "bin");
+					new String[] {"JCL18_LIB"}, "bin");
 			createFile("/P/src/Foo.java",
 					"class _Foo {\n" +
 					"	public static class Bar {\n" +
@@ -588,7 +699,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	public void testBug297825c() throws CoreException {
 		try {
 			IJavaProject p = createJavaProject("P", new String[] { "src" },
-					new String[] {"JCL_LIB"}, "bin");
+					new String[] {"JCL18_LIB"}, "bin");
 			createFolder("/P/src/b297825");
 			createFile("/P/src/b297825/_Foo.java",
 					"package b297825;\n" +
@@ -632,7 +743,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	public void testBug297825d() throws CoreException {
 		try {
 			IJavaProject p = createJavaProject("P", new String[] { "src" },
-					new String[] {"JCL_LIB"}, "bin");
+					new String[] {"JCL18_LIB"}, "bin");
 			createFolder("/P/src/b297825");
 			createFile("/P/src/b297825/_Foo.java",
 					"package b297825;\n" +
@@ -674,7 +785,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	 */
 	public void testBug342393() throws CoreException {
 		try {
-			IJavaProject project = createJavaProject("P", new String[] {""}, new String[] {"JCL15_LIB"}, "bin", "1.5");
+			IJavaProject project = createJavaProject("P", new String[] {""}, new String[] {"JCL18_LIB"}, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			String content = "package b342393;\n" + "class Generic {\n"
 					+ "enum A {\n" + "ONE {\n" + "A getSquare() {\n"
 					+ "return ONE;\n" + "}\n" + "},\n" + "TWO {\n"
@@ -704,16 +815,12 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 				System.out.println("testBug376673* may fail on macosx");
 				return;
 			}
-			IJavaProject project = createJavaProject("P", new String[] {""}, new String[] {"JCL17_LIB"}, "bin", "1.7");
+			IJavaProject project = createJavaProject("P", new String[] {""}, new String[] {"JCL18_LIB"}, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			String content = "package pkg;\n" +
 					"class \uD842\uDF9F1 {}\n";
 			createFolder("/P/pkg");
-			try {
-				IFile file = createFile("/P/pkg/\uD842\uDF9F1.java", content, "UTF-8");
-				file.setCharset("UTF-8", null);
-			} catch (UnsupportedEncodingException e) {
-				System.out.println("unsupported encoding");
-			}
+			IFile file = createFile("/P/pkg/\uD842\uDF9F1.java", content, StandardCharsets.UTF_8);
+			file.setCharset("UTF-8", null);
 			waitUntilIndexesReady();
 			IJavaSearchScope scope = SearchEngine. createJavaSearchScope(
 					new IJavaElement[] { project }, IJavaSearchScope.SOURCES);
@@ -729,18 +836,14 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 			if ("macosx".equals(System.getProperty("osgi.os"))) {
 				return;
 			}
-			IJavaProject project = createJavaProject("P", new String[] {""}, new String[] {"JCL17_LIB"}, "bin", "1.7");
+			IJavaProject project = createJavaProject("P", new String[] {""}, new String[] {"JCL18_LIB"}, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			String content = "package pkg;\n" +
 					"class \uD842\uDF9F1 {" +
 					"	public void \uD842\uDF9Fm() {}\n" +
 					"}\n";
 			createFolder("/P/pkg");
-			try {
-				IFile file = createFile("/P/pkg/\uD842\uDF9F1.java", content, "UTF-8");
-				file.setCharset("UTF-8", null);
-			} catch (UnsupportedEncodingException e) {
-				System.out.println("unsupported encoding");
-			}
+			IFile file = createFile("/P/pkg/\uD842\uDF9F1.java", content, StandardCharsets.UTF_8);
+			file.setCharset("UTF-8", null);
 			waitUntilIndexesReady();
 			IJavaSearchScope scope = SearchEngine. createJavaSearchScope(
 					new IJavaElement[] { project }, IJavaSearchScope.SOURCES);
@@ -756,18 +859,14 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 			if ("macosx".equals(System.getProperty("osgi.os"))) {
 				return;
 			}
-			IJavaProject project = createJavaProject("P", new String[] {""}, new String[] {"JCL17_LIB"}, "bin", "1.7");
+			IJavaProject project = createJavaProject("P", new String[] {""}, new String[] {"JCL18_LIB"}, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			String content = "package pkg;\n" +
 					"class \uD842\uDF9F1 {" +
 					"	public \uD842\uDF9F1() {}\n" +
 					"}\n";
 			createFolder("/P/pkg");
-			try {
-				IFile file = createFile("/P/pkg/\uD842\uDF9F1.java", content, "UTF-8");
-				file.setCharset("UTF-8", null);
-			} catch (UnsupportedEncodingException e) {
-				System.out.println("unsupported encoding");
-			}
+			IFile file = createFile("/P/pkg/\uD842\uDF9F1.java", content, StandardCharsets.UTF_8);
+			file.setCharset("UTF-8", null);
 			waitUntilIndexesReady();
 			IJavaSearchScope scope = SearchEngine. createJavaSearchScope(
 					new IJavaElement[] { project }, IJavaSearchScope.SOURCES);
@@ -783,18 +882,14 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 			if ("macosx".equals(System.getProperty("osgi.os"))) {
 				return;
 			}
-			IJavaProject project = createJavaProject("P", new String[] {""}, new String[] {"JCL17_LIB"}, "bin", "1.7");
+			IJavaProject project = createJavaProject("P", new String[] {""}, new String[] {"JCL18_LIB"}, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			String content = "package pkg;\n" +
 					"class \uD842\uDF9F1 {" +
 					"	public int \uD842\uDF9Ff;\n" +
 					"}\n";
 			createFolder("/P/pkg");
-			try {
-				IFile file = createFile("/P/pkg/\uD842\uDF9F1.java", content, "UTF-8");
-				file.setCharset("UTF-8", null);
-			} catch (UnsupportedEncodingException e) {
-				System.out.println("unsupported encoding");
-			}
+			IFile file = createFile("/P/pkg/\uD842\uDF9F1.java", content, StandardCharsets.UTF_8);
+			file.setCharset("UTF-8", null);
 			waitUntilIndexesReady();
 			IJavaSearchScope scope = SearchEngine. createJavaSearchScope(
 					new IJavaElement[] { project }, IJavaSearchScope.SOURCES);
@@ -815,7 +910,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 			// on Windows we have Windows-1252 as default, *nix should use UTF-8
 			assertUTF8Encoding();
 		}
-		IJavaProject p = createJavaProject("P", new String[] {}, new String[] { "/P/lib376673.jar", "JCL17_LIB" }, "", "1.7");
+		IJavaProject p = createJavaProject("P", new String[] {}, new String[] { "/P/lib376673.jar", "JCL18_LIB" }, "", CompilerOptions.getFirstSupportedJavaVersion());
 		IPath jarPath = p.getProject().getLocation().append("lib376673.jar");
 
 		org.eclipse.jdt.core.tests.util.Util.createJar(
@@ -824,7 +919,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 						"package p\uD842\uDF9F.i\uD842\uDF9F;\n" +
 						"public class Test{}\n" },
 						jarPath.toOSString(),
-						"1.7");
+						CompilerOptions.getFirstSupportedJavaVersion());
 		refresh(p);
 		waitForAutoBuild();
 		waitUntilIndexesReady();
@@ -1015,12 +1110,12 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		IJavaProject project = null;
 		try
 		{
-			project = createJavaProject("P", new String[] {""}, new String[] { "/P/lib357547.jar", "JCL15_LIB" }, "", "1.5");
+			project = createJavaProject("P", new String[] {""}, new String[] { "/P/lib357547.jar", "JCL18_LIB" }, "", CompilerOptions.getFirstSupportedJavaVersion());
 			org.eclipse.jdt.core.tests.util.Util.createJar(new String[] {
 					"p2/A.java",
 					"package p2;\n" +
 					"public class A{}\n" },
-					project.getProject().getLocation().append("libStuff.jar").toOSString(), "1.5");
+					project.getProject().getLocation().append("libStuff.jar").toOSString(), CompilerOptions.getFirstSupportedJavaVersion());
 
 			org.eclipse.jdt.core.tests.util.Util.createJar(
 					new String[] {
@@ -1035,7 +1130,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 					null,
 					project.getProject().getLocation().append("lib357547.jar").toOSString(),
 					new String[] { project.getProject().getLocation().append("libStuff.jar").toOSString() },
-					"1.5");
+					CompilerOptions.getFirstSupportedJavaVersion());
 			refresh(project);
 			createFolder("/P/p2");
 			createFile("/P/p2/A.java",
@@ -1063,12 +1158,12 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		IJavaProject project = null;
 		try
 		{
-			project = createJavaProject("P", new String[] {""}, new String[] { "/P/lib357547.jar", "JCL15_LIB" }, "", "1.5");
+			project = createJavaProject("P", new String[] {""}, new String[] { "/P/lib357547.jar", "JCL18_LIB" }, "", CompilerOptions.getFirstSupportedJavaVersion());
 			org.eclipse.jdt.core.tests.util.Util.createJar(new String[] {
 					"p2/A.java",
 					"package p2;\n" +
 					"public class A{}\n" },
-					project.getProject().getLocation().append("libStuff.jar").toOSString(), "1.5");
+					project.getProject().getLocation().append("libStuff.jar").toOSString(), CompilerOptions.getFirstSupportedJavaVersion());
 
 			org.eclipse.jdt.core.tests.util.Util.createJar(
 					new String[] {
@@ -1083,7 +1178,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 					null,
 					project.getProject().getLocation().append("lib357547.jar").toOSString(),
 					new String[] { project.getProject().getLocation().append("libStuff.jar").toOSString() },
-					"1.5");
+					CompilerOptions.getFirstSupportedJavaVersion());
 			refresh(project);
 			createFolder("/P/p2");
 			createFile("/P/p2/A.java",
@@ -1467,7 +1562,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	public void testBug381567a() throws CoreException {
 		try {
 			IJavaProject p = createJavaProject("P", new String[] { "src" },
-					new String[] {"JCL_LIB"}, "bin");
+					new String[] {"JCL18_LIB"}, "bin");
 			createFolder("/P/src/b381567");
 			createFile("/P/src/b381567/A.java",
 					"package b381567;\n" +
@@ -1498,7 +1593,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	public void testBug381567b() throws CoreException {
 		try {
 			IJavaProject p = createJavaProject("P", new String[] { "src" },
-					new String[] {"JCL_LIB"}, "bin");
+					new String[] {"JCL18_LIB"}, "bin");
 			createFolder("/P/src/b381567");
 			createFile("/P/src/b381567/A.java",
 					"package b381567;\n" +
@@ -1533,7 +1628,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	public void testBug382778() throws CoreException {
 		try {
 			IJavaProject p = createJavaProject("P", new String[] { "src" },
-					new String[] {"JCL_LIB"}, "bin");
+					new String[] {"JCL18_LIB"}, "bin");
 			createFolder("/P/src/b382778");
 			createFile("/P/src/b382778/Impl2.java",
 					"package b382778;\n" +
@@ -1626,7 +1721,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	}
 	public void testBug383315a() throws CoreException {
 		try {
-			IJavaProject p = createJavaProject("P", new String[] {}, new String[] { "JCL15_LIB" }, "", "1.5");
+			IJavaProject p = createJavaProject("P", new String[] {}, new String[] { "JCL18_LIB" }, "", CompilerOptions.getFirstSupportedJavaVersion());
 			IJavaSearchScope scope = SearchEngine.createJavaSearchScope(new IJavaElement[] { p }, IJavaSearchScope.SOURCES);
 
 			search("java.lang.Object.hashCode()", METHOD, ALL_OCCURRENCES, scope, this.resultCollector);
@@ -1678,7 +1773,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	}
 	public void testBug395348() throws CoreException {
 		try {
-			IJavaProject project = createJavaProject("P", new String[] {""}, new String[] {"JCL15_LIB"}, "","1.5");
+			IJavaProject project = createJavaProject("P", new String[] {""}, new String[] {"JCL18_LIB"}, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createFile("/P/X.java",
 					"public class X {\n"+
 					"   static void f() {\n" +
@@ -1709,7 +1804,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		boolean indexState = isIndexDisabledForTest();
 		// the strategy of this test was outlined in https://bugs.eclipse.org/bugs/show_bug.cgi?id=401272#c16
 		try {
-			IJavaProject p = createJavaProject("P", new String[] { "src" }, new String[] { "JCL15_LIB", "/P/libStuff.jar" }, "bin", "1.5");
+			IJavaProject p = createJavaProject("P", new String[] { "src" }, new String[] { "JCL18_LIB", "/P/libStuff.jar" }, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 
 			org.eclipse.jdt.core.tests.util.Util.createJar(
 				new String[] {
@@ -1734,7 +1829,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 					"	}\n" +
 					"}\n"
 				},
-				p.getProject().getLocation().append("libStuff.jar").toOSString(), "1.5");
+				p.getProject().getLocation().append("libStuff.jar").toOSString(), CompilerOptions.getFirstSupportedJavaVersion());
 			refresh(p);
 
 			createFolder("/P/src/pkg");
@@ -1772,7 +1867,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	public void testBug423409() throws CoreException, JavaModelException {
 		try {
 			createJavaProject("P", new String[] { "src" },
-					new String[] {"JCL_LIB"}, "bin");
+					new String[] {"JCL18_LIB"}, "bin");
 			createFolder("/P/src/com/test");
 			createFile("/P/src/com/test/Test2.java",
 					"package com.test;\n" +
@@ -1818,7 +1913,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		IJavaProject egit = null;
 		IJavaProject jgit = null;
 		try	{
-			jgit = createJavaProject("jgit", new String[] {""}, new String[] {"JCL15_LIB"}, "","1.5");
+			jgit = createJavaProject("jgit", new String[] {""}, new String[] {"JCL18_LIB"}, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createFolder("/jgit/base");
 			createFile("/jgit/base/AbstractPlotRenderer.java",
 					"package base;\n" +
@@ -1842,7 +1937,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 					"package base;\n"+
 					"public class PlotLane {\n"+
 					"}");
-			egit = createJavaProject("egit", new String[] {""}, new String[] {"JCL15_LIB"}, "","1.5");
+			egit = createJavaProject("egit", new String[] {""}, new String[] {"JCL18_LIB"}, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createFolder("/egit/bug");
 			createFile("/egit/bug/SWTPlotLane.java",
 					"package bug;\n" +
@@ -1869,7 +1964,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 			if (egit != null) deleteProject(egit);
 		}
 	}
-	public void testBug469965_0001() throws CoreException {
+	public void testBug469965_0001() throws Exception {
 		try {
 
 			IJavaProject project = createJavaProject("P", new String[] {"src"}, new String[] { "/P/lib469965.jar", "JCL18_LIB" }, "bin", "1.8");
@@ -1899,7 +1994,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 			"}\n";
 			String jarFileName = "lib469965.jar";
 			String srcZipName = "lib469965.src.zip";
-			createLibrary(project, jarFileName, srcZipName, new String[] {"f3/X.java",libsource}, new String[0], JavaCore.VERSION_1_5);
+			createLibrary(project, jarFileName, srcZipName, new String[] {"f3/X.java",libsource}, new String[0], CompilerOptions.getFirstSupportedJavaVersion());
 			IFile srcZip=(IFile) project.getProject().findMember(srcZipName);
 			IFile jar = (IFile) project.getProject().findMember(jarFileName);
 			project.getPackageFragmentRoot(jar).attachSource(srcZip.getFullPath(), null, null);
@@ -1914,11 +2009,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 					"lib469965.jar void f3.<anonymous>.goo() EXACT_MATCH\n" +
 					"lib469965.jar void f3.<anonymous>.goo() EXACT_MATCH\n" +
 					"lib469965.jar void f3.<anonymous>.goo() EXACT_MATCH");
-		} catch (IOException e) {
-			// TODO Auto-generated catch block
-			e.printStackTrace();
-		}
-		finally {
+		} finally {
 			deleteProject("P");
 		}
 	}
@@ -1957,7 +2048,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 			"}\n";
 			String jarFileName = "lib469965.jar";
 			String srcZipName = "lib469965.src.zip";
-			createLibrary(project, jarFileName, srcZipName, new String[] {"f3/X.java",libsource}, new String[0], JavaCore.VERSION_1_5);
+			createLibrary(project, jarFileName, srcZipName, new String[] {"f3/X.java",libsource}, new String[0], CompilerOptions.getFirstSupportedJavaVersion());
 			IFile srcZip=(IFile) project.getProject().findMember(srcZipName);
 			IFile jar = (IFile) project.getProject().findMember(jarFileName);
 			project.getPackageFragmentRoot(jar).attachSource(srcZip.getFullPath(), null, null);
@@ -1987,7 +2078,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 			IJavaProject p = this.createJavaProject(
 				"P",
 				new String[] {},
-				new String[] { "/P/lib473921.jar", "JCL17_LIB" },
+				new String[] { "/P/lib473921.jar", "JCL18_LIB" },
 				new String[][] {{ "p/*" }, { }},
 				new String[][] {{ "**/*" }, { }},
 				null/*no project*/,
@@ -1998,7 +2089,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 				null/*no source outputs*/,
 				null/*no inclusion pattern*/,
 				null/*no exclusion pattern*/,
-				"1.7"
+				CompilerOptions.getFirstSupportedJavaVersion()
 			);
 			org.eclipse.jdt.core.tests.util.Util.createJar(
 					new String[] {
@@ -2010,7 +2101,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 							"public class CEnclosing { interface CNested { class CMatryoshka { } } }\n"
 					},
 					p.getProject().getLocation().append("lib473921.jar").toOSString(),
-					"1.7");
+					CompilerOptions.getFirstSupportedJavaVersion());
 			refresh(p);
 
 			IJavaSearchScope scope = SearchEngine.createJavaSearchScope(new IJavaElement[] { p });
@@ -2055,7 +2146,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		try
 		{
 			// create the common project and create an interface
-			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL15_LIB"}, "bin","1.5");
+			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL18_LIB"}, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			createFolder("P/src/p478042");
 			createFile("/P/src/p478042/AllMethodDeclarations01.java",
 				"package p478042;\n" +
@@ -2088,7 +2179,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		try
 		{
 			// create the common project and create an interface
-			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL15_LIB"}, "bin","1.5");
+			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL18_LIB"}, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			createFolder("P/src/p478042");
 			createFile("/P/src/p478042/AllMethodDeclarations01.java",
 				"package p478042;\n" +
@@ -2119,7 +2210,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	public void testBug478042_0003() throws Exception {
 		IJavaProject project = null;
 		try {
-			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL15_LIB"}, "bin","1.5");
+			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL18_LIB"}, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			createFolder("P/src/p478042");
 			createFile("/P/src/p478042/AllMethodDeclarations01.java",
 				"package p478042;\n" +
@@ -2159,7 +2250,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		try
 		{
 			// create the common project and create an interface
-			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL15_LIB"}, "bin","1.5");
+			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL18_LIB"}, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			createFolder("P/src/p478042");
 			createFile("/P/src/p478042/AllMethodDeclarations01.java",
 					"package p478042;\n" +
@@ -2191,7 +2282,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	}
 	public void testBug478042_005() throws Exception {
 		try {
-			IJavaProject p = createJavaProject("P", new String[] {}, new String[] { "/P/lib478042.jar", "JCL15_LIB" }, "", "1.5");
+			IJavaProject p = createJavaProject("P", new String[] {}, new String[] { "/P/lib478042.jar", "JCL18_LIB" }, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createJar(new String[] {
 				"p478042/AllMethodDeclarations02.java",
 				"package p478042;\n" +
@@ -2208,8 +2299,8 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 				"  public void fooInt() {}\n" +
 				"}"
 			}, p.getProject().getLocation().append("lib478042.jar").toOSString(),
-				new String[] { p.getProject().getLocation().append("lib478042.jar").toOSString() },
-				"1.5");
+				null,
+				CompilerOptions.getFirstSupportedJavaVersion());
 			refresh(p);
 
 			MethodDeclarationsCollector requestor = new MethodDeclarationsCollector();
@@ -2228,7 +2319,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	}
 	public void testBug478042_006() throws Exception {
 		try {
-			IJavaProject p = createJavaProject("P", new String[] {}, new String[] { "/P/lib478042.jar", "JCL15_LIB" }, "", "1.5");
+			IJavaProject p = createJavaProject("P", new String[] {}, new String[] { "/P/lib478042.jar", "JCL18_LIB" }, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createJar(new String[] {
 				"p478042/AllMethodDeclarations01.java",
 				"package p478042;\n" +
@@ -2242,8 +2333,8 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 				"    }\n" +
 				"}\n"
 			}, p.getProject().getLocation().append("lib478042.jar").toOSString(),
-				new String[] { p.getProject().getLocation().append("lib478042.jar").toOSString() },
-				"1.5");
+				null,
+				CompilerOptions.getFirstSupportedJavaVersion());
 			refresh(p);
 
 			MethodDeclarationsCollector requestor = new MethodDeclarationsCollector();
@@ -2261,7 +2352,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	}
 	public void testBug478042_007() throws Exception {
 		try {
-			IJavaProject p = createJavaProject("P", new String[] {}, new String[] { "/P/lib478042.jar", "JCL15_LIB" }, "", "1.5");
+			IJavaProject p = createJavaProject("P", new String[] {}, new String[] { "/P/lib478042.jar", "JCL18_LIB" }, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createJar(new String[] {
 				"p478042/AllMethodDeclarations01.java",
 				"package p478042;\n" +
@@ -2275,8 +2366,8 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 				"    }\n" +
 				"}\n"
 			}, p.getProject().getLocation().append("lib478042.jar").toOSString(),
-				new String[] { p.getProject().getLocation().append("lib478042.jar").toOSString() },
-				"1.5");
+				null,
+				CompilerOptions.getFirstSupportedJavaVersion());
 			refresh(p);
 
 			MethodDeclarationsCollector requestor = new MethodDeclarationsCollector();
@@ -2299,7 +2390,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		try
 		{
 			// create the common project and create an interface
-			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL15_LIB"}, "bin","1.5");
+			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL18_LIB"}, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			createFolder("P/src/p478042");
 			createFile("/P/src/p478042/AllMethodDeclarations01.java",
 					"package p478042;\n" +
@@ -2330,7 +2421,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	public void testBug483303_001() throws Exception {
 		IJavaProject project = null;
 		try {
-			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL15_LIB"}, "bin","1.5");
+			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL18_LIB"}, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			createFolder("P/src/p478042");
 			createFile("/P/src/p478042/AllMethodDeclarations01.java",
 				"package p478042;\n" +
@@ -2372,7 +2463,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		try
 		{
 			// create the common project and create an interface
-			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL15_LIB"}, "bin","1.5");
+			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL18_LIB"}, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			createFolder("P/src/p478042");
 			createFile("/P/src/p478042/AllMethodDeclarations01.java",
 				"package p478042;\n" +
@@ -2410,7 +2501,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		try
 		{
 			// create the common project and create an interface
-			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL15_LIB"}, "bin","1.5");
+			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL18_LIB"}, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			createFolder("P/src/p478042");
 			createFile("/P/src/p478042/AllMethodDeclarations01.java",
 				"package p478042;\n" +
@@ -2446,7 +2537,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	public void testBug483650_0003() throws Exception {
 		IJavaProject project = null;
 		try {
-			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL15_LIB"}, "bin","1.5");
+			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL18_LIB"}, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			createFolder("P/src/p478042");
 			createFile("/P/src/p478042/AllMethodDeclarations01.java",
 				"package p478042;\n" +
@@ -2484,7 +2575,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		try
 		{
 			// create the common project and create an interface
-			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL15_LIB"}, "bin","1.5");
+			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL18_LIB"}, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			createFolder("P/src/p478042");
 			createFile("/P/src/p478042/AllMethodDeclarations01.java",
 					"package p478042;\n" +
@@ -2521,7 +2612,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	}
 	public void testBug483650_005() throws Exception {
 		try {
-			IJavaProject p = createJavaProject("P", new String[] {}, new String[] { "/P/lib478042.jar", "JCL15_LIB" }, "", "1.5");
+			IJavaProject p = createJavaProject("P", new String[] {}, new String[] { "/P/lib478042.jar", "JCL18_LIB" }, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createJar(new String[] {
 				"p478042/AllMethodDeclarations02.java",
 				"package p478042;\n" +
@@ -2538,8 +2629,8 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 				"  public void fooInt() {}\n" +
 				"}"
 			}, p.getProject().getLocation().append("lib478042.jar").toOSString(),
-				new String[] { p.getProject().getLocation().append("lib478042.jar").toOSString() },
-				"1.5");
+				null,
+				CompilerOptions.getFirstSupportedJavaVersion());
 			refresh(p);
 
 			MethodNameMatchCollector collector = new MethodNameMatchCollector() {
@@ -2563,7 +2654,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	}
 	public void testBug483650_006() throws Exception {
 		try {
-			IJavaProject p = createJavaProject("P", new String[] {}, new String[] { "/P/lib478042.jar", "JCL15_LIB" }, "", "1.5");
+			IJavaProject p = createJavaProject("P", new String[] {}, new String[] { "/P/lib478042.jar", "JCL18_LIB" }, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createJar(new String[] {
 				"p478042/AllMethodDeclarations01.java",
 				"package p478042;\n" +
@@ -2577,8 +2668,8 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 				"    }\n" +
 				"}\n"
 			}, p.getProject().getLocation().append("lib478042.jar").toOSString(),
-				new String[] { p.getProject().getLocation().append("lib478042.jar").toOSString() },
-				"1.5");
+				null,
+				CompilerOptions.getFirstSupportedJavaVersion());
 			refresh(p);
 
 			MethodNameMatchCollector collector = new MethodNameMatchCollector() {
@@ -2601,7 +2692,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	}
 	public void testBug483650_007() throws Exception {
 		try {
-			IJavaProject p = createJavaProject("P", new String[] {}, new String[] { "/P/lib478042.jar", "JCL15_LIB" }, "", "1.5");
+			IJavaProject p = createJavaProject("P", new String[] {}, new String[] { "/P/lib478042.jar", "JCL18_LIB" }, "", CompilerOptions.getFirstSupportedJavaVersion());
 			createJar(new String[] {
 				"p478042/AllMethodDeclarations01.java",
 				"package p478042;\n" +
@@ -2615,8 +2706,8 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 				"    }\n" +
 				"}\n"
 			}, p.getProject().getLocation().append("lib478042.jar").toOSString(),
-				new String[] { p.getProject().getLocation().append("lib478042.jar").toOSString() },
-				"1.5");
+				null,
+				CompilerOptions.getFirstSupportedJavaVersion());
 			refresh(p);
 
 			MethodNameMatchCollector collector = new MethodNameMatchCollector() {
@@ -2644,7 +2735,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 		try
 		{
 			// create the common project and create an interface
-			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL15_LIB"}, "bin","1.5");
+			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL18_LIB"}, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			createFolder("P/src/p478042");
 			createFile("/P/src/p478042/AllMethodDeclarations01.java",
 					"package p478042;\n" +
@@ -2675,7 +2766,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	public void testBug483650_009() throws Exception {
 		IJavaProject project = null;
 		try {
-			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL15_LIB"}, "bin","1.5");
+			project = createJavaProject("P", new String[] {"src"}, new String[] {"JCL18_LIB"}, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			createFolder("P/src/p478042");
 			createFile("/P/src/p478042/AllMethodDeclarations01.java",
 				"package p478042;\n" +
@@ -2712,12 +2803,12 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	}
 	public void testBug489404() throws CoreException, IOException {
 		try {
-			IJavaProject p = createJavaProject("P", new String[] { "src" }, new String[] { "/P/p1p2.jar", "JCL15_LIB" }, "bin", "1.5");
+			IJavaProject p = createJavaProject("P", new String[] { "src" }, new String[] { "/P/p1p2.jar", "JCL18_LIB" }, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			org.eclipse.jdt.core.tests.util.Util.createJar(new String[] {
 					"p1/MissingClass.java",
 					"package p1;\n" +
 					"public class MissingClass{}\n" },
-					p.getProject().getLocation().append("p1.jar").toOSString(), "1.5");
+					p.getProject().getLocation().append("p1.jar").toOSString(), CompilerOptions.getFirstSupportedJavaVersion());
 
 			org.eclipse.jdt.core.tests.util.Util.createJar(new String[] {
 					"p1/p2/BinaryWithField.java",
@@ -2741,7 +2832,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 					null,
 					p.getProject().getLocation().append("p1p2.jar").toOSString(),
 					new String[] { p.getProject().getLocation().append("p1.jar").toOSString() },
-					"1.5");
+					CompilerOptions.getFirstSupportedJavaVersion());
 			createFolder("/P/src/test");
 			createFile("/P/src/test/A.java",
 					"package test;\n" +
@@ -2772,7 +2863,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	}
 	public void testBug491656_001() throws CoreException, IOException {
 		try {
-			IJavaProject p = createJavaProject("P", new String[] { "src" }, new String[] { "JCL15_LIB", "/P/lib491656_001.jar" }, "bin", "1.5");
+			IJavaProject p = createJavaProject("P", new String[] { "src" }, new String[] { "JCL18_LIB", "/P/lib491656_001.jar" }, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			String libsource = "package p2;\n" +
 							"import java.util.HashMap;\n"+
 							"import java.util.Map;\n"+
@@ -2807,7 +2898,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 							"}\n";
 			String jarFileName = "lib491656_001.jar";
 			String srcZipName = "lib491656_001.src.zip";
-			createLibrary(p, jarFileName, srcZipName, new String[] {"p2/MyLinkedHashMap.java",libsource}, new String[0], JavaCore.VERSION_1_5);
+			createLibrary(p, jarFileName, srcZipName, new String[] {"p2/MyLinkedHashMap.java",libsource}, new String[0], CompilerOptions.getFirstSupportedJavaVersion());
 			IFile srcZip=(IFile) p.getProject().findMember(srcZipName);
 			IFile jar = (IFile) p.getProject().findMember(jarFileName);
 			p.getPackageFragmentRoot(jar).attachSource(srcZip.getFullPath(), null, null);
@@ -3038,7 +3129,7 @@ public class JavaSearchBugsTests2 extends AbstractJavaSearchTests {
 	public void testCallHierarchyWithNestedInterfacesGh821() throws Exception {
 		String projectName = "TestCallHierarchyWithNestedInterfacesGh821";
 		try {
-			IJavaProject project = createJavaProject(projectName, new String[] { "src" }, new String[] { "JCL15_LIB" }, "bin", "1.5");
+			IJavaProject project = createJavaProject(projectName, new String[] { "src" }, new String[] { "JCL18_LIB" }, "bin", CompilerOptions.getFirstSupportedJavaVersion());
 			String packageFolder = "/" + projectName + "/src/test";
 			createFolder(packageFolder);
 			String snippet1 =

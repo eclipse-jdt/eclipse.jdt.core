@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2021 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -18,20 +18,9 @@ package org.eclipse.jdt.internal.codeassist;
 import java.util.ArrayList;
 import java.util.Locale;
 import java.util.Map;
-
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.OperationCanceledException;
-import org.eclipse.jdt.core.IBuffer;
-import org.eclipse.jdt.core.IJavaElement;
-import org.eclipse.jdt.core.IMember;
-import org.eclipse.jdt.core.IOpenable;
-import org.eclipse.jdt.core.IOrdinaryClassFile;
-import org.eclipse.jdt.core.ISourceRange;
-import org.eclipse.jdt.core.IType;
-import org.eclipse.jdt.core.JavaCore;
-import org.eclipse.jdt.core.JavaModelException;
-import org.eclipse.jdt.core.Signature;
-import org.eclipse.jdt.core.WorkingCopyOwner;
+import org.eclipse.jdt.core.*;
 import org.eclipse.jdt.core.compiler.CategorizedProblem;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.core.compiler.IProblem;
@@ -43,36 +32,11 @@ import org.eclipse.jdt.core.search.TypeNameMatch;
 import org.eclipse.jdt.core.search.TypeNameMatchRequestor;
 import org.eclipse.jdt.internal.codeassist.impl.AssistParser;
 import org.eclipse.jdt.internal.codeassist.impl.Engine;
-import org.eclipse.jdt.internal.codeassist.select.SelectionJavadocParser;
-import org.eclipse.jdt.internal.codeassist.select.SelectionNodeFound;
-import org.eclipse.jdt.internal.codeassist.select.SelectionOnPackageVisibilityReference;
-import org.eclipse.jdt.internal.codeassist.select.SelectionOnImportReference;
-import org.eclipse.jdt.internal.codeassist.select.SelectionOnLambdaExpression;
-import org.eclipse.jdt.internal.codeassist.select.SelectionOnLocalName;
-import org.eclipse.jdt.internal.codeassist.select.SelectionOnMessageSend;
-import org.eclipse.jdt.internal.codeassist.select.SelectionOnPackageReference;
-import org.eclipse.jdt.internal.codeassist.select.SelectionOnQualifiedTypeReference;
-import org.eclipse.jdt.internal.codeassist.select.SelectionOnSingleTypeReference;
-import org.eclipse.jdt.internal.codeassist.select.SelectionParser;
+import org.eclipse.jdt.internal.codeassist.select.*;
 import org.eclipse.jdt.internal.compiler.ASTVisitor;
 import org.eclipse.jdt.internal.compiler.CompilationResult;
 import org.eclipse.jdt.internal.compiler.DefaultErrorHandlingPolicies;
-import org.eclipse.jdt.internal.compiler.ast.ASTNode;
-import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.Argument;
-import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ImportReference;
-import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
-import org.eclipse.jdt.internal.compiler.ast.LocalDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.MessageSend;
-import org.eclipse.jdt.internal.compiler.ast.MethodDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ModuleDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.PackageVisibilityStatement;
-import org.eclipse.jdt.internal.compiler.ast.SingleTypeReference;
-import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.TypeParameter;
+import org.eclipse.jdt.internal.compiler.ast.*;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileReader;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFormatException;
@@ -80,37 +44,11 @@ import org.eclipse.jdt.internal.compiler.env.AccessRestriction;
 import org.eclipse.jdt.internal.compiler.env.IBinaryType;
 import org.eclipse.jdt.internal.compiler.env.ICompilationUnit;
 import org.eclipse.jdt.internal.compiler.env.ISourceType;
-import org.eclipse.jdt.internal.compiler.lookup.ArrayBinding;
-import org.eclipse.jdt.internal.compiler.lookup.BaseTypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.Binding;
-import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
-import org.eclipse.jdt.internal.compiler.lookup.ClassScope;
-import org.eclipse.jdt.internal.compiler.lookup.CompilationUnitScope;
-import org.eclipse.jdt.internal.compiler.lookup.FieldBinding;
-import org.eclipse.jdt.internal.compiler.lookup.IntersectionTypeBinding18;
-import org.eclipse.jdt.internal.compiler.lookup.LocalTypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.LocalVariableBinding;
-import org.eclipse.jdt.internal.compiler.lookup.LookupEnvironment;
-import org.eclipse.jdt.internal.compiler.lookup.MemberTypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.MethodBinding;
-import org.eclipse.jdt.internal.compiler.lookup.MethodScope;
-import org.eclipse.jdt.internal.compiler.lookup.ModuleBinding;
-import org.eclipse.jdt.internal.compiler.lookup.PackageBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ParameterizedTypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ProblemFieldBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ProblemReasons;
-import org.eclipse.jdt.internal.compiler.lookup.ProblemReferenceBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ReferenceBinding;
-import org.eclipse.jdt.internal.compiler.lookup.Scope;
-import org.eclipse.jdt.internal.compiler.lookup.SourceTypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.SyntheticMethodBinding;
-import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.TypeConstants;
-import org.eclipse.jdt.internal.compiler.lookup.TypeVariableBinding;
+import org.eclipse.jdt.internal.compiler.lookup.*;
 import org.eclipse.jdt.internal.compiler.parser.Scanner;
 import org.eclipse.jdt.internal.compiler.parser.ScannerHelper;
 import org.eclipse.jdt.internal.compiler.parser.SourceTypeConverter;
-import org.eclipse.jdt.internal.compiler.parser.TerminalTokens;
+import org.eclipse.jdt.internal.compiler.parser.TerminalToken;
 import org.eclipse.jdt.internal.compiler.problem.AbortCompilation;
 import org.eclipse.jdt.internal.compiler.problem.DefaultProblemFactory;
 import org.eclipse.jdt.internal.compiler.problem.ProblemReporter;
@@ -584,7 +522,7 @@ public final class SelectionEngine extends Engine implements ISearchRequestor {
 		int lastIdentifierStart = -1;
 		int lastIdentifierEnd = -1;
 		char[] lastIdentifier = null;
-		int token;
+		TerminalToken token;
 
 		if(selectionStart > selectionEnd){
 			int end = source.length - 1;
@@ -664,10 +602,10 @@ public final class SelectionEngine extends Engine implements ISearchRequestor {
 					return false;
 				}
 				switch (token) {
-					case TerminalTokens.TokenNamethis:
-					case TerminalTokens.TokenNamesuper:
-					case TerminalTokens.TokenNamenew:
-					case TerminalTokens.TokenNameIdentifier:
+					case TokenNamethis:
+					case TokenNamesuper:
+					case TokenNamenew:
+					case TokenNameIdentifier:
 						if (scanner.startPosition <= selectionStart && selectionStart <= scanner.currentPosition) {
 							if (scanner.currentPosition == scanner.eofPosition) {
 								int temp = scanner.eofPosition;
@@ -681,8 +619,8 @@ public final class SelectionEngine extends Engine implements ISearchRequestor {
 							break isolateLastName;
 						}
 						break;
-					case TerminalTokens.TokenNameARROW:
-					case TerminalTokens.TokenNameCOLON_COLON:
+					case TokenNameARROW:
+					case TokenNameCOLON_COLON:
 						if (scanner.startPosition <= selectionStart && selectionStart <= scanner.currentPosition) {
 							lastIdentifierStart = scanner.startPosition;
 							lastIdentifierEnd = scanner.currentPosition - 1;
@@ -690,8 +628,10 @@ public final class SelectionEngine extends Engine implements ISearchRequestor {
 							break isolateLastName;
 						}
 						break;
+					default:
+						break;
 				}
-			} while (token != TerminalTokens.TokenNameEOF);
+			} while (token != TerminalToken.TokenNameEOF);
 		} else {
 			if (selectionStart == selectionEnd) { // Widen the selection to scan -> || :: if needed. No unicode handling for now.
 				if (selectionStart > 0 && selectionEnd < source.length - 1) {
@@ -716,10 +656,10 @@ public final class SelectionEngine extends Engine implements ISearchRequestor {
 					return false;
 				}
 				switch (token) {
-					case TerminalTokens.TokenNamethis :
-					case TerminalTokens.TokenNamesuper :
-					case TerminalTokens.TokenNamenew :
-					case TerminalTokens.TokenNameIdentifier :
+					case TokenNamethis :
+					case TokenNamesuper :
+					case TokenNamenew :
+					case TokenNameIdentifier :
 						if (!expectingIdentifier)
 							return false;
 						lastIdentifier = scanner.getCurrentTokenSource();
@@ -731,7 +671,7 @@ public final class SelectionEngine extends Engine implements ISearchRequestor {
 						}
 						expectingIdentifier = false;
 						break;
-					case TerminalTokens.TokenNameCOLON_COLON:
+					case TokenNameCOLON_COLON:
 						if (selectionStart >= scanner.startPosition && selectionEnd < scanner.currentPosition) {
 							this.actualSelectionStart = selectionStart;
 							this.actualSelectionEnd = selectionEnd;
@@ -739,35 +679,35 @@ public final class SelectionEngine extends Engine implements ISearchRequestor {
 							return true;
 						}
 						//$FALL-THROUGH$
-					case TerminalTokens.TokenNameDOT :
+					case TokenNameDOT :
 						if (expectingIdentifier)
 							return false;
 						expectingIdentifier = true;
 						break;
-					case TerminalTokens.TokenNameEOF :
+					case TokenNameEOF :
 						if (expectingIdentifier)
 							return false;
 						break;
-					case TerminalTokens.TokenNameLESS :
+					case TokenNameLESS :
 						if(!checkTypeArgument(scanner))
 							return false;
 						break;
-					case TerminalTokens.TokenNameAT:
+					case TokenNameAT:
 						if(scanner.startPosition != scanner.initialPosition)
 							return false;
 						break;
-					case TerminalTokens.TokenNameARROW:
+					case TokenNameARROW:
 						this.actualSelectionStart = selectionStart;
 						this.actualSelectionEnd = selectionEnd;
 						this.selectedIdentifier = CharOperation.NO_CHAR;
 						return true;
-					case TerminalTokens.TokenNameLPAREN:
-					case TerminalTokens.TokenNameRPAREN:
+					case TokenNameLPAREN:
+					case TokenNameRPAREN:
 						break;
 					default :
 						return false;
 				}
-			} while (token != TerminalTokens.TokenNameEOF);
+			} while (token != TerminalToken.TokenNameEOF);
 		}
 		if (lastIdentifierStart > 0) {
 			this.actualSelectionStart = lastIdentifierStart;
@@ -779,7 +719,7 @@ public final class SelectionEngine extends Engine implements ISearchRequestor {
 	}
 	private boolean checkTypeArgument(Scanner scanner) {
 		int depth = 1;
-		int token;
+		TerminalToken token;
 		StringBuilder buffer = new StringBuilder();
 		do {
 			try {
@@ -788,29 +728,29 @@ public final class SelectionEngine extends Engine implements ISearchRequestor {
 				return false;
 			}
 			switch(token) {
-				case TerminalTokens.TokenNameLESS :
+				case TokenNameLESS :
 					depth++;
 					buffer.append(scanner.getCurrentTokenSource());
 					break;
-				case TerminalTokens.TokenNameGREATER :
+				case TokenNameGREATER :
 					depth--;
 					buffer.append(scanner.getCurrentTokenSource());
 					break;
-				case TerminalTokens.TokenNameRIGHT_SHIFT :
+				case TokenNameRIGHT_SHIFT :
 					depth-=2;
 					buffer.append(scanner.getCurrentTokenSource());
 					break;
-				case TerminalTokens.TokenNameUNSIGNED_RIGHT_SHIFT :
+				case TokenNameUNSIGNED_RIGHT_SHIFT :
 					depth-=3;
 					buffer.append(scanner.getCurrentTokenSource());
 					break;
-				case TerminalTokens.TokenNameextends :
-				case TerminalTokens.TokenNamesuper :
+				case TokenNameextends :
+				case TokenNamesuper :
 					buffer.append(' ');
 					buffer.append(scanner.getCurrentTokenSource());
 					buffer.append(' ');
 					break;
-				case TerminalTokens.TokenNameCOMMA :
+				case TokenNameCOMMA :
 					if(depth == 1) {
 						int length = buffer.length();
 						char[] typeRef = new char[length];
@@ -831,7 +771,7 @@ public final class SelectionEngine extends Engine implements ISearchRequestor {
 			if(depth < 0) {
 				return false;
 			}
-		} while (depth != 0 && token != TerminalTokens.TokenNameEOF);
+		} while (depth != 0 && token != TerminalToken.TokenNameEOF);
 
 		if(depth == 0) {
 			int length = buffer.length() - 1;
@@ -1013,6 +953,10 @@ public final class SelectionEngine extends Engine implements ISearchRequestor {
 						if (importReference instanceof SelectionOnImportReference) {
 							char[][] tokens = ((SelectionOnImportReference) importReference).tokens;
 							this.noProposal = false;
+							if ((importReference.modifiers & ClassFileConstants.AccModule) != 0) {
+								this.nameEnvironment.findModule(CharOperation.concatWithAll(tokens, '.'), this, null);
+								return;
+							}
 							this.requestor.acceptPackage(CharOperation.concatWith(tokens, '.'));
 							this.nameEnvironment.findTypes(CharOperation.concatWith(tokens, '.'), false, false, IJavaSearchConstants.TYPE, this);
 
@@ -1185,8 +1129,6 @@ public final class SelectionEngine extends Engine implements ISearchRequestor {
 		MethodBinding[] methods = ref.availableMethods();
 		next : for (MethodBinding method : methods) {
 			if (method.isSynthetic()) continue next;
-
-			if (method.isDefaultAbstract())	continue next;
 
 			if (method.isConstructor()) continue next;
 
@@ -1449,6 +1391,10 @@ public final class SelectionEngine extends Engine implements ISearchRequestor {
 		}
 
 		class Visitor extends ASTVisitor {
+			@Override
+			public boolean visit(LambdaExpression lambdaExpression, BlockScope blockScope) {
+				return lambdaExpression.scope == null ? false : super.visit(lambdaExpression, blockScope); // don't descend into an unresolved lambda, it is recipe for NPE.
+			}
 			@Override
 			public boolean visit(ConstructorDeclaration constructorDeclaration, ClassScope scope) {
 				if (constructorDeclaration.selector == assistIdentifier){
@@ -1754,9 +1700,9 @@ public final class SelectionEngine extends Engine implements ISearchRequestor {
 			if(selectDeclaration(memberTypes[i], assistIdentifier, packageName))
 				return true;
 		}
-		FieldDeclaration[] fields = typeDeclaration.fields;
-		for (int i = 0, length = fields == null ? 0 : fields.length; i < length; i++){
-			if (fields[i].name == assistIdentifier){
+		AbstractVariableDeclaration[] variables = typeDeclaration.protoFieldDeclarations();
+		for (int i = 0, length = variables.length; i < length; i++){
+			if (variables[i].name == assistIdentifier){
 				char[] qualifiedSourceName = null;
 
 				TypeDeclaration enclosingType = typeDeclaration;
@@ -1764,13 +1710,13 @@ public final class SelectionEngine extends Engine implements ISearchRequestor {
 					qualifiedSourceName = CharOperation.concat(enclosingType.name, qualifiedSourceName, '.');
 					enclosingType = enclosingType.enclosingType;
 				}
-				FieldDeclaration field = fields[i];
+				AbstractVariableDeclaration variable = variables[i];
 				this.requestor.acceptField(
 					packageName,
 					qualifiedSourceName,
-					field.name,
+					variable.name,
 					true,
-					field.binding != null ? field.binding.computeUniqueKey() : null,
+					variable.getBinding() != null ? variable.getBinding().computeUniqueKey() : null,
 					this.actualSelectionStart,
 					this.actualSelectionEnd);
 
@@ -2059,7 +2005,6 @@ public final class SelectionEngine extends Engine implements ISearchRequestor {
 
 	@Override
 	public void acceptModule(char[] moduleName) {
-		// TODO Auto-generated method stub
-
+		this.requestor.acceptModule(moduleName, moduleName, this.actualSelectionStart, this.actualSelectionEnd);
 	}
 }

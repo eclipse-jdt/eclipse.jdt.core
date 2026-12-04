@@ -17,15 +17,14 @@ package org.eclipse.jdt.core.tests.model;
 
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
-
+import junit.framework.Test;
+import junit.framework.TestSuite;
 import org.eclipse.jdt.core.tests.compiler.CharDeduplicationTest;
 import org.eclipse.jdt.core.tests.compiler.DeduplicationUtilTest;
 import org.eclipse.jdt.core.tests.compiler.IrritantSetTest;
 import org.eclipse.jdt.core.tests.compiler.map.CharArrayMapperTest;
 import org.eclipse.jdt.core.tests.junit.extension.TestCase;
-
-import junit.framework.Test;
-import junit.framework.TestSuite;
+import org.eclipse.jdt.core.tests.util.CleanupAfterSuiteTests;
 
 /**
  * Run all java model tests.
@@ -57,8 +56,8 @@ private static Class[] getAllTestClasses() {
 
 		// Compilation unit tests
 		CompilationUnitTests.class,
-		// Compilation unitTests (Java 14)
-		CompilationUnitTests14.class,
+		// Compilation unitTests (Java 16)
+		CompilationUnitTests16.class,
 
 		// Source attachment tests
 		AttachSourceTests.class,
@@ -67,10 +66,16 @@ private static Class[] getAllTestClasses() {
 		AttachedJavadocTests.class,
 		AttachedJavadocTests21.class,
 
+		SealedTypeModelTests.class,
+
 		// Java search tests
 		RunJavaSearchTests.class,
 
 		IndexManagerTests.class,
+		SourceIndexerResolveTests.class,
+
+		// Regex ReDoS protection in the search index
+		IndexReDoSTest.class,
 
 		// Tests for the new index - disabled because the index is not used anymore
 		// See bug 572976 and bug 544898
@@ -115,10 +120,17 @@ private static Class[] getAllTestClasses() {
 		ResolveTests10.class,
 		ResolveTests12To15.class,
 		ResolveTests21.class,
+		ResolveTests25.class,
 		SelectionJavadocModelTests.class,
+
+		// Some test suite above breaks completion tests below
+		CleanupAfterSuiteTests.class,
 
 		// Support for completion tests
 		RunCompletionModelTests.class,
+
+		// Some test suite above breaks completion tests below
+		CleanupAfterSuiteTests.class,
 
 		// Prefix and suffix tests
 		NamingConventionTests.class,
@@ -128,6 +140,7 @@ private static Class[] getAllTestClasses() {
 
 		// Options tests
 		OptionTests.class,
+		OptionCacheTests.class,
 
 		// Type hierarchy tests
 		TypeHierarchyTests.class,
@@ -140,7 +153,14 @@ private static Class[] getAllTestClasses() {
 		// Reconciler tests
 		ReconcilerTests.class,
 		ReconcilerTests9.class,
+		ReconcilerTests16.class,
+		ReconcilerTests21.class,
 		ReconcilerStatementsRecoveryTests.class,
+		ReconcilerMultiReleaseTests.class,
+		ReconcilerModuleMultiReleaseTests.class,
+		SelectionMultiReleaseTests.class,
+		ASTParserMultiReleaseTests.class,
+		HierarchyMultiReleaseTests.class,
 
 		// Copy and move operation tests
 		CopyMoveElementsTests.class,
@@ -193,6 +213,7 @@ private static Class[] getAllTestClasses() {
 
 		// Get source tests
 		GetSourceTests.class,
+		GetDerivedSourceTests.class,
 
 		// Create packages tests
 		CreatePackageTests.class,
@@ -203,8 +224,12 @@ private static Class[] getAllTestClasses() {
 		// Create search participant tests
 		SearchParticipantTests.class,
 
+		// Derived source search participant tests
+		DerivedSourceSearchParticipantTests.class,
+
 		// Class file tests
 		ClassFileTests.class,
+		ClassFileBufferPublicationTests.class,
 
 		// Java-like extensions tests
 		JavaLikeExtensionsTests.class,
@@ -225,17 +250,22 @@ private static Class[] getAllTestClasses() {
 		ExternalAnnotations18Test.class,
 		ExternalAnnotations9Test.class,
 
+		// Tests regarding resource-annotations (@Owning/@NotOwning):
+		OwningAnnotationModelTests.class,
+
 		// Java model changes related to Java 8
 		JavaElement8Tests.class,
 
 		Java9ElementTests.class,
-		Java21ElementTests.class,
+		Java25ElementTests.class,
 
 		NullAnnotationModelTests9.class,
 
 		JavaModelManagerTests.class,
 
 		CharArrayMapperTest.class,
+
+		CharArrayBufferTest.class,
 
 		CharDeduplicationTest.class,
 
@@ -244,6 +274,9 @@ private static Class[] getAllTestClasses() {
 		RecordsElementTests.class,
 
 		IrritantSetTest.class,
+
+		// should always be the last one, to cleanup environment after messy tests
+		CleanupAfterSuiteTests.class
 	};
 
 	Class[] deprecatedClasses = getDeprecatedJDOMTestClasses();

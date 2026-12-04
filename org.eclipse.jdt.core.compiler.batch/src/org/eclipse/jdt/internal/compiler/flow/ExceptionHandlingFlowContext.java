@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2020 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -20,16 +20,15 @@ package org.eclipse.jdt.internal.compiler.flow;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.IdentityHashMap;
 import java.util.List;
-
-import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.ASTNode;
+import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.Argument;
-import org.eclipse.jdt.internal.compiler.ast.UnionTypeReference;
-import org.eclipse.jdt.internal.compiler.ast.SubRoutineStatement;
+import org.eclipse.jdt.internal.compiler.ast.StatementWithFinallyBlock;
 import org.eclipse.jdt.internal.compiler.ast.TryStatement;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference;
-import org.eclipse.jdt.internal.compiler.codegen.ObjectCache;
+import org.eclipse.jdt.internal.compiler.ast.UnionTypeReference;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.CatchParameterBinding;
 import org.eclipse.jdt.internal.compiler.lookup.ExtraCompilerModifiers;
@@ -43,7 +42,6 @@ import org.eclipse.jdt.internal.compiler.lookup.TypeIds;
  * Reflects the context of code analysis, keeping track of enclosing
  *	try statements, exception handlers, etc...
  */
-@SuppressWarnings({"rawtypes", "unchecked"})
 public class ExceptionHandlingFlowContext extends FlowContext {
 
 	public final static int BitCacheSize = 32; // 32 bits per int
@@ -53,16 +51,15 @@ public class ExceptionHandlingFlowContext extends FlowContext {
 	int[] isNeeded;
 	// WARNING: This is an array that maps to catch blocks, not caught exceptions (which could be more than catch blocks in a multi-catch block)
 	UnconditionalFlowInfo[] initsOnExceptions;
-	ObjectCache indexes = new ObjectCache();
+	IdentityHashMap<ReferenceBinding, Integer> indexes = new IdentityHashMap<>();
 	boolean isMethodContext;
 
 	public UnconditionalFlowInfo initsOnReturn;
 	public FlowContext initializationParent; // special parent relationship only for initialization purpose
 
 	// for dealing with anonymous constructor thrown exceptions
-	public List extendedExceptions;
+	public List<TypeBinding> extendedExceptions;
 
-	private static final Argument[] NO_ARGUMENTS = new Argument[0];
 	public  Argument [] catchArguments;
 
 	private final int[] exceptionToCatchBlockMap;
@@ -74,7 +71,7 @@ public ExceptionHandlingFlowContext(
 			FlowContext initializationParent,
 			BlockScope scope,
 			UnconditionalFlowInfo flowInfo) {
-	this(parent, associatedNode, handledExceptions, null, NO_ARGUMENTS, initializationParent, scope, flowInfo);
+	this(parent, associatedNode, handledExceptions, null, ASTNode.NO_ARGUMENTS, initializationParent, scope, flowInfo);
 }
 public ExceptionHandlingFlowContext(
 		FlowContext parent,
@@ -114,7 +111,7 @@ ExceptionHandlingFlowContext(
 		!this.isMethodContext || scope.compilerOptions().reportUnusedDeclaredThrownExceptionExemptExceptionAndThrowable;
 	for (int i = 0; i < count; i++) {
 		ReferenceBinding handledException = handledExceptions[i];
-		int catchBlock = this.exceptionToCatchBlockMap != null? this.exceptionToCatchBlockMap[i] : i;
+		int catchBlock = catchBlockIndex(i);
 		this.indexes.put(handledException, i); // key type  -> value index
 		if (handledException.isUncheckedException(true)) {
 			if (markExceptionsAndThrowableAsReached ||
@@ -194,7 +191,7 @@ private ASTNode getExceptionType(int index) {
 	if (this.exceptionToCatchBlockMap == null) {
 		return this.catchArguments[index].type;
 	}
-	int catchBlock = this.exceptionToCatchBlockMap[index];
+	int catchBlock = catchBlockIndex(index);
 	ASTNode node = this.catchArguments[catchBlock].type;
 	if (node instanceof UnionTypeReference) {
 		TypeReference[] typeRefs = ((UnionTypeReference)node).typeReferences;
@@ -203,6 +200,13 @@ private ASTNode getExceptionType(int index) {
 		}
 	}
 	return node;
+}
+
+private int catchBlockIndex(int index) {
+	if (this.exceptionToCatchBlockMap != null && index >= 0 && index < this.exceptionToCatchBlockMap.length) {
+		return this.exceptionToCatchBlockMap[index];
+	}
+	return index;
 }
 
 @Override
@@ -227,7 +231,7 @@ public String individualToString() {
 		} else {
 			buffer.append("-not reached"); //$NON-NLS-1$
 		}
-		int catchBlock = this.exceptionToCatchBlockMap != null? this.exceptionToCatchBlockMap[i] : i;
+		int catchBlock = catchBlockIndex(i);
 		buffer.append('-').append(this.initsOnExceptions[catchBlock].toString()).append(']');
 	}
 	buffer.append("[initsOnReturn -").append(this.initsOnReturn.toString()).append(']'); //$NON-NLS-1$
@@ -256,7 +260,7 @@ public void mergeUnhandledException(TypeBinding newException){
 	boolean isRedundant = false;
 
 	for(int i = this.extendedExceptions.size()-1; i >= 0; i--){
-		switch(Scope.compareTypes(newException, (TypeBinding)this.extendedExceptions.get(i))){
+		switch(Scope.compareTypes(newException, this.extendedExceptions.get(i))){
 			case Scope.MORE_GENERIC :
 				this.extendedExceptions.remove(i);
 				break;
@@ -287,7 +291,7 @@ public void recordHandlingException(
 		this.isNeeded[cacheIndex] |= bitMask;
 	}
 	this.isReached[cacheIndex] |= bitMask;
-	int catchBlock = this.exceptionToCatchBlockMap != null? this.exceptionToCatchBlockMap[index] : index;
+	int catchBlock = catchBlockIndex(index);
 	if (caughtException != null && this.catchArguments != null && this.catchArguments.length > 0 && !wasAlreadyDefinitelyCaught) {
 		CatchParameterBinding catchParameter = (CatchParameterBinding) this.catchArguments[catchBlock].binding;
 		catchParameter.setPreciseType(caughtException);
@@ -311,19 +315,19 @@ public void recordReturnFrom(UnconditionalFlowInfo flowInfo) {
 }
 
 /**
- * Exception handlers (with no finally block) are also included with subroutine
- * only once (in case parented with true InsideSubRoutineFlowContext).
- * Standard management of subroutines need to also operate on intermediate
+ * Exception handlers (with no finally block) are also included with statement with finally block
+ * only once (in case parented with true InsideStatementWithFinallyBlockFlowContext).
+ * Standard management of statements with finally blocks need to also operate on intermediate
  * exception handlers.
- * @see org.eclipse.jdt.internal.compiler.flow.FlowContext#subroutine()
+ * @see org.eclipse.jdt.internal.compiler.flow.FlowContext#statementWithFinallyBlock()
  */
 @Override
-public SubRoutineStatement subroutine() {
-	if (this.associatedNode instanceof SubRoutineStatement) {
-		// exception handler context may be child of InsideSubRoutineFlowContext, which maps to same handler
-		if (this.parent.subroutine() == this.associatedNode)
+public StatementWithFinallyBlock statementWithFinallyBlock() {
+	if (this.associatedNode instanceof StatementWithFinallyBlock) {
+		// exception handler context may be child of InsideStatementWithFinallyBlockFlowContext, which maps to same handler
+		if (this.parent.statementWithFinallyBlock() == this.associatedNode)
 			return null;
-		return (SubRoutineStatement) this.associatedNode;
+		return (StatementWithFinallyBlock) this.associatedNode;
 	}
 	return null;
 }

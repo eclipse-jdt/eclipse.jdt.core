@@ -15,6 +15,16 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.codeassist.select;
 
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNameCaseArrow;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNameIdentifier;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNameInvalid;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNameLBRACE;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNameNotAToken;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNameRBRACE;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNameSEMICOLON;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNameif;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNamewhile;
+
 /*
  * Parser able to build specific completion parse nodes, given a cursorLocation.
  *
@@ -28,58 +38,14 @@ package org.eclipse.jdt.internal.codeassist.select;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.codeassist.impl.AssistParser;
 import org.eclipse.jdt.internal.compiler.CompilationResult;
-import org.eclipse.jdt.internal.compiler.ast.AND_AND_Expression;
-import org.eclipse.jdt.internal.compiler.ast.ASTNode;
-import org.eclipse.jdt.internal.compiler.ast.AbstractVariableDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.AllocationExpression;
-import org.eclipse.jdt.internal.compiler.ast.Annotation;
-import org.eclipse.jdt.internal.compiler.ast.Argument;
-import org.eclipse.jdt.internal.compiler.ast.ArrayAllocationExpression;
-import org.eclipse.jdt.internal.compiler.ast.Block;
-import org.eclipse.jdt.internal.compiler.ast.CaseStatement;
-import org.eclipse.jdt.internal.compiler.ast.CastExpression;
-import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.EmptyStatement;
-import org.eclipse.jdt.internal.compiler.ast.ExplicitConstructorCall;
-import org.eclipse.jdt.internal.compiler.ast.Expression;
-import org.eclipse.jdt.internal.compiler.ast.FieldReference;
-import org.eclipse.jdt.internal.compiler.ast.ForeachStatement;
-import org.eclipse.jdt.internal.compiler.ast.GuardedPattern;
-import org.eclipse.jdt.internal.compiler.ast.IfStatement;
-import org.eclipse.jdt.internal.compiler.ast.ImportReference;
-import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
-import org.eclipse.jdt.internal.compiler.ast.LocalDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.MarkerAnnotation;
-import org.eclipse.jdt.internal.compiler.ast.MemberValuePair;
-import org.eclipse.jdt.internal.compiler.ast.MessageSend;
-import org.eclipse.jdt.internal.compiler.ast.ModuleDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ModuleReference;
-import org.eclipse.jdt.internal.compiler.ast.NameReference;
-import org.eclipse.jdt.internal.compiler.ast.NormalAnnotation;
-import org.eclipse.jdt.internal.compiler.ast.OR_OR_Expression;
-import org.eclipse.jdt.internal.compiler.ast.Pattern;
-import org.eclipse.jdt.internal.compiler.ast.QualifiedAllocationExpression;
-import org.eclipse.jdt.internal.compiler.ast.Reference;
-import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
-import org.eclipse.jdt.internal.compiler.ast.ReturnStatement;
-import org.eclipse.jdt.internal.compiler.ast.SingleMemberAnnotation;
-import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
-import org.eclipse.jdt.internal.compiler.ast.Statement;
-import org.eclipse.jdt.internal.compiler.ast.StringTemplate;
-import org.eclipse.jdt.internal.compiler.ast.SuperReference;
-import org.eclipse.jdt.internal.compiler.ast.SwitchExpression;
-import org.eclipse.jdt.internal.compiler.ast.SwitchStatement;
-import org.eclipse.jdt.internal.compiler.ast.ThisReference;
-import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.TypeReference;
-import org.eclipse.jdt.internal.compiler.ast.WhileStatement;
+import org.eclipse.jdt.internal.compiler.ast.*;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.env.ICompilationUnit;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
 import org.eclipse.jdt.internal.compiler.parser.JavadocParser;
-import org.eclipse.jdt.internal.compiler.parser.Parser;
 import org.eclipse.jdt.internal.compiler.parser.RecoveredType;
+import org.eclipse.jdt.internal.compiler.parser.TerminalToken;
 import org.eclipse.jdt.internal.compiler.problem.ProblemReporter;
 import org.eclipse.jdt.internal.compiler.util.Util;
 
@@ -109,6 +75,8 @@ public class SelectionParser extends AssistParser {
 
 	protected static final int K_INSIDE_FOR_EACH = SELECTION_PARSER + 14; // whether we are in a for each statement
 
+	protected static final int K_INSIDE_INITIALIZATION = SELECTION_PARSER + 15; // whether we are in an initialization of a field/local declaration
+	protected static final int K_INSIDE_ASSIGNMENT = SELECTION_PARSER + 16; // whether we are in an assignment statement
 
 
 	/* https://bugs.eclipse.org/bugs/show_bug.cgi?id=476693
@@ -170,7 +138,7 @@ protected void attachOrphanCompletionNode(){
 			else if (this.currentToken == TokenNameRBRACE)
 				this.ignoreNextClosingBrace = true;
 		} else {
-			this.currentToken = 0; // given we are not on an eof, we do not want side effects caused by looked-ahead token
+			this.currentToken = TokenNameNotAToken; // given we are not on an eof, we do not want side effects caused by looked-ahead token
 		}
 	}
 }
@@ -263,8 +231,6 @@ private void buildMoreCompletionContext(Expression expression) {
 						switchStatement.expression = this.expressionStack[this.expressionPtr--];
 						switchStatement.statements = statements;
 						parentNode = orphan = switchStatement;
-						if (exprSwitch)
-							collectResultExpressionsYield((SwitchExpression) switchStatement);
 						break;
 				}
 				break;
@@ -302,6 +268,22 @@ private void buildMoreCompletionContext(Expression expression) {
 					cast.sourceEnd= expression.sourceEnd;
 					parentNode = orphan = cast;
 					this.assistNodeParent = parentNode;
+				}
+				break;
+			case K_INSIDE_ASSIGNMENT:
+				if (orphan instanceof SwitchExpression) { // ensure switch expression is not mistakenly seen in vanilla context
+					this.expressionLengthPtr--;
+					parentNode = orphan =
+							new Assignment(
+								this.expressionStack[this.expressionPtr--],
+								(Expression) orphan,
+								orphan.sourceEnd);
+					}
+				break;
+			case K_INSIDE_INITIALIZATION:
+				if (orphan instanceof SwitchExpression) { // ensure switch expression is not mistakenly seen in vanilla context
+					AbstractVariableDeclaration variable = (AbstractVariableDeclaration) this.astStack[this.astPtr--];
+					variable.initialization = (Expression) orphan;
 				}
 				break;
 		}
@@ -394,7 +376,7 @@ protected void classInstanceCreation(boolean hasClassBody) {
 		this.lastCheckPoint = alloc.sourceEnd + 1;
 		if (!this.diet){
 			this.restartRecovery	= true;	// force to restart in recovery mode
-			this.lastIgnoredToken = -1;
+			this.lastIgnoredToken = TokenNameInvalid;
 		}
 		this.isOrphanCompletionNode = true;
 	} else {
@@ -418,7 +400,7 @@ protected void consumeArrayCreationExpressionWithoutInitializer() {
 	if (alloc.type == this.assistNode){
 		if (!this.diet){
 			this.restartRecovery	= true;	// force to restart in recovery mode
-			this.lastIgnoredToken = -1;
+			this.lastIgnoredToken = TokenNameInvalid;
 		}
 		this.isOrphanCompletionNode = true;
 	}
@@ -433,7 +415,7 @@ protected void consumeArrayCreationExpressionWithInitializer() {
 	if (alloc.type == this.assistNode){
 		if (!this.diet){
 			this.restartRecovery	= true;	// force to restart in recovery mode
-			this.lastIgnoredToken = -1;
+			this.lastIgnoredToken = TokenNameInvalid;
 		}
 		this.isOrphanCompletionNode = true;
 	}
@@ -477,7 +459,7 @@ protected void consumeCatchFormalParameter() {
 			if(argument.type == this.assistNode) {
 				this.isOrphanCompletionNode = true;
 				this.restartRecovery	= true;	// force to restart in recovery mode
-				this.lastIgnoredToken = -1;
+				this.lastIgnoredToken = TokenNameInvalid;
 			}
 		}
 	} else {
@@ -517,7 +499,7 @@ protected void consumeCatchFormalParameter() {
 
 		if (!this.diet){
 			this.restartRecovery	= true;	// force to restart in recovery mode
-			this.lastIgnoredToken = -1;
+			this.lastIgnoredToken = TokenNameInvalid;
 		}
 
 		/* if incomplete method header, listLength counter will not have been reset,
@@ -577,7 +559,7 @@ protected void consumeClassInstanceCreationExpressionQualifiedWithTypeArguments(
 		this.lastCheckPoint = alloc.sourceEnd + 1;
 		if (!this.diet){
 			this.restartRecovery	= true;	// force to restart in recovery mode
-			this.lastIgnoredToken = -1;
+			this.lastIgnoredToken = TokenNameInvalid;
 		}
 		this.isOrphanCompletionNode = true;
 	} else {
@@ -642,7 +624,7 @@ protected void consumeClassInstanceCreationExpressionWithTypeArguments() {
 		this.lastCheckPoint = alloc.sourceEnd + 1;
 		if (!this.diet){
 			this.restartRecovery	= true;	// force to restart in recovery mode
-			this.lastIgnoredToken = -1;
+			this.lastIgnoredToken = TokenNameInvalid;
 		}
 		this.isOrphanCompletionNode = true;
 	} else {
@@ -700,11 +682,11 @@ protected void consumeEnterAnonymousClassBody(boolean qualified) {
 	this.lastCheckPoint = alloc.sourceEnd + 1;
 	if (!this.diet){
 		this.restartRecovery	= true;	// force to restart in recovery mode
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		if (isIndirectlyInsideLambdaExpression())
 			this.ignoreNextOpeningBrace = true;
 		else
-			this.currentToken = 0; // opening brace already taken into account.
+			this.currentToken = TokenNameNotAToken; // opening brace already taken into account.
 		this.hasReportedError = true;
 	}
 
@@ -717,8 +699,8 @@ protected void consumeEnterAnonymousClassBody(boolean qualified) {
 		if (isIndirectlyInsideLambdaExpression())
 			this.ignoreNextOpeningBrace = true;
 		else
-			this.currentToken = 0; // opening brace already taken into account.
-		this.lastIgnoredToken = -1;
+			this.currentToken = TokenNameNotAToken; // opening brace already taken into account.
+		this.lastIgnoredToken = TokenNameInvalid;
 	}
 }
 @Override
@@ -732,14 +714,18 @@ protected void consumeEnterVariable() {
 	if (variable.type == this.assistNode){
 		if (!this.diet && ! variable.type.isTypeNameVar(null)) {
 			this.restartRecovery	= true;	// force to restart in recovery mode
-			this.lastIgnoredToken = -1;
+			this.lastIgnoredToken = TokenNameInvalid;
 		}
 		this.isOrphanCompletionNode = false; // already attached inside variable decl
 	}
+
+	if (this.currentToken == TerminalToken.TokenNameEQUAL)
+		pushOnElementStack(K_INSIDE_INITIALIZATION);
 }
 
 @Override
 protected void consumeExitVariableWithInitialization() {
+	popElement(K_INSIDE_INITIALIZATION);
 	super.consumeExitVariableWithInitialization();
 
 	// does not keep the initialization if selection is not inside
@@ -784,14 +770,14 @@ protected void consumeFieldAccess(boolean isSuperAccess) {
 	this.lastCheckPoint = fieldReference.sourceEnd + 1;
 	if (!this.diet){
 		this.restartRecovery	= true;	// force to restart in recovery mode
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	}
 	this.isOrphanCompletionNode = true;
 }
 @Override
-protected void consumeFormalParameter(boolean isVarArgs) {
-	if (this.indexOfAssistIdentifier() < 0) {
-		super.consumeFormalParameter(isVarArgs);
+protected void consumeSingleVariableDeclarator(boolean isVarArgs) {
+	if (this.indexOfAssistIdentifier() < 0 || this.parsingRecordComponents) {
+		super.consumeSingleVariableDeclarator(isVarArgs);
 	} else {
 		boolean isReceiver = this.intStack[this.intPtr--] == 0;
 	    if (isReceiver) {
@@ -866,7 +852,7 @@ protected void consumeFormalParameter(boolean isVarArgs) {
 
 		if (!this.diet){
 			this.restartRecovery	= true;	// force to restart in recovery mode
-			this.lastIgnoredToken = -1;
+			this.lastIgnoredToken = TokenNameInvalid;
 		}
 
 		/* if incomplete method header, listLength counter will not have been reset,
@@ -905,17 +891,15 @@ protected void consumePostExpressionInWhile() {
 }
 
 @Override
-protected void consumeStatementSwitch() {
-	super.consumeStatementSwitch();
-	popUntilElement(K_INSIDE_STATEMENT_SWITCH);
-	popElement(K_INSIDE_STATEMENT_SWITCH);
-}
-
-@Override
-protected void consumeSwitchExpression() {
-	super.consumeSwitchExpression();
-	popUntilElement(K_INSIDE_EXPRESSION_SWITCH);
-	popElement(K_INSIDE_EXPRESSION_SWITCH);
+protected void consumeSwitchStatementOrExpression(boolean isStmt) {
+	super.consumeSwitchStatementOrExpression(isStmt);
+	if (isStmt) {
+		popUntilElement(K_INSIDE_STATEMENT_SWITCH);
+		popElement(K_INSIDE_STATEMENT_SWITCH);
+	} else {
+		popUntilElement(K_INSIDE_EXPRESSION_SWITCH);
+		popElement(K_INSIDE_EXPRESSION_SWITCH);
+	}
 }
 
 @Override
@@ -967,6 +951,18 @@ protected void consumeBinaryExpressionWithName(int op) {
 }
 
 @Override
+protected void consumeAssignment() {
+	popElement(K_INSIDE_ASSIGNMENT);
+	super.consumeAssignment();
+}
+@Override
+protected void consumeAssignmentOperator(int pos) {
+	super.consumeAssignmentOperator(pos);
+	if (pos == EQUAL)
+		pushOnElementStack(K_INSIDE_ASSIGNMENT, pos);
+}
+
+@Override
 protected void consumeStatementDo() {
 	super.consumeStatementDo();
 	popUntilElement(K_INSIDE_WHILE);
@@ -1007,10 +1003,12 @@ protected void consumeInsideCastExpressionWithQualifiedGenerics() {
 	super.consumeInsideCastExpressionWithQualifiedGenerics();
 	pushOnElementStack(K_CAST_STATEMENT);
 }
+
 @Override
-protected void consumeSwitchLabeledExpression() {
-	super.consumeSwitchLabeledExpression();
-	popElement(K_SWITCH_EXPRESSION_DELIMITTER);
+protected void consumeSwitchRule(SwitchRuleKind kind) {
+	super.consumeSwitchRule(kind);
+	if (kind == SwitchRuleKind.EXPRESSION)
+		popElement(K_SWITCH_EXPRESSION_DELIMITTER);
 }
 
 @Override
@@ -1029,18 +1027,18 @@ protected void consumeInstanceOfExpressionWithName() {
 					&&  (this.selectionEnd <= pattern.sourceEnd)) {
 				this.isOrphanCompletionNode = true;
 				this.restartRecovery	= true;
-				this.lastIgnoredToken = -1;
+				this.lastIgnoredToken = TokenNameInvalid;
 			}
 		} else if (indexOfAssistIdentifier() >= 0) {
 			this.isOrphanCompletionNode = true;
 			this.restartRecovery = true;
-			this.lastIgnoredToken = -1;
+			this.lastIgnoredToken = TokenNameInvalid;
 		}
 	} else {
 		getTypeReference(this.intStack[this.intPtr--]);
 		this.isOrphanCompletionNode = true;
 		this.restartRecovery = true;
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	}
 }
 @Override
@@ -1092,7 +1090,7 @@ protected void consumeLocalVariableDeclarationStatement() {
 		if ((this.selectionStart >= localDeclaration.sourceStart)
 				&&  (this.selectionEnd <= localDeclaration.sourceEnd)) {
 			this.restartRecovery	= true;
-			this.lastIgnoredToken = -1;
+			this.lastIgnoredToken = TokenNameInvalid;
 		}
 	}
 }
@@ -1251,7 +1249,7 @@ protected void consumeMethodInvocationName() {
 	if (!this.diet){
 		pushOnAstStack(constructorCall);
 		this.restartRecovery	= true;	// force to restart in recovery mode
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	} else {
 		pushOnExpressionStack(new Expression(){
 			@Override
@@ -1303,7 +1301,7 @@ protected void consumeMethodInvocationPrimary() {
 	if (!this.diet){
 		pushOnAstStack(constructorCall);
 		this.restartRecovery	= true;	// force to restart in recovery mode
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	} else {
 		pushOnExpressionStack(new Expression(){
 			@Override
@@ -1487,13 +1485,14 @@ protected void consumeStaticImportOnDemandDeclarationName() {
 	if (this.currentElement != null){
 		this.lastCheckPoint = reference.declarationSourceEnd+1;
 		this.currentElement = this.currentElement.add(reference, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		this.restartRecovery = true; // used to avoid branching back into the regular automaton
 	}
 }
 @Override
-protected void consumeToken(int token) {
-	int lastToken = this.previousToken; // before super.consumeToken tramples on it
+protected void consumeToken(TerminalToken token) {
+	TerminalToken lastToken = this.previousToken; // before super.consumeToken tramples on it
+	boolean betweenCaseAndColonOrArrow = topKnownElementKind(SELECTION_OR_ASSIST_PARSER) == K_BETWEEN_CASE_AND_COLONORARROW; // before super.consumeToken tramples on it
 	super.consumeToken(token);
 
 	// if in a method or if in a field initializer
@@ -1503,32 +1502,25 @@ protected void consumeToken(int token) {
 				pushOnElementStack(K_BETWEEN_CASE_AND_COLONORARROW, this.expressionPtr);
 				break;
 			case TokenNameCOMMA :
-				switch (topKnownElementKind(SELECTION_OR_ASSIST_PARSER)) {
-					// for multi constant case stmt
-					// case MONDAY, FRIDAY
-					// if there's a comma, ignore the previous expression (constant)
-					// Which doesn't matter for the next constant
-					case K_BETWEEN_CASE_AND_COLONORARROW:
-						this.expressionPtr--;
-						this.expressionLengthStack[this.expressionLengthPtr]--;
+				if (this.scanner.atMultiCaseComma()) {
+					switch (topKnownElementKind(SELECTION_OR_ASSIST_PARSER)) {
+						// for multi constant case stmt
+						// case MONDAY, FRIDAY
+						// if there's a comma, ignore the previous expression (constant)
+						// Which doesn't matter for the next constant
+						case K_BETWEEN_CASE_AND_COLONORARROW:
+							this.expressionPtr--;
+							this.expressionLengthStack[this.expressionLengthPtr]--;
+					}
 				}
 				break;
-			case TokenNameARROW:
-				// TODO: Uncomment the line below
-				//if (this.options.sourceLevel < ClassFileConstants.JDK13) break;
-				// else FALL-THROUGH
+			case TokenNameCaseArrow:
 			case TokenNameCOLON:
 				if(topKnownElementKind(SELECTION_OR_ASSIST_PARSER) == K_BETWEEN_CASE_AND_COLONORARROW) {
 					popElement(K_BETWEEN_CASE_AND_COLONORARROW);
-					if (token == TokenNameARROW)
+					if (token == TokenNameCaseArrow)
 						pushOnElementStack(K_SWITCH_EXPRESSION_DELIMITTER);
 				}
-				break;
-			case TokenNameBeginCaseExpr:
-				if(topKnownElementKind(SELECTION_OR_ASSIST_PARSER) == K_BETWEEN_CASE_AND_COLONORARROW) {
-					popElement(K_BETWEEN_CASE_AND_COLONORARROW);
-				}
-				pushOnElementStack(K_SWITCH_EXPRESSION_DELIMITTER);
 				break;
 			case TokenNamereturn:
 				pushOnElementStack(K_INSIDE_RETURN_STATEMENT, this.bracketDepth);
@@ -1559,7 +1551,13 @@ protected void consumeToken(int token) {
 					pushOnElementStack(K_INSIDE_IF, this.expressionPtr, this.astPtr);
 				} else if (lastToken == TokenNamewhile) {
 					pushOnElementStack(K_INSIDE_WHILE, this.expressionPtr, this.astPtr);
+				} else if (lastToken == TokenNameIdentifier) {
+					if (betweenCaseAndColonOrArrow  && topKnownElementKind(SELECTION_OR_ASSIST_PARSER) == K_SELECTOR) {
+						popElement(K_SELECTOR); // 'case' 'ID(' is *not* the start of an invocation
+					}
 				}
+				break;
+			default:
 				break;
 		}
 	}
@@ -1615,7 +1613,7 @@ protected void consumeTypeImportOnDemandDeclarationName() {
 	if (this.currentElement != null){
 		this.lastCheckPoint = reference.declarationSourceEnd+1;
 		this.currentElement = this.currentElement.add(reference, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		this.restartRecovery = true; // used to avoid branching back into the regular automaton
 	}
 }
@@ -1739,7 +1737,7 @@ protected NameReference getUnspecifiedReference(boolean rejectTypeAnnotations) {
 		this.lastCheckPoint = reference.sourceEnd + 1;
 		if (!this.diet || this.dietInt != 0){
 			this.restartRecovery	= true;	// force to restart in recovery mode
-			this.lastIgnoredToken = -1;
+			this.lastIgnoredToken = TokenNameInvalid;
 		}
 		this.isOrphanCompletionNode = true;
 		return new SingleNameReference(CharOperation.NO_CHAR, 0); // dummy reference
@@ -1769,7 +1767,7 @@ protected NameReference getUnspecifiedReference(boolean rejectTypeAnnotations) {
 	this.lastCheckPoint = nameReference.sourceEnd + 1;
 	if (!this.diet){
 		this.restartRecovery	= true;	// force to restart in recovery mode
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	}
 	this.isOrphanCompletionNode = true;
 	return nameReference;
@@ -1789,7 +1787,7 @@ protected NameReference getUnspecifiedReferenceOptimized() {
 	if (index >= 0){
 		if (!this.diet){
 			this.restartRecovery	= true;	// force to restart in recovery mode
-			this.lastIgnoredToken = -1;
+			this.lastIgnoredToken = TokenNameInvalid;
 		}
 		this.isOrphanCompletionNode = true;
 	}
@@ -1834,7 +1832,7 @@ protected MessageSend newMessageSend() {
 		// Don't restart recovery, not yet, until variable decl statement has been consumed.
 		// This is to ensure chained method invocations are taken into account for resolution.
 		this.selectionNodeFoundLevel = 1;
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	}
 
 	this.isOrphanCompletionNode = true;
@@ -1862,46 +1860,11 @@ protected MessageSend newMessageSendWithTypeArguments() {
 		// Don't restart recovery, not yet, until variable decl statement has been consumed.
 		// This is to ensure chained method invocations are taken into account for resolution.
 		this.selectionNodeFoundLevel = 1;
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	}
 
 	this.isOrphanCompletionNode = true;
 	return messageSend;
-}
-
-@Override
-protected void consumeTemplate(int token) {
-	super.consumeTemplate(token);
-	StringTemplate st = (StringTemplate) this.expressionStack[this.expressionPtr];
-	if (this.selectionStart >= st.sourceStart && this.selectionEnd < st.sourceEnd) {
-		this.restartRecovery = true;
-		this.selectionNodeFoundLevel = 1; // continue to parse until containing block statement gets reduced.
-	}
-}
-
-@Override
-protected Expression parseEmbeddedExpression(Parser parser, char[] source, int offset, int length,
-		CompilationUnitDeclaration unit, boolean recordLineSeparators) {
-
-	Expression e = super.parseEmbeddedExpression(parser, source, offset, length, unit, recordLineSeparators);
-	if (((AssistParser) parser).assistNode != null) {
-		this.assistNode = ((AssistParser) parser).assistNode;
-		((SelectionScanner) this.scanner).selectionIdentifier = ((SelectionScanner)parser.scanner).selectionIdentifier;
-	}
-	return e;
-}
-@Override
-protected SelectionParser getEmbeddedExpressionParser() {
-	SelectionParser sp = new SelectionParser(this.problemReporter);
-	sp.selectionStart = this.selectionStart;
-	sp.selectionEnd = this.selectionEnd;
-	sp.parsingEmbeddedExpression = true;
-
-	SelectionScanner selectionScanner = (SelectionScanner)sp.scanner;
-	selectionScanner.selectionIdentifier = null;
-	selectionScanner.selectionStart = this.selectionStart;
-	selectionScanner.selectionEnd = this.selectionEnd;
-	return sp;
 }
 
 @Override

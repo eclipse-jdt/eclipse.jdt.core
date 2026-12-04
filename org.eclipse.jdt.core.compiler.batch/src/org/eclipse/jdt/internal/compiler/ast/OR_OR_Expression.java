@@ -20,10 +20,16 @@
 package org.eclipse.jdt.internal.compiler.ast;
 
 import org.eclipse.jdt.internal.compiler.ASTVisitor;
-import org.eclipse.jdt.internal.compiler.impl.*;
-import org.eclipse.jdt.internal.compiler.codegen.*;
-import org.eclipse.jdt.internal.compiler.flow.*;
-import org.eclipse.jdt.internal.compiler.lookup.*;
+import org.eclipse.jdt.internal.compiler.codegen.BranchLabel;
+import org.eclipse.jdt.internal.compiler.codegen.CodeStream;
+import org.eclipse.jdt.internal.compiler.flow.FlowContext;
+import org.eclipse.jdt.internal.compiler.flow.FlowInfo;
+import org.eclipse.jdt.internal.compiler.flow.UnconditionalFlowInfo;
+import org.eclipse.jdt.internal.compiler.impl.Constant;
+import org.eclipse.jdt.internal.compiler.lookup.Binding;
+import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
+import org.eclipse.jdt.internal.compiler.lookup.LocalVariableBinding;
+import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
 
 //dedicated treatment for the ||
 public class OR_OR_Expression extends BinaryExpression {
@@ -58,9 +64,13 @@ public class OR_OR_Expression extends BinaryExpression {
 			return mergedInfo;
 		}
 
+		boolean oldNegation = (flowContext.tagBits & FlowContext.INSIDE_NEGATION) != 0;
+		flowContext.tagBits |= FlowContext.INSIDE_NEGATION; // record field nullness from !left for use in right, seen as an else branch
 		FlowInfo leftInfo = this.left.analyseCode(currentScope, flowContext, flowInfo);
 		if ((flowContext.tagBits & FlowContext.INSIDE_NEGATION) == 0)
 			flowContext.expireNullCheckedFieldInfo();
+		if (!oldNegation)
+			flowContext.tagBits &= ~FlowContext.INSIDE_NEGATION;
 
 		// rightInfo captures the flow (!left then right):
 		FlowInfo rightInfo = leftInfo.initsWhenFalse().unconditionalCopy();

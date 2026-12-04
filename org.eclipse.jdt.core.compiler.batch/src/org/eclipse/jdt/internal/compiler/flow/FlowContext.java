@@ -28,35 +28,10 @@
 package org.eclipse.jdt.internal.compiler.flow;
 
 import java.util.ArrayList;
-
 import org.eclipse.jdt.core.compiler.CharOperation;
-import org.eclipse.jdt.internal.compiler.ast.ASTNode;
-import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.Expression;
-import org.eclipse.jdt.internal.compiler.ast.FakedTrackingVariable;
-import org.eclipse.jdt.internal.compiler.ast.LabeledStatement;
-import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
-import org.eclipse.jdt.internal.compiler.ast.NullAnnotationMatching;
-import org.eclipse.jdt.internal.compiler.ast.Reference;
-import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
-import org.eclipse.jdt.internal.compiler.ast.SubRoutineStatement;
-import org.eclipse.jdt.internal.compiler.ast.SwitchExpression;
-import org.eclipse.jdt.internal.compiler.ast.ThrowStatement;
-import org.eclipse.jdt.internal.compiler.ast.TryStatement;
-import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
-import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
+import org.eclipse.jdt.internal.compiler.ast.*;
 import org.eclipse.jdt.internal.compiler.codegen.BranchLabel;
-import org.eclipse.jdt.internal.compiler.lookup.Binding;
-import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
-import org.eclipse.jdt.internal.compiler.lookup.CatchParameterBinding;
-import org.eclipse.jdt.internal.compiler.lookup.FieldBinding;
-import org.eclipse.jdt.internal.compiler.lookup.LocalVariableBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ReferenceBinding;
-import org.eclipse.jdt.internal.compiler.lookup.Scope;
-import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.TypeConstants;
-import org.eclipse.jdt.internal.compiler.lookup.TypeIds;
-import org.eclipse.jdt.internal.compiler.lookup.VariableBinding;
+import org.eclipse.jdt.internal.compiler.lookup.*;
 
 /**
  * Reflects the context of code analysis, keeping track of enclosing
@@ -87,11 +62,12 @@ public class FlowContext implements TypeConstants {
 	// array to store the provided and expected types from the potential error location (for display in error messages):
 	public TypeBinding[][] providedExpectedTypes = null;
 
-	// record field references known to be non-null
+	// record field references with known null status
 	//   this array will never shrink, only grow. reset happens by nulling expired entries
-	//   this array grows in lock step with timesToLiveForNullCheckInfo, which controls expiration
+	//   this array grows in lock step with timesToLiveForNullCheckInfo, which controls expiration, and nullCheckInfo
 	private Reference[] nullCheckedFieldReferences = null;
 	private int[] timesToLiveForNullCheckInfo = null;
+	private int[] nullCheckInfo = null; // either FlowInfo.NULL or FlowInfo.NON_NULL
 
 	public static final int DEFER_NULL_DIAGNOSTIC = 0x1;
 	public static final int PREEMPT_NULL_DIAGNOSTIC = 0x2;
@@ -146,6 +122,7 @@ public void copyNullCheckedFieldsFrom(FlowContext other) {
 	if (fieldReferences != null && fieldReferences.length > 0 && fieldReferences[0] != null) {
 		this.nullCheckedFieldReferences = other.nullCheckedFieldReferences;
 		this.timesToLiveForNullCheckInfo = other.timesToLiveForNullCheckInfo;
+		this.nullCheckInfo = other.nullCheckInfo;
 	}
 }
 
@@ -154,12 +131,14 @@ public void copyNullCheckedFieldsFrom(FlowContext other) {
  *
  * @param reference Can be a SingleNameReference, a FieldReference or a QualifiedNameReference resolving to a field
  * @param timeToLive control how many expire events are needed to expire this information
+ * @param info FlowInfo.NON_NULL or FlowInfo.NULL representing the nullness of the given field after a check
  */
-public void recordNullCheckedFieldReference(Reference reference, int timeToLive) {
+public void recordNullCheckedFieldReference(Reference reference, int timeToLive, int info) {
 	if (this.nullCheckedFieldReferences == null) {
 		// first entry:
 		this.nullCheckedFieldReferences = new Reference[] { reference, null };
 		this.timesToLiveForNullCheckInfo = new int[] { timeToLive, -1 };
+		this.nullCheckInfo = new int[] { info, 0 };
 	} else {
 		int len = this.nullCheckedFieldReferences.length;
 		// insert into first empty slot:
@@ -167,14 +146,17 @@ public void recordNullCheckedFieldReference(Reference reference, int timeToLive)
 			if (this.nullCheckedFieldReferences[i] == null) {
 				this.nullCheckedFieldReferences[i] = reference;
 				this.timesToLiveForNullCheckInfo[i] = timeToLive;
+				this.nullCheckInfo[i] = info;
 				return;
 			}
 		}
 		// grow arrays:
 		System.arraycopy(this.nullCheckedFieldReferences, 0, this.nullCheckedFieldReferences=new Reference[len+2], 0, len);
 		System.arraycopy(this.timesToLiveForNullCheckInfo, 0, this.timesToLiveForNullCheckInfo=new int[len+2], 0, len);
+		System.arraycopy(this.nullCheckInfo, 0, this.nullCheckInfo=new int[len+2], 0, len);
 		this.nullCheckedFieldReferences[len] = reference;
 		this.timesToLiveForNullCheckInfo[len] = timeToLive;
+		this.nullCheckInfo[len] = info;
 	}
 }
 
@@ -182,21 +164,43 @@ public FieldBinding[] nullCheckedFields() {
 	if (this.nullCheckedFieldReferences == null)
 		return Binding.NO_FIELDS;
 	int len = this.nullCheckedFieldReferences.length;
-	// insert into first empty slot:
 	int count = 0;
 	for (int i=0; i<len; i++) {
-		if (this.nullCheckedFieldReferences[i] != null)
+		if (this.nullCheckedFieldReferences[i] != null && this.nullCheckInfo[i] == FlowInfo.NON_NULL)
 			count++;
 	}
 	FieldBinding[] result = new FieldBinding[count];
 	count = 0;
 	for (int i=0; i<len; i++) {
-		if (this.nullCheckedFieldReferences[i] != null)
-			result[count++] = this.nullCheckedFieldReferences[i].fieldBinding();
+		if (this.nullCheckedFieldReferences[i] != null && this.nullCheckInfo[i] == FlowInfo.NON_NULL)
+			result[count++] = this.nullCheckedFieldReferences[i].lastFieldBinding();
 	}
 	return result;
 }
 
+/**
+ * Answer all field references which are known to have nullness like 'info'.
+ * @param info either FlowInfo.NULL or FlowInfo.NON_NULL
+ * @return an array of selected field references or {@code null}
+ */
+public Reference[] nullFieldReferences(int info) {
+	if (this.nullCheckedFieldReferences == null)
+		return null;
+	int len = this.nullCheckedFieldReferences.length;
+	int count = 0;
+	for (int i=0; i<len; i++) {
+		if (this.nullCheckedFieldReferences[i] != null && this.nullCheckInfo[i] == info)
+			count++;
+	}
+	Reference[] result = new Reference[count];
+	count = 0;
+	for (int i=0; i<len; i++) {
+		if (this.nullCheckedFieldReferences[i] != null && this.nullCheckInfo[i] == info)
+			result[count++] = this.nullCheckedFieldReferences[i];
+	}
+	return result;
+
+}
 /** If a null checked field has been recorded recently, increase its time to live. */
 public void extendTimeToLiveForNullCheckedField(int t) {
 	if (this.timesToLiveForNullCheckInfo != null) {
@@ -210,7 +214,7 @@ public void extendTimeToLiveForNullCheckedField(int t) {
  * Forget any information about fields that were previously known to be non-null.
  *
  * Will only cause any effect if CompilerOptions.enableSyntacticNullAnalysisForFields
- * (implicitly by guards before calls to {@link #recordNullCheckedFieldReference(Reference, int)}).
+ * (implicitly by guards before calls to {@link #recordNullCheckedFieldReference(Reference, int, int)}).
  */
 public void expireNullCheckedFieldInfo() {
 	if (this.nullCheckedFieldReferences != null) {
@@ -224,7 +228,7 @@ public void expireNullCheckedFieldInfo() {
 /**
  * Is the given field reference equivalent to a reference that is freshly known to be non-null?
  * Can only return true if CompilerOptions.enableSyntacticNullAnalysisForFields
- * (implicitly by guards before calls to {@link #recordNullCheckedFieldReference(Reference, int)}).
+ * (implicitly by guards before calls to {@link #recordNullCheckedFieldReference(Reference, int, int)}).
  */
 public boolean isNullcheckedFieldAccess(Reference reference) {
 	if (this.nullCheckedFieldReferences == null)  // always null unless CompilerOptions.enableSyntacticNullAnalysisForFields
@@ -236,7 +240,7 @@ public boolean isNullcheckedFieldAccess(Reference reference) {
 			continue;
 		}
 		if (checked.isEquivalent(reference)) {
-			return true;
+			return this.nullCheckInfo[i] == FlowInfo.NON_NULL;
 		}
 	}
 	return false;
@@ -262,7 +266,7 @@ public void checkExceptionHandlers(TypeBinding raisedException, ASTNode location
 	// until the point where it is safely handled (Smarter - see comment at the end)
 	FlowContext traversedContext = this;
 	ArrayList abruptlyExitedLoops = null;
-	if (scope.compilerOptions().sourceLevel >= ClassFileConstants.JDK1_7 && location instanceof ThrowStatement) {
+	if (location instanceof ThrowStatement) {
 		Expression throwExpression = ((ThrowStatement)location).exception;
 		LocalVariableBinding throwArgBinding = throwExpression.localVariableBinding();
 		if (throwExpression instanceof SingleNameReference // https://bugs.eclipse.org/bugs/show_bug.cgi?id=350361
@@ -273,9 +277,9 @@ public void checkExceptionHandlers(TypeBinding raisedException, ASTNode location
 		}
 	}
 	while (traversedContext != null) {
-		SubRoutineStatement sub;
-		if (((sub = traversedContext.subroutine()) != null) && sub.isSubRoutineEscaping()) {
-			// traversing a non-returning subroutine means that all unhandled
+		StatementWithFinallyBlock stmt;
+		if (((stmt = traversedContext.statementWithFinallyBlock()) != null) && stmt.isFinallyBlockEscaping()) {
+			// traversing a non-returning finally block means that all unhandled
 			// exceptions will actually never get sent...
 			return;
 		}
@@ -355,11 +359,11 @@ public void checkExceptionHandlers(TypeBinding raisedException, ASTNode location
 		traversedContext.recordReturnFrom(flowInfo.unconditionalInits());
 
 		if (!isExceptionOnAutoClose) {
-			if (traversedContext instanceof InsideSubRoutineFlowContext) {
+			if (traversedContext instanceof InsideStatementWithFinallyBlockFlowContext) {
 				ASTNode node = traversedContext.associatedNode;
 				if (node instanceof TryStatement) {
 					TryStatement tryStatement = (TryStatement) node;
-					flowInfo.addInitializationsFrom(tryStatement.subRoutineInits); // collect inits
+					flowInfo.addInitializationsFrom(tryStatement.finallyBlockInits); // collect inits
 				}
 			}
 		}
@@ -397,9 +401,9 @@ public void checkExceptionHandlers(TypeBinding[] raisedExceptions, ASTNode locat
 
 	ArrayList abruptlyExitedLoops = null;
 	while (traversedContext != null) {
-		SubRoutineStatement sub;
-		if (((sub = traversedContext.subroutine()) != null) && sub.isSubRoutineEscaping()) {
-			// traversing a non-returning subroutine means that all unhandled
+		StatementWithFinallyBlock stmt;
+		if (((stmt = traversedContext.statementWithFinallyBlock()) != null) && stmt.isFinallyBlockEscaping()) {
+			// traversing a non-returning finally block means that all unhandled
 			// exceptions will actually never get sent...
 			return;
 		}
@@ -506,11 +510,11 @@ public void checkExceptionHandlers(TypeBinding[] raisedExceptions, ASTNode locat
 
 		traversedContext.recordReturnFrom(flowInfo.unconditionalInits());
 
-		if (traversedContext instanceof InsideSubRoutineFlowContext) {
+		if (traversedContext instanceof InsideStatementWithFinallyBlockFlowContext) {
 			ASTNode node = traversedContext.associatedNode;
 			if (node instanceof TryStatement) {
 				TryStatement tryStatement = (TryStatement) node;
-				flowInfo.addInitializationsFrom(tryStatement.subRoutineInits); // collect inits
+				flowInfo.addInitializationsFrom(tryStatement.finallyBlockInits); // collect inits
 			}
 		}
 		traversedContext = traversedContext.getLocalParent();
@@ -561,20 +565,20 @@ public FlowInfo getInitsForFinalBlankInitializationCheck(TypeBinding declaringTy
  * lookup through break labels
  */
 public FlowContext getTargetContextForBreakLabel(char[] labelName) {
-	FlowContext current = this, lastNonReturningSubRoutine = null;
+	FlowContext current = this, lastNonReturningContext = null;
 	while (current != null) {
 		if (current.associatedNode instanceof SwitchExpression)
 			return NonLocalGotoThroughSwitchContext;
 		if (current.isNonReturningContext()) {
-			lastNonReturningSubRoutine = current;
+			lastNonReturningContext = current;
 		}
 		char[] currentLabelName;
 		if (((currentLabelName = current.labelName()) != null)
 			&& CharOperation.equals(currentLabelName, labelName)) {
 			((LabeledStatement)current.associatedNode).bits |= ASTNode.LabelUsed;
-			if (lastNonReturningSubRoutine == null)
+			if (lastNonReturningContext == null)
 				return current;
-			return lastNonReturningSubRoutine;
+			return lastNonReturningContext;
 		}
 		current = current.getLocalParent();
 	}
@@ -588,13 +592,13 @@ public FlowContext getTargetContextForBreakLabel(char[] labelName) {
 public FlowContext getTargetContextForContinueLabel(char[] labelName) {
 	FlowContext current = this;
 	FlowContext lastContinuable = null;
-	FlowContext lastNonReturningSubRoutine = null;
+	FlowContext lastNonReturningContext = null;
 
 	while (current != null) {
 		if (current.associatedNode instanceof SwitchExpression)
 			return NonLocalGotoThroughSwitchContext;
 		if (current.isNonReturningContext()) {
-			lastNonReturningSubRoutine = current;
+			lastNonReturningContext = current;
 		} else {
 			if (current.isContinuable()) {
 				lastContinuable = current;
@@ -609,8 +613,8 @@ public FlowContext getTargetContextForContinueLabel(char[] labelName) {
 			if ((lastContinuable != null)
 					&& (current.associatedNode.concreteStatement()	== lastContinuable.associatedNode)) {
 
-				if (lastNonReturningSubRoutine == null) return lastContinuable;
-				return lastNonReturningSubRoutine;
+				if (lastNonReturningContext == null) return lastContinuable;
+				return lastNonReturningContext;
 			}
 			// label is found, but not a continuable location
 			return FlowContext.NotContinuableContext;
@@ -625,16 +629,16 @@ public FlowContext getTargetContextForContinueLabel(char[] labelName) {
  * lookup a default break through breakable locations
  */
 public FlowContext getTargetContextForDefaultBreak() {
-	FlowContext current = this, lastNonReturningSubRoutine = null;
+	FlowContext current = this, lastNonReturningContext = null;
 	while (current != null) {
 		if (current.associatedNode instanceof SwitchExpression)
 			return NonLocalGotoThroughSwitchContext;
 		if (current.isNonReturningContext()) {
-			lastNonReturningSubRoutine = current;
+			lastNonReturningContext = current;
 		}
 		if (current.isBreakable() && current.labelName() == null) {
-			if (lastNonReturningSubRoutine == null) return current;
-			return lastNonReturningSubRoutine;
+			if (lastNonReturningContext == null) return current;
+			return lastNonReturningContext;
 		}
 		current = current.getLocalParent();
 	}
@@ -644,15 +648,15 @@ public FlowContext getTargetContextForDefaultBreak() {
 /*
  * lookup a yield target ...
  */
-public FlowContext getTargetContextForYield(boolean requireExpression) {
-	FlowContext current = this, lastNonReturningSubRoutine = null;
+public FlowContext getTargetContextForYield(boolean implicitYield) {
+	FlowContext current = this, lastNonReturningContext = null;
 	while (current != null) {
 		if (current.isNonReturningContext()) {
-			lastNonReturningSubRoutine = current;
+			lastNonReturningContext = current;
 		}
-		if (current.isBreakable() && current.labelName() == null && (!requireExpression || ((SwitchFlowContext) current).isExpression)) {
-			if (lastNonReturningSubRoutine == null) return current;
-			return lastNonReturningSubRoutine;
+		if (current.isBreakable() && (implicitYield || current.isExplicitYieldable())) {
+			if (lastNonReturningContext == null) return current;
+			return lastNonReturningContext;
 		}
 		current = current.getLocalParent();
 	}
@@ -664,17 +668,17 @@ public FlowContext getTargetContextForYield(boolean requireExpression) {
  * lookup a default continue amongst continuable locations
  */
 public FlowContext getTargetContextForDefaultContinue() {
-	FlowContext current = this, lastNonReturningSubRoutine = null;
+	FlowContext current = this, lastNonReturningContext = null;
 	while (current != null) {
 		if (current.associatedNode instanceof SwitchExpression)
 			return NonLocalGotoThroughSwitchContext;
 		if (current.isNonReturningContext()) {
-			lastNonReturningSubRoutine = current;
+			lastNonReturningContext = current;
 		}
 		if (current.isContinuable()) {
-			if (lastNonReturningSubRoutine == null)
+			if (lastNonReturningContext == null)
 				return current;
-			return lastNonReturningSubRoutine;
+			return lastNonReturningContext;
 		}
 		current = current.getLocalParent();
 	}
@@ -715,15 +719,15 @@ public boolean isBreakable() {
 	return false;
 }
 
+public boolean isExplicitYieldable() {
+	return false;
+}
+
 public boolean isContinuable() {
 	return false;
 }
 
 public boolean isNonReturningContext() {
-	return false;
-}
-
-public boolean isSubRoutine() {
 	return false;
 }
 
@@ -1052,7 +1056,7 @@ void removeFinalAssignmentIfAny(Reference reference) {
 	// default implementation: do nothing
 }
 
-public SubRoutineStatement subroutine() {
+public StatementWithFinallyBlock statementWithFinallyBlock() {
 	return null;
 }
 

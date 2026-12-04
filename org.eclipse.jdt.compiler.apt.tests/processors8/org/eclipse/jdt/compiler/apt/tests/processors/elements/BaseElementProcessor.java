@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2020, 2021 IBM Corporation.
+ * Copyright (c) 2020, 2026 IBM Corporation.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -23,26 +23,15 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-
 import javax.annotation.processing.Filer;
 import javax.annotation.processing.Messager;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedAnnotationTypes;
 import javax.lang.model.AnnotatedConstruct;
-import javax.lang.model.element.AnnotationMirror;
-import javax.lang.model.element.AnnotationValue;
-import javax.lang.model.element.Element;
-import javax.lang.model.element.ExecutableElement;
-import javax.lang.model.element.Modifier;
-import javax.lang.model.element.ModuleElement;
-import javax.lang.model.element.PackageElement;
-import javax.lang.model.element.RecordComponentElement;
-import javax.lang.model.element.TypeElement;
-import javax.lang.model.element.TypeParameterElement;
+import javax.lang.model.element.*;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.util.ElementScanner14;
-
 import org.eclipse.jdt.compiler.apt.tests.processors.base.BaseProcessor;
 
 @SupportedAnnotationTypes("*")
@@ -96,7 +85,7 @@ abstract class BaseElementProcessor extends BaseProcessor {
 		return false;
 	}
 
-	private boolean invokeTestMethods(Map<String, String> options) throws Throwable {
+	protected boolean invokeTestMethods(Map<String, String> options) throws Throwable {
 		Method testMethod = null;
 		Set<String> keys = options.keySet();
 		boolean testsFound = false;
@@ -109,9 +98,10 @@ abstract class BaseElementProcessor extends BaseProcessor {
 						testMethod.invoke(this,  new Object[0]);
 					}
 				} catch (InvocationTargetException e) {
-					throw e.getCause();
+					this.reportSuccessAlready = false;
+					reportError(e.getCause());
 				} catch (Exception e) {
-					super.reportError(getExceptionStackTrace(e));
+					reportError(getExceptionStackTrace(e));
 				}
 			}
 		}
@@ -120,10 +110,15 @@ abstract class BaseElementProcessor extends BaseProcessor {
 
 	protected abstract void testAll() throws AssertionFailedError, IOException;
 
-	@Override
-	public void reportError(String msg) {
-		throw new AssertionFailedError(msg + " (Binary mode= " + isBinaryMode + ")");
+	public void reportError(String value) {
+		throw new AssertionFailedError(value + " (Binary mode= " + isBinaryMode + ")");
 	}
+
+	public void reportError(Throwable ex) {
+		String trace = getExceptionStackTrace(ex);
+		super.reportError(trace);
+	}
+
 	protected String getExceptionStackTrace(Throwable t) {
 		StringBuilder buf = new StringBuilder(t.getMessage());
 		StackTraceElement[] traces = t.getStackTrace();
@@ -253,7 +248,7 @@ abstract class BaseElementProcessor extends BaseProcessor {
 					buf.append(",");
 					buf.append(iterator.next().getValue());
 				}
- 				
+
 			} else {
 				buf.append(value.getValue());
 			}

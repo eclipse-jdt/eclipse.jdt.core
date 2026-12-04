@@ -14,7 +14,7 @@
 package org.eclipse.jdt.core.tests.builder;
 
 import java.util.Hashtable;
-
+import junit.framework.Test;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IMarker;
 import org.eclipse.core.runtime.CoreException;
@@ -25,13 +25,16 @@ import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.core.compiler.CategorizedProblem;
 import org.eclipse.jdt.core.tests.util.Util;
+import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.test.OrderedTestSuite;
-
-import junit.framework.Test;
 
 
 @SuppressWarnings({"rawtypes", "unchecked"})
 public class MultiProjectTests extends BuilderTests {
+
+	static {
+//		TESTS_NAMES = new String[] { "test461074_error_1_8" };
+	}
 
 	public MultiProjectTests(String name) {
 		super(name);
@@ -1241,6 +1244,68 @@ public void testCycle7() throws JavaModelException {
 		}
 	}
 
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5494
+	public void testGH5494() throws JavaModelException {
+		Hashtable options = JavaCore.getOptions();
+		Hashtable newOptions = JavaCore.getOptions();
+		newOptions.put(JavaCore.CORE_CIRCULAR_CLASSPATH, JavaCore.WARNING);
+
+		JavaCore.setOptions(newOptions);
+
+		IPath p1 = env.addProject("P1");
+		env.addExternalJars(p1, Util.getJavaClassLibs());
+		env.removePackageFragmentRoot(p1, "");
+		IPath root1 = env.addPackageFragmentRoot(p1, "src");
+		env.setOutputFolder(p1, "bin");
+		env.addClass(root1, "p1", "X",
+			"package p1;\n" +
+			"public class X implements p2.I {\n" +
+			"}\n"
+			);
+
+		IPath p2 = env.addProject("P2");
+		env.addExternalJars(p2, Util.getJavaClassLibs());
+		env.removePackageFragmentRoot(p2, "");
+		IPath root2 = env.addPackageFragmentRoot(p2, "src");
+		env.setOutputFolder(p2, "bin");
+		env.addClass(root2, "p2", "I",
+			"package p2;\n" +
+			"public interface I {\n" +
+			"}\n"
+			);
+
+		IPath p3 = env.addProject("P3");
+		env.addExternalJars(p3, Util.getJavaClassLibs());
+		env.removePackageFragmentRoot(p3, "");
+		IPath root3 = env.addPackageFragmentRoot(p3, "src");
+		env.setOutputFolder(p3, "bin");
+		env.addClass(root3, "p3", "Z",
+			"package p3;\n" +
+			"public class Z {\n" +
+			"  p2.I i = new p1.X();\n" +
+			"}\n"
+			);
+
+		env.addRequiredProject(p1, p2);
+		env.addRequiredProject(p2, p1);
+		env.addRequiredProject(p3, p1);
+		env.addRequiredProject(p3, p2);
+
+		try {
+			env.setBuildOrder(new String[] { "P1", "P2", "P3" });
+			env.waitForManualRefresh();
+			fullBuild();
+			env.waitForAutoBuild();
+			expectingNoProblemsFor(new IPath[] { root1, root2, root3 });
+		} finally {
+			JavaCore.setOptions(options);
+			env.setBuildOrder(null);
+			env.removeProject(p1);
+			env.removeProject(p2);
+			env.removeProject(p3);
+		}
+	}
+
 	/*
 	 * Full buid case
 	 */
@@ -1280,7 +1345,7 @@ public void testCycle7() throws JavaModelException {
 		env.waitForManualRefresh();
 		fullBuild();
 		env.waitForAutoBuild();
-		expectingSpecificProblemFor(project2Path, new Problem("", "Access restriction: The type 'B' is not API (restriction on required project 'Project1')", d, 23, 35, CategorizedProblem.CAT_RESTRICTION, IMarker.SEVERITY_ERROR)); //$NON-NLS-1$ //$NON-NLS-2$
+		expectingSpecificProblemFor(project2Path, new Problem("", "Access restriction: The type 'B' is not accessible (restriction on required project 'Project1')", d, 23, 35, CategorizedProblem.CAT_RESTRICTION, IMarker.SEVERITY_ERROR)); //$NON-NLS-1$ //$NON-NLS-2$
 		env.removeProject(project1Path);
 		env.removeProject(project2Path);
 	}
@@ -1335,7 +1400,7 @@ public void testCycle7() throws JavaModelException {
 
 		incrementalBuild();
 		env.waitForAutoBuild();
-		expectingSpecificProblemFor(project2Path, new Problem("", "Access restriction: The type 'B' is not API (restriction on required project 'Project1')", d, 23, 35, CategorizedProblem.CAT_RESTRICTION, IMarker.SEVERITY_ERROR)); //$NON-NLS-1$ //$NON-NLS-2$
+		expectingSpecificProblemFor(project2Path, new Problem("", "Access restriction: The type 'B' is not accessible (restriction on required project 'Project1')", d, 23, 35, CategorizedProblem.CAT_RESTRICTION, IMarker.SEVERITY_ERROR)); //$NON-NLS-1$ //$NON-NLS-2$
 		env.removeProject(project1Path);
 		env.removeProject(project2Path);
 	}
@@ -1382,7 +1447,7 @@ public void testCycle7() throws JavaModelException {
 		env.waitForManualRefresh();
 		fullBuild();
 		env.waitForAutoBuild();
-		expectingSpecificProblemFor(project2Path, new Problem("", "Access restriction: The type 'B' is not API (restriction on required project 'Project1')", d, 23, 35, CategorizedProblem.CAT_RESTRICTION, IMarker.SEVERITY_ERROR)); //$NON-NLS-1$ //$NON-NLS-2$
+		expectingSpecificProblemFor(project2Path, new Problem("", "Access restriction: The type 'B' is not accessible (restriction on required project 'Project1')", d, 23, 35, CategorizedProblem.CAT_RESTRICTION, IMarker.SEVERITY_ERROR)); //$NON-NLS-1$ //$NON-NLS-2$
 
 		//----------------------------
 		//           Step 2
@@ -1436,7 +1501,7 @@ public void testCycle7() throws JavaModelException {
 
 		fullBuild();
 		env.waitForAutoBuild();
-		expectingSpecificProblemFor(project2Path, new Problem("", "Access restriction: The type 'B' is not API (restriction on required project 'Project1')", d, 23, 35, CategorizedProblem.CAT_RESTRICTION, IMarker.SEVERITY_ERROR)); //$NON-NLS-1$ //$NON-NLS-2$
+		expectingSpecificProblemFor(project2Path, new Problem("", "Access restriction: The type 'B' is not accessible (restriction on required project 'Project1')", d, 23, 35, CategorizedProblem.CAT_RESTRICTION, IMarker.SEVERITY_ERROR)); //$NON-NLS-1$ //$NON-NLS-2$
 		env.removeProject(project1Path);
 		env.removeProject(project2Path);
 	}
@@ -1491,7 +1556,7 @@ public void testCycle7() throws JavaModelException {
 
 		incrementalBuild();
 		env.waitForAutoBuild();
-		expectingSpecificProblemFor(project2Path, new Problem("", "Access restriction: The type 'B' is not API (restriction on required project 'Project1')", d, 23, 35, CategorizedProblem.CAT_RESTRICTION, IMarker.SEVERITY_ERROR)); //$NON-NLS-1$ //$NON-NLS-2$
+		expectingSpecificProblemFor(project2Path, new Problem("", "Access restriction: The type 'B' is not accessible (restriction on required project 'Project1')", d, 23, 35, CategorizedProblem.CAT_RESTRICTION, IMarker.SEVERITY_ERROR)); //$NON-NLS-1$ //$NON-NLS-2$
 		env.removeProject(project1Path);
 		env.removeProject(project2Path);
 	}
@@ -1538,7 +1603,7 @@ public void testCycle7() throws JavaModelException {
 		env.waitForManualRefresh();
 		fullBuild();
 		env.waitForAutoBuild();
-		expectingSpecificProblemFor(project2Path, new Problem("", "Access restriction: The type 'B' is not API (restriction on required project 'Project1')", d, 23, 35, CategorizedProblem.CAT_RESTRICTION, IMarker.SEVERITY_ERROR)); //$NON-NLS-1$ //$NON-NLS-2$
+		expectingSpecificProblemFor(project2Path, new Problem("", "Access restriction: The type 'B' is not accessible (restriction on required project 'Project1')", d, 23, 35, CategorizedProblem.CAT_RESTRICTION, IMarker.SEVERITY_ERROR)); //$NON-NLS-1$ //$NON-NLS-2$
 
 		//----------------------------
 		//           Step 2
@@ -1928,20 +1993,20 @@ public void test103_missing_required_binaries() throws JavaModelException {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=460993
 public void test104_missing_required_binaries() throws CoreException {
 
-	IPath p0 = env.addProject("JRE17", "1.7");
+	IPath p0 = env.addProject("JRE17", CompilerOptions.getFirstSupportedJavaVersion());
 	env.addExternalJars(p0, Util.getJavaClassLibs());
 	env.removePackageFragmentRoot(p0, "");
 	IPath root0 = env.addPackageFragmentRoot(p0, "src");
 	env.setOutputFolder(p0, "bin");
 
-	IPath p1 = env.addProject("org.eclipse.jgit", "1.7");
+	IPath p1 = env.addProject("org.eclipse.jgit", CompilerOptions.getFirstSupportedJavaVersion());
 	env.addExternalJars(p1, Util.getJavaClassLibs());
 	env.removePackageFragmentRoot(p1, "");
 	IPath root1 = env.addPackageFragmentRoot(p1, "src");
 	env.addRequiredProject(p1, p0);
 	env.setOutputFolder(p1, "bin");
 
-	IPath p2 = env.addProject("org.eclipse.releng.tools", "1.5");
+	IPath p2 = env.addProject("org.eclipse.releng.tools", CompilerOptions.getFirstSupportedJavaVersion());
 	env.addExternalJars(p2, Util.getJavaClassLibs());
 	env.removePackageFragmentRoot(p2, "");
 	IPath root2 = env.addPackageFragmentRoot(p2, "src");
@@ -2093,7 +2158,7 @@ public void test461074() throws JavaModelException {
 	//----------------------------
 	//         Project2
 	//----------------------------
-	IPath p2 = env.addProject("SampleLib", "1.5"); //$NON-NLS-1$
+	IPath p2 = env.addProject("SampleLib", CompilerOptions.getFirstSupportedJavaVersion()); //$NON-NLS-1$
 	env.addExternalJars(p2, Util.getJavaClassLibs());
 	// remove old package fragment root so that names don't collide
 	env.removePackageFragmentRoot(p2, ""); //$NON-NLS-1$
@@ -2118,7 +2183,7 @@ public void test461074() throws JavaModelException {
 	//----------------------------
 	//         Project3
 	//----------------------------
-	IPath p3 = env.addProject("SampleTest", "1.5"); //$NON-NLS-1$
+	IPath p3 = env.addProject("SampleTest", CompilerOptions.getFirstSupportedJavaVersion()); //$NON-NLS-1$
 	env.addExternalJars(p3, Util.getJavaClassLibs());
 	// remove old package fragment root so that names don't collide
 	env.removePackageFragmentRoot(p3, ""); //$NON-NLS-1$
@@ -2143,12 +2208,13 @@ public void test461074() throws JavaModelException {
 	env.removeProject(p2);
 	env.removeProject(p3);
 }
-// https://bugs.eclipse.org/bugs/show_bug.cgi?id=461074, "indirectly referenced from required .class files" error for unreachable reference of type in overriding method declaration in a library on classpath
-public void test461074_error() throws JavaModelException {
+//https://bugs.eclipse.org/bugs/show_bug.cgi?id=461074, "indirectly referenced from required .class files" error for unreachable reference of type in overriding method declaration in a library on classpath
+public void test461074_error_1_8() throws JavaModelException {
+	// as of https://github.com/eclipse-jdt/eclipse.jdt.core/pull/2543 and at 1.8+ we tolerate the missing type
 	//----------------------------
 	//         Project1
 	//----------------------------
-	IPath p1 = env.addProject("SampleMissing"); //$NON-NLS-1$
+	IPath p1 = env.addProject("SampleMissing", "1.8"); //$NON-NLS-1$
 	env.addExternalJars(p1, Util.getJavaClassLibs());
 	// remove old package fragment root so that names don't collide
 	env.removePackageFragmentRoot(p1, ""); //$NON-NLS-1$
@@ -2164,7 +2230,7 @@ public void test461074_error() throws JavaModelException {
 	//----------------------------
 	//         Project2
 	//----------------------------
-	IPath p2 = env.addProject("SampleLib", "1.5"); //$NON-NLS-1$
+	IPath p2 = env.addProject("SampleLib", "1.8"); //$NON-NLS-1$
 	env.addExternalJars(p2, Util.getJavaClassLibs());
 	// remove old package fragment root so that names don't collide
 	env.removePackageFragmentRoot(p2, ""); //$NON-NLS-1$
@@ -2189,14 +2255,14 @@ public void test461074_error() throws JavaModelException {
 	//----------------------------
 	//         Project3
 	//----------------------------
-	IPath p3 = env.addProject("SampleTest", "1.5"); //$NON-NLS-1$
+	IPath p3 = env.addProject("SampleTest", "1.8"); //$NON-NLS-1$
 	env.addExternalJars(p3, Util.getJavaClassLibs());
 	// remove old package fragment root so that names don't collide
 	env.removePackageFragmentRoot(p3, ""); //$NON-NLS-1$
 	IPath root3 = env.addPackageFragmentRoot(p3, "src"); //$NON-NLS-1$
 	env.setOutputFolder(p3, "bin"); //$NON-NLS-1$
 
-	IPath test = env.addClass(root3, "pack.test", "Test", //$NON-NLS-1$ //$NON-NLS-2$
+	env.addClass(root3, "pack.test", "Test", //$NON-NLS-1$ //$NON-NLS-2$
 			"package pack.test;\n" +
 			"import pack.lib.SuperClass;\n" +
 			"public class Test extends SuperClass {/*empty*/}\n"
@@ -2208,14 +2274,7 @@ public void test461074_error() throws JavaModelException {
 	env.waitForManualRefresh();
 	fullBuild();
 	env.waitForAutoBuild();
-	expectingOnlySpecificProblemsFor(p3, new Problem[]{
-			new Problem("p3",
-				"The project was not built since its build path is incomplete. Cannot find the class file for pack.missing.MissingType. Fix the build path then try building this project",
-				p3, -1, -1, CategorizedProblem.CAT_BUILDPATH, IMarker.SEVERITY_ERROR),
-			new Problem("p3",
-				"The type pack.missing.MissingType cannot be resolved. It is indirectly referenced from required type pack.lib.SuperClass",
-				test, 0, 1, CategorizedProblem.CAT_BUILDPATH, IMarker.SEVERITY_ERROR),
-	});
+	expectingNoProblemsFor(p3);
 	env.setBuildOrder(null);
 	env.removeProject(p1);
 	env.removeProject(p2);

@@ -20,7 +20,7 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Hashtable;
 import java.util.List;
-
+import junit.framework.Test;
 import org.eclipse.core.resources.IMarker;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.ResourcesPlugin;
@@ -34,14 +34,11 @@ import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.core.compiler.CategorizedProblem;
-import org.eclipse.jdt.core.tests.util.AbstractCompilerTest;
 import org.eclipse.jdt.core.tests.util.Util;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.core.JavaModel;
 import org.eclipse.jdt.internal.core.JavaModelManager;
 import org.eclipse.jdt.internal.core.JavaProject;
-
-import junit.framework.Test;
 
 @SuppressWarnings({"unchecked", "rawtypes"})
 public class BuildpathTests extends BuilderTests {
@@ -368,11 +365,11 @@ public void testChangeZIPArchive1() throws Exception {
 				"}"
 			},
 			externalLib,
-			"1.4");
+			CompilerOptions.getFirstSupportedJavaVersion());
 
 		env.addExternalJars(projectPath, Util.getJavaClassLibs());
 		env.addExternalJars(projectPath, new String[] {externalLib});
-
+		long lastModified = new File(externalLib).lastModified();
 		IPath root = env.getPackageFragmentRootPath(projectPath, ""); //$NON-NLS-1$
 		env.setOutputFolder(projectPath, "");
 
@@ -396,8 +393,8 @@ public void testChangeZIPArchive1() throws Exception {
 				"}"
 			},
 			externalLib,
-			"1.4");
-
+			CompilerOptions.getFirstSupportedJavaVersion());
+		new File(externalLib).setLastModified(lastModified + 1000); // make sure lastModified has changed
 		IJavaProject p = env.getJavaProject(projectPath);
 		p.getJavaModel().refreshExternalArchives(new IJavaElement[] {p}, null);
 
@@ -429,7 +426,7 @@ public void testChangeZIPArchive2() throws Exception {
 			"}"
 		},
 		internalLib,
-		"1.4");
+		CompilerOptions.getFirstSupportedJavaVersion());
 	env.getProject(projectPath).refreshLocal(IResource.DEPTH_INFINITE, null);
 	env.addEntry(projectPath, JavaCore.newLibraryEntry(new Path("/Project/internalLib.abc"), null, null));
 
@@ -461,7 +458,7 @@ public void testChangeZIPArchive2() throws Exception {
 			"}"
 		},
 		internalLib,
-		"1.4");
+		CompilerOptions.getFirstSupportedJavaVersion());
 
 	env.getProject(projectPath).refreshLocal(IResource.DEPTH_INFINITE, null);
 
@@ -760,7 +757,7 @@ public void testMissingLibrary4() throws JavaModelException {
 	env.removeProject(projectPath);
 }
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=172345
-public void testIncompatibleJdkLEvelOnProject() throws JavaModelException {
+public void testIncompatibleJdkLevelOnProject() throws JavaModelException {
 
 	// Create project
 	IPath projectPath = env.addProject("Project");
@@ -815,9 +812,41 @@ public void testIncompatibleJdkLEvelOnProject() throws JavaModelException {
 	// Remove project to avoid side effect on other tests
 	env.removeProject(projectPath);
 }
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4826
+public void testIncompatibleJdkLevelOnMrJar() throws Exception {
+
+	// Create project
+	IPath projectPath = env.addProject("testIncompatibleJdkLevelOnMrJar");
+	IJavaProject project = env.getJavaProject(projectPath);
+	project.setOption(JavaCore.COMPILER_RELEASE, JavaCore.ENABLED);
+	project.setOption(JavaCore.COMPILER_COMPLIANCE, "1.8");
+	project.setOption(JavaCore.COMPILER_SOURCE, "1.8");
+	project.setOption(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, "1.8");
+	
+	// The multi-release jar contains Java 8 classes in base directory and multiple
+	// higher versions of base class in META-INF/versions/ directories
+	String mrJar = getCompilerTestsPluginDirectoryPath() + File.separator + "workspace" + File.separator + "multi-release-example.jar";
+	env.addExternalJars(projectPath, new String[] {mrJar});
+
+	// Build it expecting no problem
+	fullBuild();
+	expectingNoProblems();
+
+	// Change project incompatible jdk level preferences to error, perform incremental build and expect no problems
+	project.setOption(JavaCore.CORE_INCOMPATIBLE_JDK_LEVEL, CompilerOptions.ERROR);
+	env.waitForManualRefresh();
+	incrementalBuild();
+	env.waitForAutoBuild();
+
+	// There should be no problems reported if the jar contains Java 8 compatible classes
+	expectingNoProblems();
+
+	// Remove project to avoid side effect on other tests
+	env.removeProject(projectPath);
+}
 
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=172345
-public void testIncompatibleJdkLEvelOnWksp() throws JavaModelException {
+public void testIncompatibleJdkLevelOnWksp() throws JavaModelException {
 
 	// Save preference
 	JavaModelManager manager = JavaModelManager.getJavaModelManager();
@@ -995,11 +1024,7 @@ public void testMissingOptionalProject() throws JavaModelException {
 
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=160132
 public void test0100() throws JavaModelException {
-	if (!AbstractCompilerTest.isJRELevel(AbstractCompilerTest.F_1_5)) {
-		// expected to run only in 1.5 mode on top of a jre 1.5 or above
-		return;
-	}
-	IPath projectPath = env.addProject("P", "1.5");
+	IPath projectPath = env.addProject("P", CompilerOptions.getFirstSupportedJavaVersion());
 	IPath defaultPackagePath = env.addPackage(projectPath, "");
 	env.addExternalJars(projectPath, Util.getJavaClassLibs());
 	env.addClass(defaultPackagePath, "X",
@@ -1025,24 +1050,52 @@ public void test0100() throws JavaModelException {
 }
 
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=143025
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4745
 public void testMissingOutputFolder() throws JavaModelException {
 	IPath projectPath = env.addProject("P"); //$NON-NLS-1$
+	IJavaProject p = env.getJavaProject(projectPath);
 	env.removePackageFragmentRoot(projectPath, ""); //$NON-NLS-1$
-	env.addPackageFragmentRoot(projectPath, "src"); //$NON-NLS-1$
+	IPath root = env.addPackageFragmentRoot(projectPath, "src"); //$NON-NLS-1$
 	IPath bin = env.setOutputFolder(projectPath, "bin"); //$NON-NLS-1$
-
+	env.addExternalJars(projectPath, Util.getJavaClassLibs());
+	env.addClass(root, "q", "Y", """
+			package q;
+			public class Y {}
+			""");
 	fullBuild();
 	expectingNoProblems();
+	IPath expectedClassFilePath = bin.append("q").append("Y.class");
+	expectingPresenceOf(new IPath[]{ expectedClassFilePath });
 
 	env.removeFolder(bin);
+	expectingNoPresenceOf(new IPath[]{ expectedClassFilePath });
 
 	incrementalBuild();
 	expectingNoProblems();
 	expectingPresenceOf(bin); // check that bin folder was recreated and is marked as derived
-	if (!env.getProject(projectPath).getFolder("bin").isDerived())
+	if (!env.getProject(projectPath).getFolder("bin").isDerived()) {
 		fail("output folder is not derived");
+	}
+	expectingNoPresenceOf(new IPath[]{ expectedClassFilePath });
+
+	// now enable the (disabled by default) preference and try again
+	p.setOption(JavaCore.CORE_JAVA_BUILD_RECREATE_MODIFIED_CLASS_FILES_IN_OUTPUT_FOLDER, JavaCore.ENABLED);
+
+	env.removeFolder(bin);
+	expectingNoPresenceOf(new IPath[]{ expectedClassFilePath });
+
+	incrementalBuild();
+	expectingNoProblems();
+	expectingPresenceOf(bin); // check that bin folder was recreated and is marked as derived
+	if (!env.getProject(projectPath).getFolder("bin").isDerived()) {
+		fail("output folder is not derived");
+	}
+
+	expectingPresenceOf(new IPath[]{ expectedClassFilePath });
 	env.removeProject(projectPath);
 }
+
+
 @Override
 protected void tearDown() throws Exception {
 	super.tearDown();

@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2024 IBM Corporation and others.
+ * Copyright (c) 2000, 2025 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -23,41 +23,23 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.tests.compiler.regression;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.FileWriter;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
-import java.io.OutputStream;
-import java.io.PrintWriter;
+import java.io.*;
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 import java.net.URL;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.Date;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Iterator;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Set;
-import java.util.StringTokenizer;
+import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Processor;
 import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedAnnotationTypes;
 import javax.lang.model.element.TypeElement;
-
+import junit.framework.Test;
+import junit.framework.TestSuite;
 import org.eclipse.core.runtime.FileLocator;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.Path;
@@ -108,6 +90,14 @@ public abstract class AbstractRegressionTest extends AbstractCompilerTest implem
 		.filter(e -> !"JAVA_TOOL_OPTIONS".equals(e.getKey()) && !"_JAVA_OPTIONS".equals(e.getKey()))
 		.map(e -> e.getKey() + "=" + e.getValue())
 		.toArray(String[]::new);
+
+	protected static long PREVIEW_FEATURE_CLASS_FILE_CONST = ClassFileConstants.JDK25;
+	protected static int PREVIEW_FEATURE_LEVEL = 25;
+
+	// statistics for run.javac mode:
+	static int numRunJavacTests = 0;
+	static Set<JavacTestOptions.Excuse> javacBugs = new HashSet<>();
+	static Set<JavacTestOptions.Excuse> ecjBugs = new HashSet<>();
 
 	protected class Runner {
 		boolean shouldFlushOutputDirectory = true;
@@ -236,7 +226,7 @@ static class JavacCompiler {
 	JavacCompiler(String rootDirectoryPath, String rawVersion) throws IOException, InterruptedException {
 		this.rootDirectoryPath = rootDirectoryPath;
 		this.javacPathName = new File(rootDirectoryPath + File.separator
-				+ "bin" + File.separator + JAVAC_NAME).getCanonicalPath();
+				+ "bin" + File.separator + JAVAC_NAME).toPath().normalize().toAbsolutePath().toString();
 		// WORK don't need JAVAC_NAME any more; suppress this as we work towards code cleanup
 		if (rawVersion == null) {
 			rawVersion = getVersion(this.javacPathName);
@@ -245,8 +235,7 @@ static class JavacCompiler {
 		this.compliance = CompilerOptions.versionToJdkLevel(this.version);
 		this.minor = minorFromRawVersion(this.version, rawVersion);
 		this.rawVersion = rawVersion;
-		StringBuilder classpathBuffer = new StringBuilder(" -classpath ");
-		this.classpath = classpathBuffer.toString();
+		this.classpath = " -classpath ";
 	}
 	/** Call this if " -classpath " should be replaced by some other option token. */
 	protected void usePathOption(String option) {
@@ -255,7 +244,7 @@ static class JavacCompiler {
 	static String getVersion(String javacPathName) throws IOException, InterruptedException {
 		Process fetchVersionProcess = null;
 		try {
-			fetchVersionProcess = Runtime.getRuntime().exec(javacPathName + " -version", env, null);
+			fetchVersionProcess = Runtime.getRuntime().exec(new String[] {javacPathName, "-version"}, env, null);
 		    Logger versionStdErrLogger = new Logger(fetchVersionProcess.getErrorStream(), ""); // for javac <= 1.8
 		    Logger versionStdOutLogger = new Logger(fetchVersionProcess.getInputStream(), ""); // for javac >= 9
 		    versionStdErrLogger.start();
@@ -273,6 +262,36 @@ static class JavacCompiler {
 			}
 			if (loggedVersion.startsWith("javac ")) {
 				loggedVersion = loggedVersion.substring(6, loggedVersion.length());
+			}
+			return loggedVersion;
+		} finally {
+			if (fetchVersionProcess != null) {
+				fetchVersionProcess.destroy(); // closes process streams
+			}
+		}
+	}
+	static String getBuild(String javaPathName) throws IOException, InterruptedException {
+		Process fetchVersionProcess = null;
+		try {
+			fetchVersionProcess = Runtime.getRuntime().exec(new String[] {javaPathName , "-version"}, env, null);
+		    Logger versionStdErrLogger = new Logger(fetchVersionProcess.getErrorStream(), ""); // for javac <= 1.8
+		    Logger versionStdOutLogger = new Logger(fetchVersionProcess.getInputStream(), ""); // for javac >= 9
+		    versionStdErrLogger.start();
+		    versionStdOutLogger.start();
+			fetchVersionProcess.waitFor();
+			// make sure we get the whole output
+			versionStdErrLogger.join();
+			versionStdOutLogger.join();
+			String loggedVersion = versionStdErrLogger.buffer.toString();
+			if (loggedVersion.isEmpty())
+				loggedVersion = versionStdOutLogger.buffer.toString();
+			int eol = loggedVersion.indexOf('\n');
+			if (eol != -1) {
+				// expect second line of format "OpenJDK Runtime Environment (build 24-ea+29-3578)"
+				int open = loggedVersion.indexOf('(', eol+1);
+				int close = loggedVersion.indexOf(')', open);
+				if (open != -1 && close != -1)
+					loggedVersion = loggedVersion.substring(open, close+1);
 			}
 			return loggedVersion;
 		} finally {
@@ -324,6 +343,16 @@ static class JavacCompiler {
 			return JavaCore.VERSION_21;
 		} else if(rawVersion.startsWith("22")) {
 			return JavaCore.VERSION_22;
+		} else if(rawVersion.startsWith("23")) {
+			return JavaCore.VERSION_23;
+		} else if(rawVersion.startsWith("24")) {
+			return JavaCore.VERSION_24;
+		} else if(rawVersion.startsWith("25")) {
+			return JavaCore.VERSION_25;
+		} else if(rawVersion.startsWith("26")) {
+			return JavaCore.VERSION_26;
+		} else if(rawVersion.startsWith("27")) {
+			return JavaCore.VERSION_27;
 		} else {
 			throw new RuntimeException("unknown javac version: " + rawVersion);
 		}
@@ -333,39 +362,6 @@ static class JavacCompiler {
 	// of the same version; two latest digits are used for variants into levels
 	// denoted by the two first digits
 	static int minorFromRawVersion (String version, String rawVersion) {
-		if (version == JavaCore.VERSION_1_5) {
-			if ("1.5.0_15-ea".equals(rawVersion)) {
-				return 1500;
-			}
-			if ("1.5.0_16-ea".equals(rawVersion)) { // b01
-				return 1600;
-			}
-		}
-		if (version == JavaCore.VERSION_1_6) {
-			if ("1.6.0_10-ea".equals(rawVersion)) {
-				return 1000;
-			}
-			if ("1.6.0_10-beta".equals(rawVersion)) { // b24
-				return 1010;
-			}
-			if ("1.6.0_45".equals(rawVersion)) {
-				return 1045;
-			}
-		}
-		if (version == JavaCore.VERSION_1_7) {
-			if ("1.7.0-ea".equals(rawVersion)) {
-				return 0000;
-			}
-			if ("1.7.0_10".equals(rawVersion)) {
-				return 1000;
-			}
-			if ("1.7.0_25".equals(rawVersion)) {
-				return 2500;
-			}
-			if ("1.7.0_80".equals(rawVersion)) {
-				return 8000;
-			}
-		}
 		if (version == JavaCore.VERSION_1_8) {
 			if ("1.8.0-ea".equals(rawVersion) || ("1.8.0".equals(rawVersion))) {
 				return 0000;
@@ -571,12 +567,60 @@ static class JavacCompiler {
 		}
 		if (version == JavaCore.VERSION_21) {
 			switch (rawVersion) {
-				case "21": return 0;
+				case "21": return 0000;
+				case "21.0.1": return 0100;
+				case "21.0.2": return 0200;
 			}
 		}
 		if (version == JavaCore.VERSION_22) {
-			if ("22".equals(rawVersion)) {
-				return 0000;
+			switch (rawVersion) {
+				case "22": return 0000;
+				case "22.0.1": return 0100;
+				case "22.0.2": return 0200;
+			}
+		}
+		if (version == JavaCore.VERSION_23) {
+			switch(rawVersion) {
+				case "23-ea", "23":
+					return 0000;
+				case "23.0.1": return 0100;
+				case "23.0.2": return 0200;
+			}
+		}
+		if (version == JavaCore.VERSION_24) {
+			switch(rawVersion) {
+				case "24-ea", "24-beta", "24":
+					return 0000;
+				case "24.0.1":
+					return 0100;
+				case "24.0.2":
+					return 0200;
+			}
+		}
+		if (version == JavaCore.VERSION_25) {
+			switch(rawVersion) {
+				case "25-ea", "25-beta", "25":
+					return 0000;
+				case "25.0.1":
+					return 0100;
+				case "25.0.2":
+					return 0200;
+			}
+		}
+		if (version == JavaCore.VERSION_26) {
+			switch(rawVersion) {
+				case "26-ea", "26-beta", "26":
+					return 0000;
+				case "26.0.1":
+					return 0100;
+				case "26.0.2", "26.0.2.1":
+					return 0200;
+			}
+		}
+		if (version == JavaCore.VERSION_27) {
+			switch(rawVersion) {
+				case "27-ea", "27-beta", "27":
+					return 0000;
 			}
 		}
 		throw new RuntimeException("unknown raw javac version: " + rawVersion);
@@ -611,7 +655,7 @@ static class JavacCompiler {
 			} else {
 				cmdLineAsString = cmdLine.toString();
 			}
-			compileProcess = Runtime.getRuntime().exec(cmdLineAsString, env, directory);
+			compileProcess = Runtime.getRuntime().exec(cmdLineAsString.split("\\s+"), env, directory);
 			Logger errorLogger = new Logger(compileProcess.getErrorStream(),
 					"ERROR", log == null ? new StringBuilder() : log);
 			errorLogger.start();
@@ -661,7 +705,7 @@ static class JavaRuntime {
 	private JavaRuntime(String rootDirectoryPath, String version, String rawVersion, int minor) throws IOException, InterruptedException {
 		this.rootDirectoryPath = rootDirectoryPath;
 		this.javaPathName = new File(this.rootDirectoryPath + File.separator
-				+ "bin" + File.separator + JAVA_NAME).getCanonicalPath();
+				+ "bin" + File.separator + JAVA_NAME).toPath().normalize().toAbsolutePath().toString();
 		this.version = version;
 		this.rawVersion = rawVersion;
 		this.minor = minor;
@@ -678,7 +722,7 @@ static class JavaRuntime {
 			cmdLine.append(options);
 			cmdLine.append(' ');
 			cmdLine.append(className);
-			executionProcess = Runtime.getRuntime().exec(cmdLine.toString(), env, directory);
+			executionProcess = Runtime.getRuntime().exec(cmdLine.toString().split("\\s+"), env, directory);
 			Logger outputLogger = new Logger(executionProcess.getInputStream(),
 					"RUNTIME OUTPUT", stdout == null ? new StringBuilder() : stdout);
 			outputLogger.start();
@@ -708,15 +752,15 @@ protected static class JavacTestOptions {
 	static JavacTestOptions forRelease(String release) {
 		JavacTestOptions options = new JavacTestOptions(Long.parseLong(release));
 		if (isJRE9Plus)
-			options.setCompilerOptions("-release "+release);
+			options.setCompilerOptions("--release "+release);
 		else
-			options.setCompilerOptions("-source 1."+release+" -target 1."+release);
+			options.setCompilerOptions("--source 1."+release+" --target 1."+release);
 		return options;
 	}
 	@java.lang.SuppressWarnings("synthetic-access")
 	static JavacTestOptions forRelease(String release, String additionalOptions) {
 		JavacTestOptions options = new JavacTestOptions(Long.parseLong(release));
-		String result = isJRE9Plus ? "-release "+release : "-source 1."+release+" -target 1."+release;
+		String result = isJRE9Plus ? "--release "+release : "--source 1."+release+" --target 1."+release;
 		if (additionalOptions != null)
 			result = result + " " + additionalOptions;
 		options.setCompilerOptions(result);
@@ -811,28 +855,28 @@ protected static class JavacTestOptions {
 			return this.mismatchType == 0 || (this.mismatchType & mismatch) == mismatch; // one excuse can clear multiple mismatches
 		}
 		public static Excuse
-			EclipseHasSomeMoreWarnings = RUN_JAVAC ?
-				new Excuse(MismatchType.EclipseWarningsJavacNone) : null,
-			EclipseWarningConfiguredAsError = RUN_JAVAC ?
-				new Excuse(MismatchType.EclipseErrorsJavacWarnings | MismatchType.EclipseErrorsJavacNone) : null,
-			JavacCompilesBogusReferencedFileAgain = RUN_JAVAC ?
-				new Excuse(MismatchType.EclipseErrorsJavacNone) : null,
+			EclipseHasSomeMoreWarnings =
+				new Excuse(MismatchType.EclipseWarningsJavacNone),
+			EclipseWarningConfiguredAsError =
+				new Excuse(MismatchType.EclipseErrorsJavacWarnings | MismatchType.EclipseErrorsJavacNone),
+			JavacCompilesBogusReferencedFileAgain =
+				new Excuse(MismatchType.EclipseErrorsJavacNone),
 				// bugs not found on javac bug site, but points to a javac bug.
-			JavacDoesNotCompileCorrectSource = RUN_JAVAC ?
-				new JavacHasABug(MismatchType.JavacErrorsEclipseNone) : null,
+			JavacDoesNotCompileCorrectSource =
+				new JavacHasABug(MismatchType.JavacErrorsEclipseNone),
 			/* A General Excuse - Revisit periodically */
-			JavacCompilesIncorrectSource = RUN_JAVAC ?
+			JavacCompilesIncorrectSource =
 				new JavacHasABug(MismatchType.EclipseErrorsJavacNone |
 						MismatchType.EclipseErrorsJavacWarnings |
-						MismatchType.EclipseWarningsJavacNone) : null,
-			JavacGeneratesIncorrectCode = RUN_JAVAC ?
-					new JavacHasABug(MismatchType.StandardOutputMismatch) : null,
-			JavacHasWarningsEclipseNotConfigured = RUN_JAVAC ?
-					new JavacHasABug(MismatchType.JavacWarningsEclipseNone) : null,
-			JavacHasErrorsEclipseHasWarnings = RUN_JAVAC ?
-					new JavacHasABug(MismatchType.JavacErrorsEclipseWarnings) : null,
-			JavacHasErrorsEclipseHasNone = RUN_JAVAC ?
-					new JavacHasABug(MismatchType.JavacErrorsEclipseNone) : null;
+						MismatchType.EclipseWarningsJavacNone),
+			JavacGeneratesIncorrectCode =
+					new JavacHasABug(MismatchType.StandardOutputMismatch),
+			JavacHasWarningsEclipseNotConfigured =
+					new JavacHasABug(MismatchType.JavacWarningsEclipseNone),
+			JavacHasErrorsEclipseHasWarnings =
+					new JavacHasABug(MismatchType.JavacErrorsEclipseWarnings),
+			JavacHasErrorsEclipseHasNone =
+					new JavacHasABug(MismatchType.JavacErrorsEclipseNone);
 	}
 	Excuse excuseFor(JavacCompiler compiler) {
 		return null;
@@ -843,88 +887,87 @@ protected static class JavacTestOptions {
 			super(mismatchType);
 		}
 		public static DubiousOutcome
-		EclipseErrorsJavacNone = RUN_JAVAC ?
-				new DubiousOutcome(MismatchType.EclipseErrorsJavacNone) : null,
-		JavacErrorsEclipseNone = RUN_JAVAC ?
-				new DubiousOutcome(MismatchType.JavacErrorsEclipseNone) : null,
-		JDK8319461 = RUN_JAVAC ? // https://bugs.openjdk.org/browse/JDK-8319461
-				new DubiousOutcome(MismatchType.JavacErrorsEclipseNone) : null;
+		EclipseErrorsJavacNone =
+				new DubiousOutcome(MismatchType.EclipseErrorsJavacNone),
+		JavacErrorsEclipseNone =
+				new DubiousOutcome(MismatchType.JavacErrorsEclipseNone),
+		JDK8319461 = // https://bugs.openjdk.org/browse/JDK-8319461
+				new DubiousOutcome(MismatchType.JavacErrorsEclipseNone),
+		JDK8364144 = // https://bugs.openjdk.org/browse/JDK-8364144
+				new DubiousOutcome(MismatchType.JavacErrorsEclipseNone);
 	}
 	public static class EclipseHasABug extends Excuse {
 		EclipseHasABug(int mismatchType) {
 			super(mismatchType);
 		}
 		public static EclipseHasABug
-			EclipseBug159851 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=159851
+			EclipseBug159851 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=159851
 				new EclipseHasABug(MismatchType.JavacErrorsEclipseNone) {
 					@Override
 					Excuse excuseFor(JavacCompiler compiler) {
 						return compiler.compliance < ClassFileConstants.JDK1_7 ? this : null;
 					}
-				} : null,
-			EclipseBug177715 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=177715
+				},
+			EclipseBug177715 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=177715
 				new EclipseHasABug(MismatchType.JavacErrorsEclipseNone) {
 					@Override
 					Excuse excuseFor(JavacCompiler compiler) {
 						return compiler.compliance < ClassFileConstants.JDK1_8 ? this : null; // in 1.8 rejected by both compilers
 					}
-				} : null,
-			EclipseBug207935 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=207935
-				new EclipseHasABug(MismatchType.EclipseErrorsJavacNone | MismatchType.EclipseWarningsJavacNone) : null,
-			EclipseBug216558 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=216558
-				new EclipseHasABug(MismatchType.JavacErrorsEclipseNone) : null,
-			EclipseBug235550 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=235550
-				new EclipseHasABug(MismatchType.JavacErrorsEclipseNone) : null,
-			EclipseBug235809 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=235809
-				new EclipseHasABug(MismatchType.StandardOutputMismatch) : null,
-			EclipseBug236217 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=236217
+				},
+			EclipseBug207935 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=207935
+				new EclipseHasABug(MismatchType.EclipseErrorsJavacNone | MismatchType.EclipseWarningsJavacNone),
+			EclipseBug216558 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=216558
+				new EclipseHasABug(MismatchType.JavacErrorsEclipseNone),
+			EclipseBug235550 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=235550
+				new EclipseHasABug(MismatchType.JavacErrorsEclipseNone),
+			EclipseBug235809 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=235809
+				new EclipseHasABug(MismatchType.StandardOutputMismatch),
+			EclipseBug236217 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=236217
 				new EclipseHasABug(MismatchType.JavacErrorsEclipseNone) {
 					@Override
 					Excuse excuseFor(JavacCompiler compiler) {
 						return compiler.compliance < ClassFileConstants.JDK1_8 ? this : null; // in 1.8 accepted by both compilers
 					}
-				} : null,
-			EclipseBug236236 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=236236
+				},
+			EclipseBug236236 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=236236
 				new EclipseHasABug(MismatchType.EclipseErrorsJavacNone) {
 					@Override
 					Excuse excuseFor(JavacCompiler compiler) {
-						return compiler.compliance > ClassFileConstants.JDK1_5 ? this : null;
+						return this;
 					}
-				}: null,
-			EclipseBug236242 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=236242
+				},
+			EclipseBug236242 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=236242
 				new EclipseHasABug(MismatchType.EclipseErrorsJavacWarnings) {
 					@Override
 					Excuse excuseFor(JavacCompiler compiler) {
 						return compiler.compliance == ClassFileConstants.JDK1_7 ? this : null;
 					}
-				}: null,
-			EclipseBug236243 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=236243
+				},
+			EclipseBug236243 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=236243
 				new EclipseHasABug(MismatchType.EclipseErrorsJavacNone) {
 					@Override
 					Excuse excuseFor(JavacCompiler compiler) {
 						return compiler.compliance > ClassFileConstants.JDK1_6 ? this : null;
 					}
-				}: null,
-			EclipseBug236379 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=236379
+				},
+			EclipseBug236379 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=236379
 				new EclipseHasABug(MismatchType.EclipseWarningsJavacNone) {
 					@Override
 					Excuse excuseFor(JavacCompiler compiler) {
-						return compiler.compliance > ClassFileConstants.JDK1_5 ? null : this;
+						return null;
 					}
-				}: null,
-			EclipseBug424410 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=424410
-				new EclipseHasABug(MismatchType.JavacErrorsEclipseNone) : null,
-			EclipseBug427719 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=427719
-				new EclipseHasABug(MismatchType.JavacErrorsEclipseWarnings) : null,
-			EclipseBug421922 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=421922
-						new EclipseHasABug(MismatchType.EclipseErrorsJavacNone) : null,
-			EclipseBug428061 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=428061
-								new EclipseHasABug(MismatchType.JavacErrorsEclipseNone |
-										MismatchType.JavacErrorsEclipseWarnings) : null,
-			EclipseBug510528 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=510528
-				new EclipseHasABug(MismatchType.JavacErrorsEclipseNone) : null,
-			EclipseBug531531 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=531531
-					new EclipseHasABug(MismatchType.EclipseErrorsJavacNone) : null;
+				},
+			EclipseBug424410 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=424410
+				new EclipseHasABug(MismatchType.JavacErrorsEclipseNone),
+			EclipseBug427719 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=427719
+				new EclipseHasABug(MismatchType.JavacErrorsEclipseWarnings),
+			EclipseBug421922 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=421922
+						new EclipseHasABug(MismatchType.EclipseErrorsJavacNone),
+			EclipseBug510528 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=510528
+				new EclipseHasABug(MismatchType.JavacErrorsEclipseNone),
+			EclipseBug531531 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=531531
+					new EclipseHasABug(MismatchType.EclipseErrorsJavacNone);
 	}
 	// Justification based upon:
 	// - Eclipse bugs opened to investigate differences and closed as INVALID
@@ -938,96 +981,96 @@ protected static class JavacTestOptions {
 			super(mismatchType);
 		}
 		public static final EclipseJustification
-			EclipseBug72704 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=72704
-				new EclipseJustification(MismatchType.EclipseErrorsJavacNone) : null,
-			EclipseBug83902 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=83902
+			EclipseBug72704 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=72704
+				new EclipseJustification(MismatchType.EclipseErrorsJavacNone),
+			EclipseBug83902 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=83902
 				new EclipseJustification(MismatchType.EclipseWarningsJavacNone) {
 					@Override
 					Excuse excuseFor(JavacCompiler compiler) {
 						return compiler.compliance > ClassFileConstants.JDK1_5 ? this : null;
 					}
-				} : null,
-			EclipseBug83902b = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=83902
-				new EclipseJustification(MismatchType.JavacErrorsEclipseWarnings) : null,
-			EclipseBug95021 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=95021
+				},
+			EclipseBug83902b = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=83902
+				new EclipseJustification(MismatchType.JavacErrorsEclipseWarnings),
+			EclipseBug95021 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=95021
 				new EclipseJustification(MismatchType.JavacErrorsEclipseNone) {
 					@Override
 					Excuse excuseFor(JavacCompiler compiler) {
 						return compiler.compliance == ClassFileConstants.JDK1_7 ? this : null;
 					}
 					// WORK consider adding reversed pivots
-				} : null,
-			EclipseBug126712 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=126712 & http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=6342411
+				},
+			EclipseBug126712 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=126712 & http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=6342411
 				new EclipseJustification(MismatchType.StandardOutputMismatch) {
 					@Override
 					Excuse excuseFor(JavacCompiler compiler) {
 						return compiler.compliance > ClassFileConstants.JDK1_5 ? this : null;
 					}
 					// WORK consider adding reversed pivots
-				} : null,
-			EclipseBug126744 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=126744
-				new EclipseJustification(MismatchType.JavacErrorsEclipseNone) : null,
-			EclipseBug151275 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=151275
+				},
+			EclipseBug126744 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=126744
+				new EclipseJustification(MismatchType.JavacErrorsEclipseNone),
+			EclipseBug151275 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=151275
 				new EclipseJustification(MismatchType.JavacErrorsEclipseNone) {
 					@Override
 					Excuse excuseFor(JavacCompiler compiler) {
 						return compiler.compliance < ClassFileConstants.JDK1_7 ? this : null;
 					}
-				} : null,
-			EclipseBug159214 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=159214
+				},
+			EclipseBug159214 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=159214
 				new EclipseJustification(MismatchType.EclipseErrorsJavacNone) {
 					@Override
 					Excuse excuseFor(JavacCompiler compiler) {
 						return compiler.compliance == ClassFileConstants.JDK1_6 ? this : null;
 					}
 					// WORK consider adding reversed pivots
-				} : null,
-			EclipseBug169017 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=169017
+				},
+			EclipseBug169017 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=169017
 				new EclipseJustification(MismatchType.JavacErrorsEclipseNone) {
 					@Override
 					Excuse excuseFor(JavacCompiler compiler) {
 						return compiler.compliance > ClassFileConstants.JDK1_5 ? this : null;
 					}
 					// WORK consider adding reversed pivots
-				} : null,
-			EclipseBug180789 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=180789
-				new EclipseJustification(MismatchType.EclipseErrorsJavacWarnings) : null,
-			EclipseBug218677 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=218677
+				},
+			EclipseBug180789 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=180789
+				new EclipseJustification(MismatchType.EclipseErrorsJavacWarnings),
+			EclipseBug218677 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=218677
 				new EclipseJustification(MismatchType.EclipseErrorsJavacNone) {
 					@Override
 					Excuse excuseFor(JavacCompiler compiler) {
 						return compiler.compliance > ClassFileConstants.JDK1_6 ? this : null;
 					}
 					// WORK consider adding reversed pivots
-				} : null,
-			EclipseBug234815 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=234815
+				},
+			EclipseBug234815 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=234815
 				new EclipseJustification(MismatchType.JavacErrorsEclipseNone) {
 					@Override
 					Excuse excuseFor(JavacCompiler compiler) {
 						return compiler.compliance < ClassFileConstants.JDK1_7 ? this : null;
 					}
-				}: null,
-			EclipseBug235543 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=235543
-				new EclipseJustification(MismatchType.EclipseErrorsJavacNone) : null,
-			EclipseBug235546 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=235546
-				new EclipseJustification(MismatchType.JavacErrorsEclipseNone) : null,
-			EclipseBug449063 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=449063
-					 new EclipseJustification(MismatchType.StandardOutputMismatch) : null,
-			EclipseBug561549 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=561549
+				},
+			EclipseBug235543 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=235543
+				new EclipseJustification(MismatchType.EclipseErrorsJavacNone),
+			EclipseBug235546 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=235546
+				new EclipseJustification(MismatchType.JavacErrorsEclipseNone),
+			EclipseBug449063 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=449063
+					 new EclipseJustification(MismatchType.StandardOutputMismatch),
+			EclipseBug561549 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=561549
 					 new EclipseJustification(MismatchType.EclipseErrorsJavacNone) {
 						@Override
 						Excuse excuseFor(JavacCompiler compiler) {
 							return compiler.compliance > ClassFileConstants.JDK9 ? this : null;
 						}
-					 } : null;
+					 };
 		public static final EclipseJustification
-			EclipseJustification0001 = RUN_JAVAC ?
+			EclipseJustification0001 =
 					new EclipseJustification(MismatchType.EclipseErrorsJavacNone) {
 						@Override
 						Excuse excuseFor(JavacCompiler compiler) {
 							return compiler.compliance < ClassFileConstants.JDK1_7 ? this : null;
 						}
-					} : null;
+					};
 			/* javac 1.6- properly detects duplicate attributes in annotations in the
 			 * simplest case (AnnotationTest#18b) but fails on a slightly more
 			 * complex one where the duplicate is within an embedded annotation;
@@ -1062,21 +1105,6 @@ protected static class JavacTestOptions {
 				if (compiler.compliance == ClassFileConstants.JDK1_8) {
 					return this.minorsFixed[5] > compiler.minor || this.minorsFixed[5] < 0 ?
 							this : null;
-				} else if (compiler.compliance == ClassFileConstants.JDK1_7) {
-					return this.minorsFixed[4] > compiler.minor || this.minorsFixed[4] < 0 ?
-							this : null;
-				} else if (compiler.compliance == ClassFileConstants.JDK1_6) {
-					return this.minorsFixed[3] > compiler.minor || this.minorsFixed[3] < 0 ?
-							this : null;
-				} else if (compiler.compliance == ClassFileConstants.JDK1_5) {
-					return this.minorsFixed[2] > compiler.minor || this.minorsFixed[2] < 0 ?
-							this : null;
-				} else if (compiler.compliance == ClassFileConstants.JDK1_4) {
-					return this.minorsFixed[1] > compiler.minor || this.minorsFixed[1] < 0 ?
-							this : null;
-				} else if (compiler.compliance == ClassFileConstants.JDK1_3) {
-					return this.minorsFixed[0] > compiler.minor || this.minorsFixed[0] < 0 ?
-							this : null;
 				}
 				throw new RuntimeException(); // should not get there
 			} else if (this.pivotCompliance > 0) {
@@ -1100,39 +1128,39 @@ protected static class JavacTestOptions {
 		}
 		// bugs that we know precisely of
 		public static JavacHasABug
-			JavacBug4094180 = RUN_JAVAC ? // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=4094180
-				new JavacHasABug(MismatchType.EclipseErrorsJavacNone) : null,
-			JavacBug4660984 = RUN_JAVAC ? // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=4660984 & https://bugs.eclipse.org/bugs/show_bug.cgi?id=235555
-				new JavacHasABug(MismatchType.JavacErrorsEclipseNone) : null,
-			JavacBug5042462 = RUN_JAVAC ? // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=5042462 & https://bugs.eclipse.org/bugs/show_bug.cgi?id=208873
+			JavacBug4094180 = // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=4094180
+				new JavacHasABug(MismatchType.EclipseErrorsJavacNone),
+			JavacBug4660984 = // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=4660984 & https://bugs.eclipse.org/bugs/show_bug.cgi?id=235555
+				new JavacHasABug(MismatchType.JavacErrorsEclipseNone),
+			JavacBug5042462 = // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=5042462 & https://bugs.eclipse.org/bugs/show_bug.cgi?id=208873
 				new JavacHasABug(
 					MismatchType.JavacErrorsEclipseNone,
-					ClassFileConstants.JDK1_7, 0 /* 1.7.0 b17 */) : null,
-			JavacBug5061359 = RUN_JAVAC ? // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=5061359
+					ClassFileConstants.JDK1_7, 0 /* 1.7.0 b17 */),
+			JavacBug5061359 = // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=5061359
 				new JavacHasABug(
 					MismatchType.EclipseErrorsJavacNone,
-					ClassFileConstants.JDK1_7, 0 /* 1.7.0 b03 */) : null,
-			JavacBug6302954 = RUN_JAVAC ? // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=6302954 & https://bugs.eclipse.org/bugs/show_bug.cgi?id=98379
+					ClassFileConstants.JDK1_7, 0 /* 1.7.0 b03 */),
+			JavacBug6302954 = // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=6302954 & https://bugs.eclipse.org/bugs/show_bug.cgi?id=98379
 				new JavacHasABug(
 					MismatchType.JavacErrorsEclipseNone,
-					ClassFileConstants.JDK1_7, 0 /* 1.7.0 b03 */) : null,
-			JavacBug6400189 = RUN_JAVAC ? // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=6400189 & https://bugs.eclipse.org/bugs/show_bug.cgi?id=106744 & https://bugs.eclipse.org/bugs/show_bug.cgi?id=167952
+					ClassFileConstants.JDK1_7, 0 /* 1.7.0 b03 */),
+			JavacBug6400189 = // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=6400189 & https://bugs.eclipse.org/bugs/show_bug.cgi?id=106744 & https://bugs.eclipse.org/bugs/show_bug.cgi?id=167952
 				new JavacHasABug(
 					MismatchType.EclipseErrorsJavacNone) {
 						@Override
 						Excuse excuseFor(JavacCompiler compiler) {
 							return compiler.compliance == ClassFileConstants.JDK1_6 ? this : null;
 						}
-					} : null,
-			JavacBug6500701 = RUN_JAVAC ? // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=6500701 & https://bugs.eclipse.org/bugs/show_bug.cgi?id=209779
+					},
+			JavacBug6500701 = // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=6500701 & https://bugs.eclipse.org/bugs/show_bug.cgi?id=209779
 				new JavacHasABug(
 					MismatchType.StandardOutputMismatch,
-					ClassFileConstants.JDK1_7, 0) : null,
-			JavacBug6531075 = RUN_JAVAC ? // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=6531075
+					ClassFileConstants.JDK1_7, 0),
+			JavacBug6531075 = // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=6531075
 				new JavacHasABug(
 					MismatchType.StandardOutputMismatch,
-					ClassFileConstants.JDK1_7, 0) : null, // fixed in jdk7 b27; unfortunately, we do not have a distinct minor for this, hence former jdk7s will report an unused excuse
-			JavacBug6569404 = RUN_JAVAC ? // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=6569404
+					ClassFileConstants.JDK1_7, 0), // fixed in jdk7 b27; unfortunately, we do not have a distinct minor for this, hence former jdk7s will report an unused excuse
+			JavacBug6569404 = // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=6569404
 				new JavacHasABug(
 					MismatchType.JavacErrorsEclipseNone) {
 						@Override
@@ -1140,65 +1168,92 @@ protected static class JavacTestOptions {
 							// present only in javac6 between 1.6.0_10_b08 and EOL
 							return (compiler.compliance == ClassFileConstants.JDK1_6 && compiler.minor >= 10) ? this : null;
 						}
-					} : null,
-			JavacBug6557661 = RUN_JAVAC ? // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=6557661 & https://bugs.eclipse.org/bugs/show_bug.cgi?id=129261
+					},
+			JavacBug6557661 = // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=6557661 & https://bugs.eclipse.org/bugs/show_bug.cgi?id=129261
 				new JavacHasABug(
-					MismatchType.EclipseErrorsJavacNone) : null,
-			JavacBug6573446 = RUN_JAVAC ? // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=6573446 & https://bugs.eclipse.org/bugs/show_bug.cgi?id=190945
+					MismatchType.EclipseErrorsJavacNone),
+			JavacBug6573446 = // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=6573446 & https://bugs.eclipse.org/bugs/show_bug.cgi?id=190945
+							// updated link https://bugs.openjdk.org/browse/JDK-6573446
+							// see also confirmation https://mail.openjdk.org/archives/list/compiler-dev@openjdk.org/thread/TLIVNI7SPUVX646O7RTGG7IOYJVWSV47/
 				new JavacHasABug(
-					MismatchType.EclipseErrorsJavacNone) : null,
-			JavacBug6575821 = RUN_JAVAC ? // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=6575821
+					MismatchType.EclipseErrorsJavacNone),
+			JavacBug6575821 = // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=6575821
 				new JavacHasABug(
 					MismatchType.JavacErrorsEclipseNone,
-					ClassFileConstants.JDK1_6, 10 /* 1.6.0_10_b08 or better - maybe before */) : null,
-			JavacBug8033810 = RUN_JAVAC ? // https://bugs.openjdk.java.net/browse/JDK-8033810
-				new JavacHasABug(MismatchType.EclipseErrorsJavacNone) : null,
-			JavacBug8144673 = RUN_JAVAC ? // https://bugs.openjdk.java.net/browse/JDK-8144673
-				new JavacHasABug(MismatchType.JavacErrorsEclipseNone, ClassFileConstants.JDK9, 0100) : null,
-			JavacBug8204534 = RUN_JAVAC ? // https://bugs.openjdk.java.net/browse/JDK-8204534
-				new JavacHasABug(MismatchType.EclipseErrorsJavacNone, ClassFileConstants.JDK11, 0000) : null,
-			JavacBug8207032 = RUN_JAVAC ? // https://bugs.openjdk.java.net/browse/JDK-8207032
-				new JavacHasABug(MismatchType.EclipseErrorsJavacNone) : null,
-			JavacBug8044196 = RUN_JAVAC ? // likely https://bugs.openjdk.java.net/browse/JDK-8044196, intermittently masked by https://bugs.openjdk.java.net/browse/JDK-8029161
-				new JavacHasABug(MismatchType.EclipseErrorsJavacNone, ClassFileConstants.JDK9, 0000, true) : null,
-			JavacBug6337964 = RUN_JAVAC ? // https://bugs.eclipse.org/bugs/show_bug.cgi?id=112433
-					new JavacHasABug(MismatchType.JavacErrorsEclipseNone, ClassFileConstants.JDK1_6, 1045/*guessed*/, true) : null,
-			JavacBug8144832 = RUN_JAVAC ? // https://bugs.openjdk.java.net/browse/JDK-8144832
-					new JavacHasABug(MismatchType.JavacErrorsEclipseNone, ClassFileConstants.JDK9, 0000) : null,
-			JavacBug8179483_switchExpression = RUN_JAVAC ? // https://bugs.openjdk.java.net/browse/JDK-8179483
-					new JavacBug8179483(" --release 13 --enable-preview -Xlint:-preview") : null,
-			JavacBug8221413_switchExpression = RUN_JAVAC ? // https://bugs.openjdk.java.net/browse/JDK-8221413
-					new JavacBug8221413(" --release 12 --enable-preview -Xlint:-preview") : null,
-			JavacBug8226510_switchExpression = RUN_JAVAC ? // https://bugs.openjdk.java.net/browse/JDK-8226510
-					new JavacBug8226510(" --release 12 --enable-preview -Xlint:-preview") : null,
-		    JavacBug8299416 = RUN_JAVAC ? // https://bugs.openjdk.java.net/browse/JDK-8299416
-					new JavacBugExtraJavacOptionsPlusMismatch(" --release 20 --enable-preview -Xlint:-preview",
-							MismatchType.EclipseErrorsJavacNone| MismatchType.EclipseErrorsJavacWarnings) : null;
+					ClassFileConstants.JDK1_6, 10 /* 1.6.0_10_b08 or better - maybe before */),
+			JavacBug8033810 = // https://bugs.openjdk.java.net/browse/JDK-8033810
+				new JavacHasABug(MismatchType.EclipseErrorsJavacNone),
+			JavacBug8144673 = // https://bugs.openjdk.java.net/browse/JDK-8144673
+				new JavacHasABug(MismatchType.JavacErrorsEclipseNone, ClassFileConstants.JDK9, 0100),
+			JavacBug8204534 = // https://bugs.openjdk.java.net/browse/JDK-8204534
+				new JavacHasABug(MismatchType.EclipseErrorsJavacNone, ClassFileConstants.JDK11, 0000),
+			JavacBug8207032 = // https://bugs.openjdk.java.net/browse/JDK-8207032
+				new JavacHasABug(MismatchType.EclipseErrorsJavacNone, ClassFileConstants.JDK11, 0000),
+			JavacBug8044196 = // likely https://bugs.openjdk.java.net/browse/JDK-8044196, intermittently masked by https://bugs.openjdk.java.net/browse/JDK-8029161
+				new JavacHasABug(MismatchType.EclipseErrorsJavacNone, ClassFileConstants.JDK9, 0000, true),
+			JavacBug6337964 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=112433
+					new JavacHasABug(MismatchType.JavacErrorsEclipseNone, ClassFileConstants.JDK1_6, 1045/*guessed*/, true),
+			JavacBug8144832 = // https://bugs.openjdk.java.net/browse/JDK-8144832
+					new JavacHasABug(MismatchType.JavacErrorsEclipseNone, ClassFileConstants.JDK9, 0000),
+			JavacBug8179483_switchExpression = // https://bugs.openjdk.java.net/browse/JDK-8179483
+					new JavacBug8179483(" --release 23 --enable-preview -Xlint:-preview"),
+			JavacBug8221413_switchExpression = // https://bugs.openjdk.java.net/browse/JDK-8221413
+					new JavacBug8221413(" --release 12 --enable-preview -Xlint:-preview"),
+			JavacBug8226510_switchExpression = // https://bugs.openjdk.java.net/browse/JDK-8226510
+					new JavacBug8226510(" --release 12 --enable-preview -Xlint:-preview"),
+//		    JavacBug8299416 = // https://bugs.openjdk.java.net/browse/JDK-8299416 was active only in some builds of JDK 20
+//		    JavacBug8336255 = // https://bugs.openjdk.org/browse/JDK-8336255 was active only during preview 23
+			JavacBug8337980 = // https://bugs.openjdk.org/browse/JDK-8337980
+					new JavacHasABug(MismatchType.EclipseErrorsJavacNone, ClassFileConstants.JDK24, 0000),
+			JavacBug8343306 = // https://bugs.openjdk.org/browse/JDK-8343306
+					new JavacHasABug(MismatchType.EclipseErrorsJavacNone, ClassFileConstants.JDK24, 0000),
+			JavacBug8348928 = // https://bugs.openjdk.org/browse/JDK-8348928
+					new JavacHasABug(MismatchType.EclipseErrorsJavacWarnings),
+			JavacBug8348410 = // https://bugs.openjdk.org/browse/JDK-8348410
+					new JavacHasABug(MismatchType.EclipseErrorsJavacNone, ClassFileConstants.JDK25, 0000),
+			JavacBug8016196 = // https://bugs.openjdk.org/browse/JDK-8016196
+					new JavacHasABug(MismatchType.JavacErrorsEclipseNone),
+			JavacBug8016207 = // https://bugs.openjdk.org/browse/JDK-8016207 Widening of capture vars occurs at unspecified times
+					new JavacHasABug(MismatchType.EclipseErrorsJavacNone),
+			JavacBugIvarInterning = // https://mail.openjdk.org/pipermail/compiler-dev/2025-October/031866.html
+					new JavacHasABug(MismatchType.JavacErrorsEclipseNone),
+			JavacBug8387487 = // https://bugs.openjdk.org/browse/JDK-8297428 and https://bugs.openjdk.org/browse/JDK-8387487
+					new JavacHasABug(MismatchType.JavacErrorsEclipseNone),
+			JavacBug8365676 = // https://bugs.openjdk.org/browse/JDK-8365676
+					new JavacHasABug(MismatchType.EclipseErrorsJavacNone, ClassFileConstants.JDK26, 0000),
+			JavacBug8361641 = // https://bugs.openjdk.org/browse/JDK-8361641
+					new JavacHasABug(MismatchType.JavacErrorsEclipseNone, ClassFileConstants.JDK25, 0000),
+			JavacBug8383563 = // https://bugs.openjdk.org/browse/JDK-8383563
+					new JavacHasABug(MismatchType.JavacErrorsEclipseNone),
+			JavacBug8375572 = // https://bugs.openjdk.org/browse/JDK-8375572
+					new JavacHasABug(MismatchType.JavacErrorsEclipseNone),
+			JavacBug8343286 = // https://bugs.openjdk.org/browse/JDK-8343286
+					new JavacHasABug(MismatchType.EclipseWarningsJavacNone, ClassFileConstants.JDK24, 0000);
 
 		// bugs that have been fixed but that we've not identified
 		public static JavacHasABug
-			JavacBugFixed_6_10 = RUN_JAVAC ?
+			JavacBugFixed_6_10 =
 				new JavacHasABug(
 					0 /* all */,
-					ClassFileConstants.JDK1_6, 1000 /* 1.6.0_10_b08 or better - maybe before */) : null,
-			JavacBugFixed_6_10_b24 = RUN_JAVAC ?
+					ClassFileConstants.JDK1_6, 1000 /* 1.6.0_10_b08 or better - maybe before */),
+			JavacBugFixed_6_10_b24 =
 				new JavacHasABug(
 					0 /* all */,
-					ClassFileConstants.JDK1_6, 1010 /* 1.6.0_10_b24 or better - maybe before */) : null,
-			JavacBugFixed_7 = RUN_JAVAC ?
+					ClassFileConstants.JDK1_6, 1010 /* 1.6.0_10_b24 or better - maybe before */),
+			JavacBugFixed_7 =
 				new JavacHasABug(
 					0 /* all */,
-					ClassFileConstants.JDK1_7, 0 /* 1.7.0_b24 or better - maybe before */) : null,
-			JavacBugFixed_901 = RUN_JAVAC ?
+					ClassFileConstants.JDK1_7, 0 /* 1.7.0_b24 or better - maybe before */),
+			JavacBugFixed_901 =
 				new JavacHasABug(
 					0 /* all */,
-					ClassFileConstants.JDK9, 0100 /* 9.0.1 or better */) : null;
+					ClassFileConstants.JDK9, 0100 /* 9.0.1 or better */);
 		// bugs that have neither been fixed nor formally identified but which outcomes are obvious enough to clear any doubts
 		public static JavacHasABug
-			JavacThrowsAnException = RUN_JAVAC ? // some of these are transient - that is, depend on the system on which the test is run, aka stack overflow
+			JavacThrowsAnException = // some of these are transient - that is, depend on the system on which the test is run, aka stack overflow
 				new JavacHasABug(
-					MismatchType.JavacErrorsEclipseNone) : null,
-			JavacThrowsAnExceptionForJava_1_5_0_16 = RUN_JAVAC ?
+					MismatchType.JavacErrorsEclipseNone),
+			JavacThrowsAnExceptionForJava_1_5_0_16 =
 					new JavacHasABug(
 						MismatchType.JavacErrorsEclipseNone) {
 							@Override
@@ -1206,27 +1261,25 @@ protected static class JavacTestOptions {
 								return compiler.compliance != ClassFileConstants.JDK1_5 ||
 										compiler.minor != 1600 ? null : this;
 							}
-					}: null,
-			JavacThrowsAnExceptionForJava_since9_EclipseWarns = RUN_JAVAC ?
+					},
+			JavacThrowsAnExceptionForJava_since9_EclipseWarns =
 					new JavacHasABug(
 						MismatchType.JavacErrorsEclipseWarnings) {
 							@Override
 							Excuse excuseFor(JavacCompiler compiler) {
 								return compiler.compliance < ClassFileConstants.JDK9 ? null : this;
 							}
-					}: null;
+					};
 		public static JavacHasABug
-				NoWarningForMissingJavadocTag = RUN_JAVAC ?
-						new JavacHasABug(MismatchType.EclipseErrorsJavacNone)
-						: null,
-				NoWarningForDuplicateJavadocTag = RUN_JAVAC ?
-						new JavacHasABug(MismatchType.EclipseErrorsJavacNone)
-						: null;
+				NoWarningForMissingJavadocTag =
+						new JavacHasABug(MismatchType.EclipseErrorsJavacNone),
+				NoWarningForDuplicateJavadocTag =
+						new JavacHasABug(MismatchType.EclipseErrorsJavacNone);
 	}
 	public static class JavacBug8179483 extends JavacHasABug {
 		String extraJavacOptions;
 		public JavacBug8179483(String extraJavacOptions) {
-			super(MismatchType.EclipseErrorsJavacWarnings);
+			super(MismatchType.EclipseErrorsJavacNone);
 			this.extraJavacOptions = extraJavacOptions;
 		}
 		@Override
@@ -1265,6 +1318,12 @@ protected static class JavacTestOptions {
 		@Override
 		String getCompilerOptions() {
 			return super.getCompilerOptions() + this.extraJavacOptions;
+		}
+	}
+	public static class JavacBug8341408 extends JavacBugExtraJavacOptionsPlusMismatch {
+		public JavacBug8341408() {
+			super("--enable-preview -source 24 -Xlint:-preview", MismatchType.StandardOutputMismatch);
+// FIXME	this.pivotCompliance = ClassFileConstants.JDK24;
 		}
 	}
 }
@@ -1352,6 +1411,59 @@ protected static class JavacTestOptions {
 	public AbstractRegressionTest(String name) {
 		super(name);
 	}
+
+	/* argument 'inheritedDepth' is not exposed in original API, therefore these helpers are copied below with this arg added */
+	protected static void buildMinimalComplianceTestSuite(int minimalCompliance, int inheritedDepth, TestSuite suite, Class<?> evaluationTestClass) {
+		int complianceLevels = getPossibleComplianceLevels();
+		for (int[] map : complianceTestLevelMapping) {
+			if ((complianceLevels & map[0]) != 0) {
+				long complianceLevelForJavaVersion = ClassFileConstants.getComplianceLevelForJavaVersion(map[1]);
+				checkCompliance(evaluationTestClass, minimalCompliance, suite, complianceLevels, inheritedDepth, map[0], map[1], getVersionString(complianceLevelForJavaVersion));
+			}
+		}
+	}
+	protected static void checkCompliance(Class<?> evaluationTestClass, int minimalCompliance, TestSuite suite, int complianceLevels, int inheritedDepth,
+			int abstractCompilerTestCompliance, int classFileConstantsVersion, String release) {
+		int lev = complianceLevels & abstractCompilerTestCompliance;
+		if (lev != 0) {
+			if (lev < minimalCompliance) {
+				System.err.println("Cannot run "+evaluationTestClass.getName()+" at compliance " + release + "!");
+			} else {
+				suite.addTest(buildUniqueComplianceTestSuite(evaluationTestClass, ClassFileConstants.getComplianceLevelForJavaVersion(classFileConstantsVersion), inheritedDepth));
+			}
+		}
+	}
+	public static Test buildUniqueComplianceTestSuite(Class<?> evaluationTestClass, long uniqueCompliance, int inheritedDepth) {
+		long highestLevel = highestComplianceLevels();
+		if (highestLevel < uniqueCompliance) {
+			String complianceString;
+			if (highestLevel == ClassFileConstants.JDK10)
+				complianceString = "10";
+			else if (highestLevel == ClassFileConstants.JDK9)
+				complianceString = "9";
+			else if (highestLevel <= CompilerOptions.getFirstSupportedJdkLevel())
+				complianceString = CompilerOptions.getFirstSupportedJavaVersion();
+			else {
+				highestLevel = ClassFileConstants.getLatestJDKLevel();
+				if (highestLevel > 0) {
+					complianceString = CompilerOptions.versionFromJdkLevel(highestLevel);
+				} else {
+					complianceString = "unknown";
+				}
+
+			}
+
+			System.err.println("Cannot run "+evaluationTestClass.getName()+" at compliance "+complianceString+"!");
+			return new TestSuite();
+		}
+		TestSuite complianceSuite = new RegressionTestSetup(uniqueCompliance);
+		List<Test> tests = buildTestsList(evaluationTestClass, inheritedDepth);
+		for (int index=0, size=tests.size(); index<size; index++) {
+			complianceSuite.addTest(tests.get(index));
+		}
+		return complianceSuite;
+	}
+
 	protected boolean checkPreviewAllowed() {
 		return this.complianceLevel == ClassFileConstants.getLatestJDKLevel();
 	}
@@ -1381,24 +1493,10 @@ protected static class JavacTestOptions {
 			if (index == -1) {
 				assertEquals("Wrong contents", expectedOutput, result);
 			}
-			FileInputStream stream = null;
 			try {
-				stream = new FileInputStream(f);
-				ClassFileReader.read(stream, className + ".class", true);
-			} catch (org.eclipse.jdt.internal.compiler.classfmt.ClassFormatException e) {
-				e.printStackTrace();
-				assertTrue("ClassFormatException", false);
-			} catch (IOException e) {
-				e.printStackTrace();
-				assertTrue("IOException", false);
-			} finally {
-				if (stream != null) {
-					try {
-						stream.close();
-					} catch (IOException e) {
-						/* ignore */
-					}
-				}
+				ClassFileReader.read(Files.readAllBytes(f.toPath()), className + ".class", true);
+			} catch (Exception e) {
+				throw new AssertionError(e);
 			}
 		} finally {
 			removeTempClass(className);
@@ -1418,24 +1516,10 @@ protected static class JavacTestOptions {
 			}
 			File f = new File(directory, disassembledClassName + ".class");
 			ClassFileReader classFileReader = null;
-			FileInputStream stream = null;
 			try {
-				stream = new FileInputStream(f);
-				classFileReader = ClassFileReader.read(stream, className + ".class", true);
-			} catch (org.eclipse.jdt.internal.compiler.classfmt.ClassFormatException e) {
-				e.printStackTrace();
-				assertTrue("ClassFormatException", false);
-			} catch (IOException e) {
-				e.printStackTrace();
-				assertTrue("IOException", false);
-			} finally {
-				if (stream != null) {
-					try {
-						stream.close();
-					} catch (IOException e) {
-						/* ignore */
-					}
-				}
+				classFileReader = ClassFileReader.read(Files.readAllBytes(f.toPath()), className + ".class", true);
+			} catch (Exception e) {
+				throw new AssertionError(e);
 			}
 			return classFileReader;
 		} finally {
@@ -1468,19 +1552,41 @@ protected static class JavacTestOptions {
 			fail("ClassFormatException swallowed in Disassembler:\n..." + result.substring(start, end));
 		}
 
-		FileInputStream stream = null;
-		try {
-			stream = new FileInputStream(classFile);
-			ClassFileReader.read(stream, className + ".class", true);
-		} finally {
-			if (stream != null) {
-				try {
-					stream.close();
-				} catch (IOException e) {
-					/* ignore */
-				}
+		ClassFileReader.read(Files.readAllBytes(classFile.toPath()), className + ".class", true);
+	}
+
+	protected static void verifyClassFile(String expectedOutput, String unexpectedOutput, String classFileName, int mode)
+			throws IOException, ClassFormatException {
+		if (!classFileName.startsWith(OUTPUT_DIR))
+			classFileName = OUTPUT_DIR + File.separator + classFileName;
+		File f = new File(classFileName);
+		byte[] classFileBytes = org.eclipse.jdt.internal.compiler.util.Util.getFileByteContent(f);
+		ClassFileBytesDisassembler disassembler = ToolFactory.createDefaultClassFileBytesDisassembler();
+		String result = disassembler.disassemble(classFileBytes, "\n", mode);
+		if (expectedOutput != null) {
+			int index = result.indexOf(expectedOutput);
+			if (index == -1 || expectedOutput.length() == 0) {
+				System.out.println(Util.displayString(result, 3));
+				System.out.println("...");
+			}
+			if (index == -1) {
+				assertEquals("Wrong contents", expectedOutput, result);
 			}
 		}
+		if (unexpectedOutput != null) {
+			int index = result.indexOf(unexpectedOutput);
+			assertTrue("Unexpected output found", index == -1);
+		}
+	}
+
+	protected void verifyNegativeClassFile(String unExpectedOutput, String classFileName, int mode)
+			throws IOException, ClassFormatException {
+		verifyClassFile(null, unExpectedOutput, classFileName, mode);
+	}
+
+	protected void verifyClassFile(String expectedOutput, String classFileName, int mode)
+			throws IOException, ClassFormatException {
+		verifyClassFile(expectedOutput, null, classFileName, mode);
 	}
 
 	protected void compileAndDeploy(String source, String directoryName, String className, boolean suppressConsole) {
@@ -1516,15 +1622,7 @@ protected static class JavacTestOptions {
 			.append("\" -d \"")
 			.append(EVAL_DIRECTORY);
 		String processAnnot = this.enableAPT ? "" : "-proc:none";
-		if (this.complianceLevel < ClassFileConstants.JDK1_5) {
-			buffer.append("\" -1.4 -source 1.3 -target 1.2");
-		} else if (this.complianceLevel == ClassFileConstants.JDK1_5) {
-			buffer.append("\" -1.5");
-		} else if (this.complianceLevel == ClassFileConstants.JDK1_6) {
-			buffer.append("\" -1.6 " + processAnnot);
-		} else if (this.complianceLevel == ClassFileConstants.JDK1_7) {
-			buffer.append("\" -1.7 " + processAnnot);
-		} else if (this.complianceLevel == ClassFileConstants.JDK1_8) {
+		if (this.complianceLevel == ClassFileConstants.JDK1_8) {
 			buffer.append("\" -1.8 " + processAnnot);
 		} else if (this.complianceLevel == ClassFileConstants.JDK9) {
 			buffer.append("\" -9 " + processAnnot);
@@ -1712,30 +1810,15 @@ protected static class JavacTestOptions {
 
 	protected ClassFileReader getClassFileReader(String fileName, String className) {
 		File classFile = new File(fileName);
-		if (!classFile.exists()) {
-			assertTrue(".class file doesn't exist", false);
-		}
-		FileInputStream stream = null;
+		assertTrue(".class file doesn't exist:" + fileName, classFile.exists());
 		try {
-			stream = new FileInputStream(classFile);
-			ClassFileReader reader = ClassFileReader.read(stream, className + ".class", true);
+			ClassFileReader reader = ClassFileReader.read(Files.readAllBytes(classFile.toPath()), className + ".class", true);
 			return reader;
 		} catch (org.eclipse.jdt.internal.compiler.classfmt.ClassFormatException e) {
-			e.printStackTrace();
-			assertTrue("ClassFormatException", false);
+			throw new AssertionError(e);
 		} catch (IOException e) {
-			e.printStackTrace();
-			assertTrue("IOException", false);
-		} finally {
-			if (stream != null) {
-				try {
-					stream.close();
-				} catch (IOException e) {
-					/* ignore */
-				}
-			}
+			throw new AssertionError(e);
 		}
-		return null;
 	}
 
 	protected INameEnvironment[] getClassLibs(boolean useDefaultClasspaths, Map<String, String> options) {
@@ -1802,13 +1885,12 @@ protected static class JavacTestOptions {
 		return DefaultJavaRuntimeEnvironment.getDefaultClassPaths();
 	}
 	/** Get class library paths built from default class paths plus the JDT null annotations. */
-	protected String[] getLibsWithNullAnnotations(long sourceLevel) {
+	protected String[] getLibsWithNullAnnotations() throws IOException {
 		String[] defaultLibs = getDefaultClassPaths();
 		int len = defaultLibs.length;
 		String[] libs = new String[len+1];
 		System.arraycopy(defaultLibs, 0, libs, 0, len);
-		String version = sourceLevel < ClassFileConstants.JDK1_8 ? "[1.1.0,2.0.0)" : "[2.0.0,3.0.0)";
-		Bundle[] bundles = Platform.getBundles("org.eclipse.jdt.annotation", version);
+		Bundle[] bundles = Platform.getBundles("org.eclipse.jdt.annotation", "[2.0.0,3.0.0)");
 		File bundleFile = FileLocator.getBundleFileLocation(bundles[0]).get();
 		if (bundleFile.isDirectory())
 			libs[len] = bundleFile.getPath()+"/bin";
@@ -1902,7 +1984,7 @@ protected static class JavacTestOptions {
 		System.out.println("");
 	}
 	protected void	printJavacResultsSummary() {
-		if (RUN_JAVAC) {
+		if (shouldRunJavac()) {
 			Integer count = (Integer)TESTS_COUNTERS.get(CURRENT_CLASS_NAME);
 			if (count != null) {
 				int newCount = count.intValue()-1;
@@ -2332,7 +2414,7 @@ protected static class JavacTestOptions {
 
 			// Launch process
 			compileProcess = Runtime.getRuntime().exec(
-				cmdLine.toString(), env, this.outputTestDirectory);
+				cmdLine.toString().split("\\s"), env, this.outputTestDirectory);
 
 			// Log errors
       Logger errorLogger = new Logger(compileProcess.getErrorStream(), "ERROR");
@@ -2397,7 +2479,7 @@ protected static class JavacTestOptions {
 						javaCmdLine.append(cp);
 						javaCmdLine.append(' ').append(testFiles[0].substring(0, testFiles[0].indexOf('.')));
 							// assume executable class is name of first test file - PREMATURE check if this is also the case in other test fwk classes
-						execProcess = Runtime.getRuntime().exec(javaCmdLine.toString(), env, this.outputTestDirectory);
+						execProcess = Runtime.getRuntime().exec(javaCmdLine.toString().split("\\s"), env, this.outputTestDirectory);
 						Logger logger = new Logger(execProcess.getInputStream(), "");
 						// PREMATURE implement consistent error policy
 	     				logger.start();
@@ -2452,14 +2534,14 @@ protected static class JavacTestOptions {
 		catch (InterruptedException e1) {
 			if (compileProcess != null) compileProcess.destroy();
 			if (execProcess != null) execProcess.destroy();
-			System.out.println(testName+": Sun javac compilation was aborted!");
-			javacFullLog.println("JAVAC_WARNING: Sun javac compilation was aborted!");
+			System.out.println(testName+": OpenJDK javac compilation was aborted!");
+			javacFullLog.println("JAVAC_WARNING: OpenJDK javac compilation was aborted!");
 			e1.printStackTrace(javacFullLog);
 		}
 		catch (Throwable e) {
-			System.out.println(testName+": could not launch Sun javac compilation!");
+			System.out.println(testName+": could not launch OpenJDK javac compilation!");
 			e.printStackTrace();
-			javacFullLog.println("JAVAC_ERROR: could not launch Sun javac compilation!");
+			javacFullLog.println("JAVAC_ERROR: could not launch OpenJDK javac compilation!");
 			e.printStackTrace(javacFullLog);
 			// PREMATURE failing the javac pass or comparison could also fail
 			//           the test itself
@@ -2486,7 +2568,7 @@ protected static class JavacTestOptions {
 			// Launch process
 			File currentDirectory = new File(currentDirectoryPath);
 			compileProcess = Runtime.getRuntime().exec(
-				cmdLine.toString(), env, currentDirectory);
+				cmdLine.toString().split("\\s"), env, currentDirectory);
 
 			// Log errors
 			Logger errorLogger = new Logger(compileProcess.getErrorStream(), "ERROR");
@@ -2699,7 +2781,7 @@ protected void runJavac(
 					//      it should have had contents, stderr is leveraged as
 					//      potentially holding indications regarding the failure
 					if (expectedErrorString != null /* null skips error test */ && mismatch == 0) {
-						err = adjustErrorOutput(stderr.toString().trim());
+						err = adjustErrorOutput(stderr.toString().trim(), className);
 						if (!errorStringMatch(expectedErrorString, err)) {
 							mismatch = JavacTestOptions.MismatchType.ErrorOutputMismatch;
 						}
@@ -2714,6 +2796,7 @@ protected void runJavac(
 				e.printStackTrace();
 				mismatch = JavacTestOptions.MismatchType.JavaNotLaunched;
 			}
+			numRunJavacTests++;
 			handleMismatch(compiler, testName, testFiles, expectedCompilerLog, expectedOutputString,
 					expectedErrorString, compilerLog, output, err, excuse, mismatch);
 		}
@@ -2763,6 +2846,7 @@ void handleMismatch(JavacCompiler compiler, String testName, String[] testFiles,
 		JavacTestOptions.Excuse excuse, int mismatch) {
 	if (mismatch != 0) {
 		if (excuse != null && excuse.clears(mismatch)) {
+			recordBugHit(excuse);
 			excuse = null;
 		} else {
 			System.err.println("----------------------------------------");
@@ -2824,10 +2908,13 @@ void handleMismatch(JavacCompiler compiler, String testName, String[] testFiles,
 	}
 }
 
-private String adjustErrorOutput(String error) {
+private String adjustErrorOutput(String error, String className) {
 	// VerifyTests performs an explicit e.printStackTrace() which has slightly different format
 	// from a stack trace written directly by a dying JVM (during javac testing), adjust if needed:
-	final String excPrefix = "Exception in thread \"main\" ";
+	String excPrefix = "Exception in thread \"main\" ";
+	if (error.startsWith(excPrefix))
+		return error.substring(excPrefix.length())+'\n';
+	excPrefix = "Error: LinkageError occurred while loading main class "+className+"\n\t";
 	if (error.startsWith(excPrefix))
 		return error.substring(excPrefix.length())+'\n';
 	return error;
@@ -3650,7 +3737,7 @@ protected void runNegativeTest(boolean skipJavac, JavacTestOptions javacTestOpti
 			}
 		}
 		// javac part
-		if (RUN_JAVAC && javacTestOptions != JavacTestOptions.SKIP) {
+		if (shouldRunJavac() && javacTestOptions != JavacTestOptions.SKIP) {
 			runJavac(testFiles, expectingCompilerErrors, expectedCompilerLog,
 					expectedJavacOutputString, expectedErrorString, shouldFlushOutputDirectory,
 					javacTestOptions, vmArguments, classLibraries, libsOnModulePath);
@@ -4102,79 +4189,91 @@ protected void runNegativeTest(
 		// javac options
 		javacTestOptions /* javac test options */);
 }
+	protected boolean shouldRunJavac() {
+		return RUN_JAVAC || (RUN_JAVAC_OPT_IN && this.runJavacOptIn);
+	}
 	@Override
 	protected void setUp() throws Exception {
 		System.out.println(this.getClass().getName()+'.'+ getName());
+		if (getClass().getAnnotation(RunJavac.class) != null) {
+			this.runJavacOptIn = true;
+		}
 		super.setUp();
 		if (this.verifier == null) {
 			this.verifier = new TestVerifier(true);
 			this.createdVerifier = true;
 		}
-		if (RUN_JAVAC) {
-			// WORK make all needed inits once and for all
-			if (isFirst()) {
-				if (javacFullLog == null) {
-					// One time initialization of javac related concerns
-					// compute command lines and extract javac version
-					JAVAC_OUTPUT_DIR = new File(JAVAC_OUTPUT_DIR_NAME);
-					// WORK simplify jdk.root out
-					String jdkRootDirectory = System.getProperty("jdk.root");
-					if (jdkRootDirectory == null)
-						jdkRootDirPath = (new Path(Util.getJREDirectory())).removeLastSegments(1);
-					else
-						jdkRootDirPath = new Path(jdkRootDirectory);
+		if (shouldRunJavac()) {
+			setupJavac();
+		}
+	}
 
-					StringBuilder cmdLineHeader = new StringBuilder(jdkRootDirPath.
-							append("bin").append(JAVA_NAME).toString()); // PREMATURE replace JAVA_NAME and JAVAC_NAME with locals? depends on potential reuse
-					javaCommandLineHeader = cmdLineHeader.toString();
-					cmdLineHeader = new StringBuilder(jdkRootDirPath.
-							append("bin").append(JAVAC_NAME).toString());
-					cmdLineHeader.append(" -classpath . ");
-					  // start with the current directory which contains the source files
-					String version = JavacCompiler.getVersion(cmdLineHeader.toString());
-					cmdLineHeader.append(" -d ");
-					cmdLineHeader.append(JAVAC_OUTPUT_DIR_NAME.indexOf(" ") != -1 ? "\"" + JAVAC_OUTPUT_DIR_NAME + "\"" : JAVAC_OUTPUT_DIR_NAME);
-					cmdLineHeader.append(" -source 1.5 -deprecation -Xlint "); // enable recommended warnings
-					// WORK new javac system does not do that... reconsider
-					// REVIEW consider enabling all warnings instead? Philippe does not see
-					//        this as ez to use (too many changes in logs)
-					javacCommandLineHeader = cmdLineHeader.toString();
-					new File(Util.getOutputDirectory()).mkdirs();
-					// TODO maxime check why this happens to miss in some cases
-					// WORK if we keep a full log, it should not mix javac versions...
-					javacFullLogFileName = Util.getOutputDirectory() +	File.separatorChar +
-                    							version.replace(' ', '_') + "_" +
-                    					    (new SimpleDateFormat("yyyyMMdd_HHmmss")).format(new Date()) +
-                    					    ".txt";
-					javacFullLog =
-					  	new PrintWriter(new FileOutputStream(javacFullLogFileName)); // static that is initialized once, closed at process end
-					javacFullLog.println(version); // so that the contents is self sufficient
-					System.out.println("***************************************************************************");
-					System.out.println("* Sun Javac compiler output archived into file:");
-					System.out.println("* " + javacFullLogFileName);
-					System.out.println("***************************************************************************");
-					javacCompilers = new ArrayList<>();
-					String jdkRoots = System.getProperty("jdk.roots");
-					if (jdkRoots == null) {
-						javacCompilers.add(new JavacCompiler(jdkRootDirPath.toString()));
-					} else {
-						StringTokenizer tokenizer = new StringTokenizer(jdkRoots, File.pathSeparator);
-						while (tokenizer.hasMoreTokens()) {
-							javacCompilers.add(new JavacCompiler(tokenizer.nextToken()));
-						}
+	private void setupJavac() throws Exception {
+		// WORK make all needed inits once and for all
+		if (isFirst()) {
+			if (javacFullLog == null) {
+				// One time initialization of javac related concerns
+				// compute command lines and extract javac version
+				JAVAC_OUTPUT_DIR = new File(JAVAC_OUTPUT_DIR_NAME);
+				// WORK simplify jdk.root out
+				String jdkRootDirectory = System.getProperty("jdk.root");
+				if (jdkRootDirectory == null) {
+					jdkRootDirPath = (new Path(Util.getJREDirectory())); // requires java >= 9
+				} else {
+					jdkRootDirPath = new Path(jdkRootDirectory);
+				}
+
+				StringBuilder cmdLineHeader = new StringBuilder(jdkRootDirPath.
+						append("bin").append(JAVA_NAME).toString()); // PREMATURE replace JAVA_NAME and JAVAC_NAME with locals? depends on potential reuse
+				javaCommandLineHeader = cmdLineHeader.toString();
+				cmdLineHeader = new StringBuilder(jdkRootDirPath.
+						append("bin").append(JAVAC_NAME).toString());
+				String version = JavacCompiler.getVersion(cmdLineHeader.toString());
+				cmdLineHeader.append(" -classpath . ");
+				  // start with the current directory which contains the source files
+				cmdLineHeader.append(" -d ");
+				cmdLineHeader.append(JAVAC_OUTPUT_DIR_NAME.indexOf(" ") != -1 ? "\"" + JAVAC_OUTPUT_DIR_NAME + "\"" : JAVAC_OUTPUT_DIR_NAME);
+				String firstSupportedVersion = CompilerOptions.getFirstSupportedJavaVersion();
+				cmdLineHeader.append(" -source " + firstSupportedVersion + " -deprecation -Xlint "); // enable recommended warnings
+				// WORK new javac system does not do that... reconsider
+				// REVIEW consider enabling all warnings instead? Philippe does not see
+				//        this as ez to use (too many changes in logs)
+				javacCommandLineHeader = cmdLineHeader.toString();
+				new File(Util.getOutputDirectory()).mkdirs();
+				// TODO maxime check why this happens to miss in some cases
+				// WORK if we keep a full log, it should not mix javac versions...
+				javacFullLogFileName = Util.getOutputDirectory() +	File.separatorChar +
+		        							version.replace(' ', '_') + "_" +
+		        					    (new SimpleDateFormat("yyyyMMdd_HHmmss")).format(new Date()) +
+		        					    ".txt";
+				javacFullLog =
+				  	new PrintWriter(new FileOutputStream(javacFullLogFileName)); // static that is initialized once, closed at process end
+				javacFullLog.println(version); // so that the contents is self sufficient
+				System.out.println("***************************************************************************");
+				System.out.println("* OpenJDK javac compiler "+JavacCompiler.getBuild(javaCommandLineHeader)+" output archived into file:");
+				System.out.println("* " + javacFullLogFileName);
+				System.out.println("***************************************************************************");
+				javacCompilers = new ArrayList<>();
+				String jdkRoots = System.getProperty("jdk.roots");
+				if (jdkRoots == null) {
+					javacCompilers.add(new JavacCompiler(jdkRootDirPath.toString()));
+				} else {
+					StringTokenizer tokenizer = new StringTokenizer(jdkRoots, File.pathSeparator);
+					while (tokenizer.hasMoreTokens()) {
+						javacCompilers.add(new JavacCompiler(tokenizer.nextToken()));
 					}
 				}
-				// per class initialization
-				CURRENT_CLASS_NAME = getClass().getName();
-				dualPrintln("***************************************************************************");
-				System.out.print("* Comparison with Sun Javac compiler for class ");
-				dualPrintln(CURRENT_CLASS_NAME.substring(CURRENT_CLASS_NAME.lastIndexOf('.')+1) +
-						" (" + TESTS_COUNTERS.get(CURRENT_CLASS_NAME) + " tests)");
-				System.out.println("***************************************************************************");
-				DIFF_COUNTERS[0] = 0;
-				DIFF_COUNTERS[1] = 0;
-				DIFF_COUNTERS[2] = 0;
 			}
+			// per class initialization
+			CURRENT_CLASS_NAME = getClass().getName();
+			dualPrintln("***************************************************************************");
+			System.out.print("* Comparison with OpenJDK javac compiler for class ");
+			dualPrintln(CURRENT_CLASS_NAME.substring(CURRENT_CLASS_NAME.lastIndexOf('.')+1) +
+					" (" + TESTS_COUNTERS.get(CURRENT_CLASS_NAME) + " tests)");
+			System.out.println("***************************************************************************");
+			DIFF_COUNTERS[0] = 0;
+			DIFF_COUNTERS[1] = 0;
+			DIFF_COUNTERS[2] = 0;
 		}
 	}
 
@@ -4198,12 +4297,14 @@ protected void runNegativeTest(
 			Util.flushDirectoryContent(libDir);
 		}
 		super.tearDown();
-		if (RUN_JAVAC) {
+		if (shouldRunJavac()) {
 			if (JAVAC_OUTPUT_DIR.exists()) {
 				Util.flushDirectoryContent(JAVAC_OUTPUT_DIR);
 			}
 			printJavacResultsSummary();
+			javacUsePathOption(" -classpath ");
 		}
+		this.runJavacOptIn = false;
 	}
 	/**
 	 * Returns the OS path to the directory that contains this plugin.
@@ -4225,5 +4326,44 @@ protected void runNegativeTest(
 		options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.ENABLED);
 		options.put(CompilerOptions.OPTION_ReportPreviewFeatures, CompilerOptions.IGNORE);
 		return options;
+	}
+
+	private static void recordBugHit(JavacTestOptions.Excuse excuse) {
+		if (excuse instanceof JavacTestOptions.JavacHasABug)
+			javacBugs.add(excuse);
+		else if (excuse instanceof JavacTestOptions.EclipseHasABug)
+			ecjBugs.add(excuse);
+	}
+
+	public static void printRunJavacStats() {
+		if (RUN_JAVAC || RUN_JAVAC_OPT_IN) {
+			System.out.println("Num tests with run.javac enabled: "+numRunJavacTests);
+			System.out.println("Num tests triggering a javac bug: "+javacBugs.size());
+			printBugConstants(javacBugs, JavacTestOptions.JavacHasABug.class);
+			System.out.println("Num tests triggering an ecj bug : "+ecjBugs.size());
+			printBugConstants(ecjBugs, JavacTestOptions.EclipseHasABug.class);
+		}
+	}
+
+	private static void printBugConstants(Set<JavacTestOptions.Excuse> bugs, Class<? extends JavacTestOptions.Excuse> clazz) {
+		List<String> bugNames = new ArrayList<>();
+		bugs: for (JavacTestOptions.Excuse bug : bugs) {
+			for (Class<?> aClazz : new Class<?>[] { clazz, JavacTestOptions.Excuse.class }) {
+				for (Field field : aClazz.getDeclaredFields()) {
+					if ((field.getModifiers() & Modifier.STATIC) != 0) {
+						try {
+							if (bug == field.get(null)) {
+								bugNames.add(field.getName());
+								continue bugs;
+							}
+						} catch (IllegalArgumentException | IllegalAccessException e) {
+							// ignore
+						}
+					}
+				}
+			}
+			bugNames.add("\tunknown excuse "+bug);
+		}
+		bugNames.stream().sorted().forEach(s -> System.out.println("\t"+s));
 	}
 }

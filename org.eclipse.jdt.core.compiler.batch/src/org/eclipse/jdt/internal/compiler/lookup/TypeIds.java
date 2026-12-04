@@ -151,7 +151,8 @@ public interface TypeIds {
 	// Java 14 preview
 	final int T_JavaLangRecord = 93;
 
-	final int T_JdkInternalPreviewFeature = 94;
+	// new in 2025-09 to identify another known @Inject annotation
+	final int T_JakartaInjectInject = 94;
 
 	// If you add new type id, make sure to bump up T_LastWellKnownTypeId if there is a cross over.
 	final int T_LastWellKnownTypeId = 128;
@@ -289,6 +290,8 @@ public interface TypeIds {
 	/** Mark the type as notowning-annotation for resource analysis. */
 	final int BitNotOwningAnnotation = 4096;
 
+	final int BitAnyOwningAnnotation = BitOwningAnnotation | BitNotOwningAnnotation;
+
 	/**
 	 * Set of type bits that should be inherited by any sub types.
 	 */
@@ -296,5 +299,19 @@ public interface TypeIds {
 
 	public static int getCategory(int typeId) {
 		return typeId == TypeIds.T_double || typeId == TypeIds.T_long ? 2 : 1;
+	}
+
+	public static int box2primitive(int id) {
+		return switch (id) {
+			case T_JavaLangBoolean -> T_boolean;
+			case T_JavaLangByte -> T_byte;
+			case T_JavaLangCharacter -> T_char;
+			case T_JavaLangShort -> T_short;
+			case T_JavaLangInteger -> T_int;
+			case T_JavaLangLong -> T_long;
+			case T_JavaLangFloat -> T_float;
+			case T_JavaLangDouble -> T_double;
+			default -> -1;
+		};
 	}
 }

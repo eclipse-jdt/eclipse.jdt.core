@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2020 IBM Corporation and others.
+ * Copyright (c) 2000, 2024 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -20,7 +20,6 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.List;
-
 import org.eclipse.jdt.core.tests.util.Util;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 
@@ -115,18 +114,14 @@ public String[] getCommandLine() {
 		if (vmVersion < ClassFileConstants.JDK13) { // FailOverToOldVerifier deprecated from 13
 			commandLine.add("-XX:-FailOverToOldVerifier");
 		}
-		if (vmVersion >= ClassFileConstants.JDK1_6) {
-			commandLine.add("-Xverify:all");
-		}
-		if (vmVersion >= ClassFileConstants.JDK1_7) {
-			commandLine.add("-XX:+UnlockExperimentalVMOptions");
-		}
+		commandLine.add("-Xverify:all");
+		commandLine.add("-XX:+UnlockExperimentalVMOptions");
 	}
 
 	// debug mode
 	if (this.debugPort != -1) {
-		addXdebug(commandLine);
-		commandLine.add("-Xnoagent");
+		addDebugOptions(commandLine);
+		addXnoagent(commandLine);
 		// commandLine.add("-Djava.compiler=NONE");
 		commandLine.add(
 			"-Xrunjdwp:transport=dt_socket,address=" +
@@ -190,15 +185,14 @@ public String[] getCommandLine() {
 
 	return result;
 }
-protected void addXdebug(List<String> commandLine) {
-	long vmVersion = Util.getMajorMinorVMVersion();
-	addXdebug(commandLine, vmVersion);
+
+private void addXnoagent(List<String> commandLine) {
+    long vmVersion = Util.getMajorMinorVMVersion();
+    if (vmVersion != -1 && vmVersion < ClassFileConstants.JDK22) {
+        commandLine.add("-Xnoagent");
+    }
 }
-private void addXdebug(List<String> commandLine, long vmVersion) {
-	if (vmVersion != -1 && vmVersion < ClassFileConstants.JDK22) {
-		commandLine.add("-Xdebug");
-	}
-}
+
 /**
  * Sets the name of the batch file used to launch the VM.
  * When this option is set, the launcher writes the command line to the given batch file,

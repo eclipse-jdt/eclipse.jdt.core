@@ -16,7 +16,10 @@ package org.eclipse.jdt.internal.compiler.ast;
 import org.eclipse.jdt.internal.compiler.ASTVisitor;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.Constant;
-import org.eclipse.jdt.internal.compiler.lookup.*;
+import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
+import org.eclipse.jdt.internal.compiler.lookup.ClassScope;
+import org.eclipse.jdt.internal.compiler.lookup.Scope;
+import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
 
 public class JavadocArgumentExpression extends Expression {
 	public char[] token;
@@ -49,13 +52,7 @@ public class JavadocArgumentExpression extends Expression {
 				if (this.resolvedType == null) {
 					return null;
 				}
-				if (typeRef instanceof SingleTypeReference &&
-						this.resolvedType.leafComponentType().enclosingType() != null &&
-						scope.compilerOptions().complianceLevel <= ClassFileConstants.JDK1_4) {
-					scope.problemReporter().javadocInvalidMemberTypeQualification(this.sourceStart, this.sourceEnd, scope.getDeclarationModifiers());
-					// https://bugs.eclipse.org/bugs/show_bug.cgi?id=228648
-					// do not return now but report unresolved reference as expected depending on compliance settings
-				} else if (typeRef instanceof QualifiedTypeReference) {
+				if (typeRef instanceof QualifiedTypeReference) {
 					TypeBinding enclosingType = this.resolvedType.leafComponentType().enclosingType();
 					if (enclosingType != null) {
 						// https://bugs.eclipse.org/bugs/show_bug.cgi?id=233187

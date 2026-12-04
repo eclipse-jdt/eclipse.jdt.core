@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2021 IBM Corporation and others.
+ * Copyright (c) 2000, 2024 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -22,6 +22,7 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.lookup;
 
+import java.util.Arrays;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.ast.ASTNode;
 import org.eclipse.jdt.internal.compiler.ast.Wildcard;
@@ -63,13 +64,11 @@ public class CaptureBinding extends TypeVariableBinding {
 			this.environment.typeSystem.cacheDerivedType(this, unannotated, this);
 			// propagate from wildcard to capture - use super version, because our own method propagates type annotations in the opposite direction:
 			super.setTypeAnnotations(wildcard.getTypeAnnotations(), wildcard.environment.globalOptions.isAnnotationBasedNullAnalysisEnabled);
-			if (wildcard.hasNullTypeAnnotations())
-				this.tagBits |= TagBits.HasNullTypeAnnotation;
+			this.tagBits |= wildcard.tagBits & (TagBits.HasNullTypeAnnotation|TagBits.HasMissingType);
+			this.tagBits |= wildcard.nullTagBitsFromErasedObjectBound;
 		} else {
 			computeId(this.environment);
-			if(wildcard.hasNullTypeAnnotations()) {
-				this.tagBits |= (wildcard.tagBits & TagBits.AnnotationNullMASK) | TagBits.HasNullTypeAnnotation;
-			}
+			this.tagBits |= wildcard.tagBits & (TagBits.AnnotationNullMASK|TagBits.HasNullTypeAnnotation|TagBits.HasMissingType);
 		}
 	}
 
@@ -164,7 +163,6 @@ public class CaptureBinding extends TypeVariableBinding {
 	 * {@code X<U, V extends X<U, V>>, capture(X<E,?>) = X<E,capture>,} where {@code capture extends X<E,capture>}
 	 */
 	public void initializeBounds(Scope scope, ParameterizedTypeBinding capturedParameterizedType) {
-		boolean is18plus = scope.compilerOptions().complianceLevel >= ClassFileConstants.JDK1_8;
 		TypeVariableBinding wildcardVariable = this.wildcard.typeVariable();
 		if (wildcardVariable == null) {
 			// error resilience when capturing Zork<?>
@@ -173,9 +171,8 @@ public class CaptureBinding extends TypeVariableBinding {
 			switch (this.wildcard.boundKind) {
 				case Wildcard.EXTENDS :
 					// still need to capture bound supertype as well so as not to expose wildcards to the outside (111208)
-					TypeBinding capturedWildcardBound = is18plus
-							? originalWildcardBound // as spec'd
-							: originalWildcardBound.capture(scope, this.start, this.end); // for compatibility with old behavior at 1.7-
+					TypeBinding capturedWildcardBound = originalWildcardBound; // as spec'd
+
 					if (originalWildcardBound.isInterface()) {
 						this.setSuperClass(scope.getJavaLangObject());
 						this.setSuperInterfaces(new ReferenceBinding[] { (ReferenceBinding) capturedWildcardBound });
@@ -208,6 +205,12 @@ public class CaptureBinding extends TypeVariableBinding {
 			}
 			return;
 		}
+		// JLS 5.1.10
+		//   Let G name a generic type declaration (§8.1.2, §9.1.2) with n type parameters A1,...,An with corresponding bounds U1,...,Un.
+		// our equivalents:
+		//   G = capturedParameterizedType.type
+		//   Ai = wildcardVariable
+		//   Ui = wildcardVariable.superclass & wildcardVariable.superInterfaces()
 		ReferenceBinding originalVariableSuperclass = wildcardVariable.superclass;
 		ReferenceBinding substitutedVariableSuperclass = (ReferenceBinding) Scope.substitute(capturedParameterizedType, originalVariableSuperclass);
 		// prevent cyclic capture: given X<T>, capture(X<? extends T> could yield a circular type
@@ -215,6 +218,13 @@ public class CaptureBinding extends TypeVariableBinding {
 
 		ReferenceBinding[] originalVariableInterfaces = wildcardVariable.superInterfaces();
 		ReferenceBinding[] substitutedVariableInterfaces = Scope.substitute(capturedParameterizedType, originalVariableInterfaces);
+		// Re-entrant/incomplete source-type completion: during a hierarchy walk (e.g. search/MatchLocator,
+		// selection, code assist) capture may be requested before the wildcard variable's bounds are resolved,
+		// so superInterfaces() (and hence the substituted array) can be null. Mirror the sibling guard in
+		// TypeVariableBinding#internalBoundCheck ("if (this.superclass == null) return OK;") by falling back to
+		// no interfaces rather than dereferencing null.
+		if (substitutedVariableInterfaces == null)
+			substitutedVariableInterfaces = originalVariableInterfaces != null ? originalVariableInterfaces : Binding.NO_SUPERINTERFACES;
 		if (substitutedVariableInterfaces != originalVariableInterfaces) {
 			// prevent cyclic capture: given X<T>, capture(X<? extends T> could yield a circular type
 			for (int i = 0, length = substitutedVariableInterfaces.length; i < length; i++) {
@@ -222,42 +232,62 @@ public class CaptureBinding extends TypeVariableBinding {
 			}
 		}
 		// no substitution for wildcard bound (only formal bounds from type variables are to be substituted: 104082)
-		TypeBinding originalWildcardBound = this.wildcard.bound;
+		TypeBinding wildcardBound = this.wildcard.bound;
 
 		switch (this.wildcard.boundKind) {
 			case Wildcard.EXTENDS :
-				// still need to capture bound supertype as well so as not to expose wildcards to the outside (111208)
-				TypeBinding capturedWildcardBound = is18plus
-							? originalWildcardBound // as spec'd
-							: originalWildcardBound.capture(scope, this.start, this.end); // for compatibility with old behavior at 1.7-
-				if (originalWildcardBound.isInterface()) {
-					this.setSuperClass(substitutedVariableSuperclass);
-					// merge wildcard bound into variable superinterfaces using glb
-					if (substitutedVariableInterfaces == Binding.NO_SUPERINTERFACES) {
-						this.setSuperInterfaces(new ReferenceBinding[] { (ReferenceBinding) capturedWildcardBound });
-					} else {
-						int length = substitutedVariableInterfaces.length;
-						System.arraycopy(substitutedVariableInterfaces, 0, substitutedVariableInterfaces = new ReferenceBinding[length+1], 1, length);
-						substitutedVariableInterfaces[0] =  (ReferenceBinding) capturedWildcardBound;
-						this.setSuperInterfaces(Scope.greaterLowerBound(substitutedVariableInterfaces));
-					}
-				} else {
-					// the wildcard bound should be a subtype of variable superclass
-					// it may occur that the bound is less specific, then consider glb (202404)
-					if (capturedWildcardBound.isArrayType() || TypeBinding.equalsEquals(capturedWildcardBound, this)) {
-						this.setSuperClass(substitutedVariableSuperclass);
-					} else {
-						this.setSuperClass((ReferenceBinding) capturedWildcardBound);
-						if (this.superclass.isSuperclassOf(substitutedVariableSuperclass)) {
-							this.setSuperClass(substitutedVariableSuperclass);
-						}
-						// TODO: there are cases were we need to compute glb(capturedWildcardBound, substitutedVariableSuperclass)
-						//       but then when glb (perhaps triggered inside setFirstBound()) fails, how to report the error??
-					}
-					this.setSuperInterfaces(substitutedVariableInterfaces);
+				// JLS:
+				//   If Ti is a wildcard type argument of the form ? extends Bi, then
+				//     Si is a fresh type variable
+				//     - whose upper bound is glb(Bi, Ui[A1:=S1,...,An:=Sn])
+				//     - and whose lower bound is the null type.
+				// our equivalents:
+				//   Ti = this.wildcard
+				//   Si = this
+				//   Bi = wildcardBound
+				//   substitution [A1:=S1,...,An:=Sn] = substitute(capturedParameterizedType, X)
+				//   upper bound = Bi & subst(wildcardVariable.superclass) & subst(wildcardVariable.superInterfaces)
+				//               = wildcardBound & substitutedVariableSuperclass & substitutedVariableInteraces
+				// minimize this intersection using glb and distribute it into this.superclass & this.superInterfaces:
+				TypeBinding[] allBounds;
+				int ifcLen = substitutedVariableInterfaces.length;
+				if (wildcardBound instanceof ReferenceBinding) {
+					allBounds = Arrays.copyOf(substitutedVariableInterfaces, ifcLen + 2);
+					allBounds[ifcLen+1] = wildcardBound;
+				} else { // ignoring non-ReferenceBinding wildcardBound (ArrayBinding?), will be set as firstBound only
+					allBounds = Arrays.copyOf(substitutedVariableInterfaces, ifcLen + 1);
 				}
-				this.setFirstBound(capturedWildcardBound);
-				if ((capturedWildcardBound.tagBits & TagBits.HasTypeVariable) == 0)
+				allBounds[ifcLen] = substitutedVariableSuperclass;
+				TypeBinding[] fullGlb = Scope.greaterLowerBound(allBounds, scope, scope.environment());
+				if (fullGlb != null) {
+					// optimistically split the fullGlb into one superClass plus n interfaces
+					ReferenceBinding superClass = scope.getJavaLangObject();
+					ReferenceBinding[] interfaces = new ReferenceBinding[fullGlb.length];
+					int j=0;
+					for (int i=0; i < fullGlb.length; i++) {
+						if (fullGlb[i] instanceof ReferenceBinding ref) {
+							if (ref.isInterface())
+								interfaces[j++] = ref;
+							else
+								superClass = ref;
+						}
+					}
+					setSuperClass(superClass);
+					if (j != fullGlb.length)
+						interfaces = Arrays.copyOf(interfaces, j);
+					setSuperInterfaces(interfaces);
+				} else {
+					// if glb is null, this capture type is uninhabitable.
+					// opportunistically use weaker check to determine the stronger bound,
+					// just so we give more interesting follow-up errors, if any.
+					if (wildcardBound.original().isCompatibleWith(substitutedVariableSuperclass.original()))
+						setSuperClass((ReferenceBinding) wildcardBound);
+					else
+						setSuperClass(substitutedVariableSuperclass);
+					setSuperInterfaces(substitutedVariableInterfaces);
+				}
+				this.setFirstBound(wildcardBound);
+				if ((wildcardBound.tagBits & TagBits.HasTypeVariable) == 0)
 					this.tagBits &= ~TagBits.HasTypeVariable;
 				break;
 			case Wildcard.UNBOUND :
@@ -273,21 +303,25 @@ public class CaptureBinding extends TypeVariableBinding {
 				break;
 			case Wildcard.SUPER :
 				this.setSuperClass(substitutedVariableSuperclass);
-				if (TypeBinding.equalsEquals(wildcardVariable.firstBound, substitutedVariableSuperclass) || TypeBinding.equalsEquals(originalWildcardBound, substitutedVariableSuperclass)) {
+				if (TypeBinding.equalsEquals(wildcardVariable.firstBound, substitutedVariableSuperclass) || TypeBinding.equalsEquals(wildcardBound, substitutedVariableSuperclass)) {
 					this.setFirstBound(substitutedVariableSuperclass);
 				}
 				this.setSuperInterfaces(substitutedVariableInterfaces);
-				this.lowerBound = originalWildcardBound;
-				if ((originalWildcardBound.tagBits & TagBits.HasTypeVariable) == 0)
+				this.lowerBound = wildcardBound;
+				if ((wildcardBound.tagBits & TagBits.HasTypeVariable) == 0)
 					this.tagBits &= ~TagBits.HasTypeVariable;
 				break;
 		}
 		if(scope.environment().usesNullTypeAnnotations()) {
 			evaluateNullAnnotations(scope, null);
 		}
+		if (this.compatibleCache != null) {
+			this.compatibleCache.clear(); // any checks during initialization may have produced bogus results, get rid of them now
+		}
 	}
+
 	@Override
-	public ReferenceBinding upwardsProjection(Scope scope, TypeBinding[] mentionedTypeVariables) {
+	public TypeBinding upwardsProjection(Scope scope, TypeBinding[] mentionedTypeVariables) {
 		if (enterRecursiveProjectionFunction()) {
 			try {
 				for (TypeBinding mentionedTypeVariable : mentionedTypeVariables) {
@@ -295,7 +329,7 @@ public class CaptureBinding extends TypeVariableBinding {
 						TypeBinding upperBoundForProjection = this.upperBoundForProjection();
 						if (upperBoundForProjection == null)
 							upperBoundForProjection = scope.getJavaLangObject();
-						return ((ReferenceBinding)upperBoundForProjection).upwardsProjection(scope, mentionedTypeVariables);
+						return upperBoundForProjection.upwardsProjection(scope, mentionedTypeVariables);
 					}
 				}
 				return this;
@@ -538,13 +572,13 @@ public class CaptureBinding extends TypeVariableBinding {
 	}
 
 	@Override
-	public ReferenceBinding downwardsProjection(Scope scope, TypeBinding[] mentionedTypeVariables) {
-		ReferenceBinding result = null;
+	public TypeBinding downwardsProjection(Scope scope, TypeBinding[] mentionedTypeVariables) {
+		TypeBinding result = null;
 		if (enterRecursiveProjectionFunction()) {
 			for (TypeBinding mentionedTypeVariable : mentionedTypeVariables) {
 				if (TypeBinding.equalsEquals(this, mentionedTypeVariable)) {
 					if (this.lowerBound != null) {
-						result = (ReferenceBinding) this.lowerBound.downwardsProjection(scope, mentionedTypeVariables);
+						result = this.lowerBound.downwardsProjection(scope, mentionedTypeVariables);
 					}
 					break;
 				}
@@ -572,6 +606,13 @@ public class CaptureBinding extends TypeVariableBinding {
 				System.arraycopy(derived, 0, derived = new TypeBinding[count], 0, count);
 		}
 		return derived;
+	}
+
+	@Override
+	public int typeArgumentDepth() {
+		if (this.wildcard != null)
+			return this.wildcard.typeArgumentDepth();
+		return 1;
 	}
 
 	@Override

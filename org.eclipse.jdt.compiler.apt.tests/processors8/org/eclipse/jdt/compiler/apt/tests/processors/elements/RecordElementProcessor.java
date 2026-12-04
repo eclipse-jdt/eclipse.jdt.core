@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2020, 2023 IBM Corporation.
+ * Copyright (c) 2020, 2026 IBM Corporation.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -17,8 +17,7 @@ package org.eclipse.jdt.compiler.apt.tests.processors.elements;
 import static org.junit.Assert.fail;
 
 import java.io.IOException;
-import java.lang.reflect.InvocationTargetException;
-import java.lang.reflect.Method;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -26,7 +25,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
-
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedAnnotationTypes;
@@ -45,7 +43,6 @@ import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
-
 import org.eclipse.jdt.internal.compiler.apt.dispatch.BaseProcessingEnvImpl;
 
 @SupportedAnnotationTypes("*")
@@ -82,34 +79,12 @@ public class RecordElementProcessor extends BaseElementProcessor {
 					super.reportSuccess();
 				}
 			} catch (AssertionFailedError e) {
-				super.reportError(getExceptionStackTrace(e));
+				super.reportError(e);
 			} catch (Throwable e) {
 				e.printStackTrace();
 			}
 		}
 		return false;
-	}
-
-	private boolean invokeTestMethods(Map<String, String> options) throws Throwable {
-		Method testMethod = null;
-		Set<String> keys = options.keySet();
-		boolean testsFound = false;
-		for (String option : keys) {
-			if (option.startsWith("test")) {
-				try {
-					testMethod = this.getClass().getDeclaredMethod(option, new Class[0]);
-					if (testMethod != null) {
-						testsFound = true;
-						testMethod.invoke(this,  new Object[0]);
-					}
-				} catch (InvocationTargetException e) {
-					throw e.getCause();
-				} catch (Exception e) {
-					super.reportError(getExceptionStackTrace(e));
-				}
-			}
-		}
-		return testsFound;
 	}
 
 	public void testAll() throws AssertionFailedError, IOException {
@@ -124,6 +99,7 @@ public class RecordElementProcessor extends BaseElementProcessor {
 		testRecords8();
 		testRecords9();
 		testRecords10();
+		testRecordFieldOrder();
 	}
 
 	public void testPreviewFlagTrue() throws IOException {
@@ -275,6 +251,20 @@ public class RecordElementProcessor extends BaseElementProcessor {
 			}
 		}
 		return null;
+	}
+	public void testRecordFieldOrder() {
+		TypeElement record = find(this.roundEnv.getRootElements(), "Point");
+		assertNotNull("TypeElement for record should not be null", record);
+		List<String> fields = ElementFilter.fieldsIn(record.getEnclosedElements()).stream().map(f -> f.getSimpleName().toString()).collect(Collectors.toList());
+		List<String> componentFields = Arrays.asList("comp_", "comp2_", "comp3_", "comp4_", "comp5_", "comp6_");
+		List<String> staticFields = Arrays.asList("field1", "field2", "field3");
+		assertEquals("Incorrect order of the component fields", componentFields, fields.stream().filter(componentFields::contains).collect(Collectors.toList()));
+		assertEquals("Incorrect order of the static fields", staticFields, fields.stream().filter(staticFields::contains).collect(Collectors.toList()));
+		if (!this.isBinaryMode) {
+			List<String> all = new ArrayList<>(componentFields);
+			all.addAll(staticFields);
+			assertEquals("Incorrect order of the fields", all, fields);
+		}
 	}
 	public void testRecords4a() {
 		Set<? extends Element> elements = roundEnv.getRootElements();
@@ -592,6 +582,15 @@ public class RecordElementProcessor extends BaseElementProcessor {
 		VariableElement var = parameters.get(0);
 		assertEquals("component name incorrect", "i", var.getSimpleName().toString());
 		verifyAnnotations(var, new String[]{"@Marker4()"});
+		asType = var.asType();
+		verifyAnnotations(asType, new String[]{});
+
+		List<VariableElement> fieldsIn = ElementFilter.fieldsIn(enclosedElements);
+		assertEquals("incorrect method", 1, methodsIn.size());
+		VariableElement field = fieldsIn.get(0);
+		verifyAnnotations(field, new String[]{"@Marker4()"});
+		asType = field.asType();
+		verifyAnnotations(asType, new String[]{});
 	}
 	public void testRecordsConstructors() {
 		Set<? extends Element> elements = roundEnv.getRootElements();

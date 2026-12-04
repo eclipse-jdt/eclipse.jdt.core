@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2014, 2022 Mateusz Matela and others.
+ * Copyright (c) 2014, 2026 Mateusz Matela and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -15,7 +15,8 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.formatter;
 
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.*;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.*;
+import static org.eclipse.jdt.internal.formatter.TokenManager.ANY;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -24,90 +25,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Predicate;
-
-import org.eclipse.jdt.core.dom.ASTNode;
-import org.eclipse.jdt.core.dom.ASTVisitor;
-import org.eclipse.jdt.core.dom.Annotation;
-import org.eclipse.jdt.core.dom.AnnotationTypeDeclaration;
-import org.eclipse.jdt.core.dom.AnnotationTypeMemberDeclaration;
-import org.eclipse.jdt.core.dom.AnonymousClassDeclaration;
-import org.eclipse.jdt.core.dom.ArrayAccess;
-import org.eclipse.jdt.core.dom.ArrayCreation;
-import org.eclipse.jdt.core.dom.ArrayInitializer;
-import org.eclipse.jdt.core.dom.ArrayType;
-import org.eclipse.jdt.core.dom.AssertStatement;
-import org.eclipse.jdt.core.dom.Assignment;
-import org.eclipse.jdt.core.dom.Block;
-import org.eclipse.jdt.core.dom.CastExpression;
-import org.eclipse.jdt.core.dom.CatchClause;
-import org.eclipse.jdt.core.dom.ClassInstanceCreation;
-import org.eclipse.jdt.core.dom.ConditionalExpression;
-import org.eclipse.jdt.core.dom.ConstructorInvocation;
-import org.eclipse.jdt.core.dom.CreationReference;
-import org.eclipse.jdt.core.dom.Dimension;
-import org.eclipse.jdt.core.dom.DoStatement;
-import org.eclipse.jdt.core.dom.EmptyStatement;
-import org.eclipse.jdt.core.dom.EnhancedForStatement;
-import org.eclipse.jdt.core.dom.EnumConstantDeclaration;
-import org.eclipse.jdt.core.dom.EnumDeclaration;
-import org.eclipse.jdt.core.dom.ExportsDirective;
-import org.eclipse.jdt.core.dom.Expression;
-import org.eclipse.jdt.core.dom.ExpressionMethodReference;
-import org.eclipse.jdt.core.dom.ExpressionStatement;
-import org.eclipse.jdt.core.dom.FieldDeclaration;
-import org.eclipse.jdt.core.dom.ForStatement;
-import org.eclipse.jdt.core.dom.GuardedPattern;
-import org.eclipse.jdt.core.dom.IfStatement;
-import org.eclipse.jdt.core.dom.ImportDeclaration;
-import org.eclipse.jdt.core.dom.InfixExpression;
+import org.eclipse.jdt.core.dom.*;
 import org.eclipse.jdt.core.dom.InfixExpression.Operator;
-import org.eclipse.jdt.core.dom.InstanceofExpression;
-import org.eclipse.jdt.core.dom.IntersectionType;
-import org.eclipse.jdt.core.dom.LabeledStatement;
-import org.eclipse.jdt.core.dom.LambdaExpression;
-import org.eclipse.jdt.core.dom.MarkerAnnotation;
-import org.eclipse.jdt.core.dom.MemberValuePair;
-import org.eclipse.jdt.core.dom.MethodDeclaration;
-import org.eclipse.jdt.core.dom.MethodInvocation;
-import org.eclipse.jdt.core.dom.ModuleDeclaration;
-import org.eclipse.jdt.core.dom.Name;
-import org.eclipse.jdt.core.dom.NormalAnnotation;
-import org.eclipse.jdt.core.dom.OpensDirective;
-import org.eclipse.jdt.core.dom.PackageDeclaration;
-import org.eclipse.jdt.core.dom.ParameterizedType;
-import org.eclipse.jdt.core.dom.ParenthesizedExpression;
-import org.eclipse.jdt.core.dom.PatternInstanceofExpression;
-import org.eclipse.jdt.core.dom.PostfixExpression;
-import org.eclipse.jdt.core.dom.PrefixExpression;
-import org.eclipse.jdt.core.dom.ProvidesDirective;
-import org.eclipse.jdt.core.dom.RecordDeclaration;
-import org.eclipse.jdt.core.dom.RecordPattern;
-import org.eclipse.jdt.core.dom.ReturnStatement;
-import org.eclipse.jdt.core.dom.SingleMemberAnnotation;
-import org.eclipse.jdt.core.dom.SingleVariableDeclaration;
-import org.eclipse.jdt.core.dom.Statement;
-import org.eclipse.jdt.core.dom.SuperConstructorInvocation;
-import org.eclipse.jdt.core.dom.SuperMethodInvocation;
-import org.eclipse.jdt.core.dom.SuperMethodReference;
-import org.eclipse.jdt.core.dom.SwitchCase;
-import org.eclipse.jdt.core.dom.SwitchExpression;
-import org.eclipse.jdt.core.dom.SwitchStatement;
-import org.eclipse.jdt.core.dom.SynchronizedStatement;
-import org.eclipse.jdt.core.dom.ThrowStatement;
-import org.eclipse.jdt.core.dom.TryStatement;
-import org.eclipse.jdt.core.dom.Type;
-import org.eclipse.jdt.core.dom.TypeDeclaration;
-import org.eclipse.jdt.core.dom.TypeMethodReference;
-import org.eclipse.jdt.core.dom.TypeParameter;
-import org.eclipse.jdt.core.dom.UnionType;
-import org.eclipse.jdt.core.dom.VariableDeclaration;
-import org.eclipse.jdt.core.dom.VariableDeclarationExpression;
-import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
-import org.eclipse.jdt.core.dom.VariableDeclarationStatement;
-import org.eclipse.jdt.core.dom.WhileStatement;
-import org.eclipse.jdt.core.dom.WildcardType;
-import org.eclipse.jdt.core.dom.YieldStatement;
 import org.eclipse.jdt.internal.compiler.parser.ScannerHelper;
+import org.eclipse.jdt.internal.compiler.parser.TerminalToken;
 
 public class SpacePreparator extends ASTVisitor {
 
@@ -215,7 +136,7 @@ public class SpacePreparator extends ASTVisitor {
 		List<Expression> arguments = node.arguments();
 		Token openingParen = null;
 		if (!arguments.isEmpty()) {
-			openingParen = this.tm.firstTokenIn(node, TokenNameLPAREN);
+			openingParen = this.tm.firstTokenAfter(node.getName(), TokenNameLPAREN);
 			if (this.options.insert_space_after_opening_paren_in_enum_constant)
 				openingParen.spaceAfter();
 			handleTokenAfter(arguments.get(arguments.size() - 1), TokenNameRPAREN,
@@ -224,8 +145,8 @@ public class SpacePreparator extends ASTVisitor {
 			// look for empty parenthesis, may not be there
 			int from = this.tm.firstIndexIn(node.getName(), TokenNameIdentifier) + 1;
 			AnonymousClassDeclaration classDeclaration = node.getAnonymousClassDeclaration();
-			int to = classDeclaration != null ? this.tm.firstIndexBefore(classDeclaration, -1)
-					: this.tm.lastIndexIn(node, -1);
+			int to = classDeclaration != null ? this.tm.firstIndexBefore(classDeclaration, ANY)
+					: this.tm.lastIndexIn(node, ANY);
 			for (int i = from; i <= to; i++) {
 				if (this.tm.get(i).tokenType == TokenNameLPAREN) {
 					openingParen = this.tm.get(i);
@@ -257,9 +178,6 @@ public class SpacePreparator extends ASTVisitor {
 
 		List<TypeParameter> typeParameters = node.typeParameters();
 		handleTypeParameters(typeParameters);
-
-		handleToken(node.getName(), TokenNameLBRACE,
-				this.options.insert_space_before_opening_brace_in_record_declaration, false);
 		List<Type> superInterfaces = node.superInterfaceTypes();
 		if (!superInterfaces.isEmpty()) {
 			handleTokenBefore(superInterfaces.get(0), TokenNameimplements, true, true);
@@ -267,7 +185,19 @@ public class SpacePreparator extends ASTVisitor {
 					this.options.insert_space_after_comma_in_superinterfaces);
 		}
 
-		handleRecordComponents(node.recordComponents(), node.getName(), typeParameters);
+		List<? extends ASTNode> components = node.recordComponents();
+		handleRecordComponents(components, node.getName(), typeParameters);
+
+		ASTNode lastBeforeBrace = node.getName();
+		if (!superInterfaces.isEmpty()) {
+			lastBeforeBrace = superInterfaces.get(superInterfaces.size() - 1);
+		} else if (!components.isEmpty()) {
+			lastBeforeBrace = components.get(components.size() - 1);
+		} else if (!typeParameters.isEmpty()) {
+			lastBeforeBrace = typeParameters.get(typeParameters.size() - 1);
+		}
+		handleTokenAfter(lastBeforeBrace, TokenNameLBRACE,
+				this.options.insert_space_before_opening_brace_in_record_declaration, false);
 		return true;
 	}
 
@@ -340,7 +270,7 @@ public class SpacePreparator extends ASTVisitor {
 			this.tm.firstTokenIn(node.getBody(), TokenNameLBRACE).spaceBefore();
 
 		if (node.getReceiverType() != null)
-			this.tm.lastTokenIn(node.getReceiverType(), -1).spaceAfter();
+			this.tm.lastTokenIn(node.getReceiverType(), ANY).spaceAfter();
 
 		List<Type> thrownExceptionTypes = node.thrownExceptionTypes();
 		if (!thrownExceptionTypes.isEmpty()) {
@@ -415,7 +345,7 @@ public class SpacePreparator extends ASTVisitor {
 			List<Annotation> varargsAnnotations = node.varargsAnnotations();
 			if (!varargsAnnotations.isEmpty()) {
 				this.tm.firstTokenIn(varargsAnnotations.get(0), TokenNameAT).spaceBefore();
-				this.tm.lastTokenIn(varargsAnnotations.get(varargsAnnotations.size() - 1), -1).clearSpaceAfter();
+				this.tm.lastTokenIn(varargsAnnotations.get(varargsAnnotations.size() - 1), ANY).clearSpaceAfter();
 			}
 		} else {
 			handleToken(node.getName(), TokenNameIdentifier, true, false);
@@ -483,7 +413,7 @@ public class SpacePreparator extends ASTVisitor {
 	@Override
 	public boolean visit(YieldStatement node) {
 		if (node.getExpression() != null && !node.isImplicit()) {
-			this.tm.firstTokenIn(node, -1).spaceAfter();
+			this.tm.firstTokenIn(node, ANY).spaceAfter();
 		}
 		return true;
 	}
@@ -533,7 +463,7 @@ public class SpacePreparator extends ASTVisitor {
 						this.options.insert_space_after_semicolon_in_try_resources);
 			}
 			// there can be a semicolon after the last resource
-			int index = this.tm.firstIndexAfter(resources.get(resources.size() - 1), -1);
+			int index = this.tm.firstIndexAfter(resources.get(resources.size() - 1), ANY);
 			while (index < this.tm.size()) {
 				Token token = this.tm.get(index++);
 				if (token.tokenType == TokenNameSEMICOLON) {
@@ -657,7 +587,7 @@ public class SpacePreparator extends ASTVisitor {
 						&& ((AnnotationTypeMemberDeclaration) parent).getDefault() == node)
 				|| parent instanceof ArrayInitializer;
 		if (!skipSpaceAfter)
-			this.tm.lastTokenIn(node, -1).spaceAfter();
+			this.tm.lastTokenIn(node, ANY).spaceAfter();
 	}
 
 	@Override
@@ -666,12 +596,8 @@ public class SpacePreparator extends ASTVisitor {
 				this.options.insert_space_after_lambda_arrow);
 		List<VariableDeclaration> parameters = node.parameters();
 		if (node.hasParentheses()) {
-			if (handleEmptyParens(node, this.options.insert_space_between_empty_parens_in_method_declaration)) {
-				handleToken(node, TokenNameLPAREN,
-						this.options.insert_space_before_opening_paren_in_method_declaration, false);
-			} else {
-				handleToken(node, TokenNameLPAREN,
-						this.options.insert_space_before_opening_paren_in_method_declaration,
+			if (!handleEmptyParens(node, this.options.insert_space_between_empty_parens_in_method_declaration)) {
+				handleToken(node, TokenNameLPAREN, false,
 						this.options.insert_space_after_opening_paren_in_method_declaration);
 
 				handleTokenBefore(node.getBody(), TokenNameRPAREN,
@@ -749,7 +675,7 @@ public class SpacePreparator extends ASTVisitor {
 			handleCommas(node.fragments(), this.options.insert_space_before_comma_in_multiple_local_declarations,
 					this.options.insert_space_after_comma_in_multiple_local_declarations);
 		}
-		this.tm.firstTokenAfter(node.getType(), -1).spaceBefore();
+		this.tm.firstTokenAfter(node.getType(), ANY).spaceBefore();
 		return true;
 	}
 
@@ -888,7 +814,7 @@ public class SpacePreparator extends ASTVisitor {
 	public boolean visit(PostfixExpression node) {
 		if (this.options.insert_space_before_postfix_operator || this.options.insert_space_after_postfix_operator) {
 			String operator = node.getOperator().toString();
-			int i = this.tm.firstIndexAfter(node.getOperand(), -1);
+			int i = this.tm.firstIndexAfter(node.getOperand(), ANY);
 			while (!operator.equals(this.tm.toString(i))) {
 				i++;
 			}
@@ -900,7 +826,7 @@ public class SpacePreparator extends ASTVisitor {
 
 	private void handleOperator(String operator, ASTNode nodeAfter, boolean spaceBefore, boolean spaceAfter) {
 		if (spaceBefore || spaceAfter) {
-			int i = this.tm.firstIndexBefore(nodeAfter, -1);
+			int i = this.tm.firstIndexBefore(nodeAfter, ANY);
 			while (!operator.equals(this.tm.toString(i))) {
 				i--;
 			}
@@ -1160,7 +1086,7 @@ public class SpacePreparator extends ASTVisitor {
 		}
 	}
 
-	private void handleToken(ASTNode node, int tokenType, boolean spaceBefore, boolean spaceAfter) {
+	private void handleToken(ASTNode node, TerminalToken tokenType, boolean spaceBefore, boolean spaceAfter) {
 		if (spaceBefore || spaceAfter) {
 			Token token = this.tm.get(this.tm.findIndex(node.getStartPosition(), tokenType, true));
 			// ^not the same as "firstTokenIn(node, tokenType)" - do not assert the token is inside the node
@@ -1168,17 +1094,17 @@ public class SpacePreparator extends ASTVisitor {
 		}
 	}
 
-	private void handleTokenBefore(ASTNode node, int tokenType, boolean spaceBefore, boolean spaceAfter) {
+	private void handleTokenBefore(ASTNode node, TerminalToken tokenType, boolean spaceBefore, boolean spaceAfter) {
 		if (spaceBefore || spaceAfter) {
 			Token token = this.tm.firstTokenBefore(node, tokenType);
 			handleToken(token, spaceBefore, spaceAfter);
 		}
 	}
 
-	private void handleTokenAfter(ASTNode node, int tokenType, boolean spaceBefore, boolean spaceAfter) {
+	private void handleTokenAfter(ASTNode node, TerminalToken tokenType, boolean spaceBefore, boolean spaceAfter) {
 		if (tokenType == TokenNameGREATER) {
 			// there could be ">>" or ">>>" instead, get rid of them
-			int index = this.tm.lastIndexIn(node, -1);
+			int index = this.tm.lastIndexIn(node, ANY);
 			for (int i = index; i < index + 2; i++) {
 				Token token = this.tm.get(i);
 				if (token.tokenType == TokenNameRIGHT_SHIFT || token.tokenType == TokenNameUNSIGNED_RIGHT_SHIFT) {
@@ -1225,7 +1151,7 @@ public class SpacePreparator extends ASTVisitor {
 
 	private void handleSemicolon(ASTNode node) {
 		if (this.options.insert_space_before_semicolon) {
-			Token lastToken = this.tm.lastTokenIn(node, -1);
+			Token lastToken = this.tm.lastTokenIn(node, ANY);
 			if (lastToken.tokenType == TokenNameSEMICOLON)
 				lastToken.spaceBefore();
 		}
@@ -1240,7 +1166,7 @@ public class SpacePreparator extends ASTVisitor {
 
 	private void handleLoopBody(Statement loopBody) {
 		/* space before body statement may be needed if it will stay on the same line */
-		int firstTokenIndex = this.tm.firstIndexIn(loopBody, -1);
+		int firstTokenIndex = this.tm.firstIndexIn(loopBody, ANY);
 		if (!(loopBody instanceof Block) && !(loopBody instanceof EmptyStatement)
 				&& !this.tm.get(firstTokenIndex - 1).isComment()) {
 			this.tm.get(firstTokenIndex).spaceBefore();
@@ -1268,6 +1194,8 @@ public class SpacePreparator extends ASTVisitor {
 					case TokenNameMINUS:
 						if (getNext().tokenType == TokenNameMINUS || getNext().tokenType == TokenNameMINUS_MINUS)
 							token.spaceAfter();
+						break;
+					default:
 						break;
 				}
 				return true;

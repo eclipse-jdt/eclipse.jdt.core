@@ -13,19 +13,33 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.tests.model;
 
-import org.eclipse.core.resources.*;
+import junit.framework.Test;
+import org.eclipse.core.resources.IFile;
+import org.eclipse.core.resources.IFolder;
+import org.eclipse.core.resources.IMarker;
+import org.eclipse.core.resources.IProject;
+import org.eclipse.core.resources.IResource;
+import org.eclipse.core.resources.IResourceChangeEvent;
+import org.eclipse.core.resources.IResourceChangeListener;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.core.runtime.jobs.ISchedulingRule;
-import org.eclipse.jdt.core.*;
-
-import junit.framework.Test;
+import org.eclipse.jdt.core.ICompilationUnit;
+import org.eclipse.jdt.core.IJavaElement;
+import org.eclipse.jdt.core.IJavaModel;
+import org.eclipse.jdt.core.IJavaProject;
+import org.eclipse.jdt.core.IPackageFragment;
+import org.eclipse.jdt.core.IPackageFragmentRoot;
+import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.internal.core.JavaModelManager;
 /**
  * Tests IJavaModel API.
  */
 public class JavaModelTests extends ModifyingResourceTests {
+
+private static final IResourceChangeListener LOG_RESOURCE_DELTA = AbstractJavaModelTests::logDeltaEvent;
 
 public static Test suite() {
 	return buildModelTestSuite(JavaModelTests.class);
@@ -38,6 +52,23 @@ static {
 //	TESTS_NAMES = new String[] { "testFindLineSeparator04" };
 //	TESTS_NUMBERS = new int[] { 100772 };
 //	TESTS_RANGE = new int[] { 83304, -1 };
+}
+
+private boolean wasVerbose;
+
+@Override
+protected void setUp() throws Exception {
+	JavaCore.addPreProcessingResourceChangedListener(LOG_RESOURCE_DELTA, 255 /* all types */);
+	this.wasVerbose = JavaModelManager.VERBOSE;
+	JavaModelManager.VERBOSE = true;
+	super.setUp();
+}
+
+@Override
+protected void tearDown() throws Exception {
+	super.tearDown();
+	JavaModelManager.VERBOSE = this.wasVerbose;
+	JavaCore.removePreProcessingResourceChangedListener(LOG_RESOURCE_DELTA);
 }
 
 public JavaModelTests(String name) {
@@ -297,13 +328,56 @@ public void testContains6() throws CoreException {
  */
 public void testCreatePkgHandleInDifferentProject() throws CoreException {
 	try {
+		ISchedulingRule root = getWorkspace().getRoot();
 		createJavaProject("P1", new String[] {}, "bin");
+		waitForAutoBuild();
 		IFolder folder = createFolder("/P1/lib/x/y");
-		createJavaProject("P2", new String[] {}, new String[] {"/P1/lib"}, "");
+		IJavaProject p2 = createJavaProject("P2", new String[] {}, new String[] {"/P1/lib"}, "");
 		IJavaElement element = JavaCore.create(folder);
 		assertElementEquals(
 			"Unexpected element",
 			"x.y [in /P1/lib [in P2]]",
+			element
+		);
+		IFolder folder2 = createFolder("/P1/lib/x/z");
+		assertElementEquals(
+				"Unexpected element",
+				"x.z [in /P1/lib [in P2]]",
+				JavaCore.create(folder2)
+			);
+		getWorkspace().run(p2.getProject()::close, root, 0, null);
+		waitForAutoBuild();
+		assertElementEquals(
+			"Unexpected element",
+			"<null>", // closed
+			JavaCore.create(folder2)
+		);
+		getWorkspace().run(p2.getProject()::open, root, 0, null);
+		waitForAutoBuild();
+		assertElementEquals(
+				"Unexpected element",
+				"x.z [in /P1/lib [in P2]]", // open again
+				JavaCore.create(folder2)
+			);
+	} finally {
+		deleteProjects(new String[] {"P1", "P2"});
+	}
+}
+
+/*
+ * Ensure that a non-Java-like resource at the root of a classpath entry
+ * defined in a different project resolves to the default package fragment.
+ */
+public void testCreateDefaultPkgHandleInDifferentProject() throws CoreException {
+	try {
+		createJavaProject("P1", new String[] {}, "bin");
+		createFolder("/P1/lib");
+		IFile file = createFile("/P1/lib/readme.txt", "");
+		IJavaProject p2 = createJavaProject("P2", new String[] {}, new String[] {"/P1/lib"}, "");
+		IJavaElement element = JavaModelManager.determineIfOnClasspath(file, p2);
+		assertElementEquals(
+			"Unexpected element",
+			"<default> [in /P1/lib [in P2]]",
 			element
 		);
 	} finally {
@@ -437,23 +511,26 @@ public void testGetJavaProjects2() throws CoreException {
 /*
  * Test retrieving non-Java projects.
  */
-public void testGetNonJavaResources() throws CoreException {
+public void testGetNonJavaResources() throws Exception {
 	try {
 		IJavaModel model = getJavaModel();
 
 		this.createJavaProject("JP", new String[]{}, "");
+		waitForRefreshAndAutoBuild();
 		assertResourceNamesEqual(
 			"Unexpected non-Java resources",
 			"",
 			model.getNonJavaResources());
 
 		createProject("SP1");
+		waitForRefreshAndAutoBuild();
 		assertResourceNamesEqual(
 			"Unexpected non-Java resources after creation of SP1",
 			"SP1",
 			model.getNonJavaResources());
 
 		createProject("SP2");
+		waitForRefreshAndAutoBuild();
 		assertResourceNamesEqual(
 			"Unexpected non-Java resources after creation of SP2",
 			"SP1\n" +
@@ -461,6 +538,7 @@ public void testGetNonJavaResources() throws CoreException {
 			model.getNonJavaResources());
 
 		this.deleteProject("SP1");
+		waitForRefreshAndAutoBuild();
 		assertResourceNamesEqual(
 			"Unexpected non-Java resources after deletion of SP1",
 			"SP2",
@@ -661,6 +739,10 @@ public void testPreProcessingResourceChangedListener04() throws CoreException {
 		JavaCore.removePreProcessingResourceChangedListener(listener);
 		deleteProject("Test");
 	}
+}
+private void waitForRefreshAndAutoBuild() throws Exception {
+	waitForAutoRefresh();
+	waitForAutoBuild();
 }
 }
 

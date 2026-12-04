@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2023 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -14,11 +14,7 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.util;
 
-import java.io.BufferedOutputStream;
-import java.io.ByteArrayInputStream;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.PrintWriter;
@@ -27,6 +23,9 @@ import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -35,9 +34,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.StringTokenizer;
+import java.util.jar.Attributes;
+import java.util.jar.JarFile;
+import java.util.jar.Manifest;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
-
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.ClassFile;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
@@ -46,6 +47,8 @@ import org.eclipse.jdt.internal.compiler.batch.FileSystem.Classpath;
 import org.eclipse.jdt.internal.compiler.batch.Main;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
+import org.eclipse.jdt.internal.compiler.lookup.AnnotationBinding;
+import org.eclipse.jdt.internal.compiler.lookup.Binding;
 import org.eclipse.jdt.internal.compiler.lookup.ExtraCompilerModifiers;
 import org.eclipse.jdt.internal.compiler.lookup.ParameterizedTypeBinding;
 import org.eclipse.jdt.internal.compiler.lookup.ReferenceBinding;
@@ -234,7 +237,6 @@ public class Util implements SuffixConstants {
 		String displayString(Object o);
 	}
 
-	private static final int DEFAULT_WRITING_SIZE = 1024;
 	public final static String UTF_8 = "UTF-8";	//$NON-NLS-1$
 	public static final String LINE_SEPARATOR = System.getProperty("line.separator"); //$NON-NLS-1$
 
@@ -244,6 +246,14 @@ public class Util implements SuffixConstants {
 	 */
 	public static final String COMMA_SEPARATOR = new String(CharOperation.COMMA_SEPARATOR);
 	public static final int[] EMPTY_INT_ARRAY= new int[0];
+
+	/**
+	 * The jar entry path under which JDK expects compiler to place class files for multi-release JARs. See
+	 * https://docs.oracle.com/javase/9/docs/specs/jar/jar.html#multi-release-jar-files.
+	 * <p>
+	 * The value is "META-INF/versions/".
+	 */
+	public static final String METAINF_VERSIONS = "META-INF/versions/"; //$NON-NLS-1$
 
 	/**
 	 * Build all the directories and subdirectories corresponding to the packages names
@@ -361,15 +371,6 @@ public class Util implements SuffixConstants {
 	}
 
 	/**
-	 * Returns the given bytes as a char array using a given encoding (null means platform default).
-	 */
-	public static char[] bytesToChar(byte[] bytes, String encoding) throws IOException {
-
-		return getInputStreamAsCharArray(new ByteArrayInputStream(bytes), encoding);
-
-	}
-
-	/**
 	 * Returns the outer most enclosing type's visibility for the given TypeDeclaration
 	 * and visibility based on compiler options.
 	 */
@@ -407,13 +408,11 @@ public class Util implements SuffixConstants {
 	 * @throws IOException if a problem occured reading the file.
 	 */
 	public static char[] getFileCharContent(File file, String encoding) throws IOException {
-		try (InputStream stream = new FileInputStream(file)) {
-			return getInputStreamAsCharArray(stream, encoding);
-		}
+		return org.eclipse.jdt.internal.compiler.util.Util.getBytesAsCharArray(Files.readAllBytes(file.toPath()), encoding);
 	}
-	private static FileOutputStream getFileOutputStream(boolean generatePackagesStructure, String outputPath, String relativeFileName) throws IOException {
+	private static File getFile(boolean generatePackagesStructure, String outputPath, String relativeFileName) throws IOException {
 		if (generatePackagesStructure) {
-			return new FileOutputStream(new File(buildAllDirectoriesInto(outputPath, relativeFileName)));
+			return new File(buildAllDirectoriesInto(outputPath, relativeFileName));
 		} else {
 			String fileName = null;
 			char fileSeparatorChar = File.separatorChar;
@@ -436,7 +435,7 @@ public class Util implements SuffixConstants {
 					fileName = outputPath + fileSeparator + relativeFileName.substring(indexOfPackageSeparator + 1, length);
 				}
 			}
-			return new FileOutputStream(new File(fileName));
+			return new File(fileName);
 		}
 	}
 
@@ -449,7 +448,6 @@ public class Util implements SuffixConstants {
 	public static byte[] getInputStreamAsByteArray(InputStream input) throws IOException {
 		return input.readAllBytes(); // will have even slighly better performance as of JDK17+ see JDK-8264777
 	}
-
 
 	/**
 	 * Returns the given input stream's first bytes as array.
@@ -477,12 +475,20 @@ public class Util implements SuffixConstants {
 			throws IOException {
 		byte[] byteContents =  getInputStreamAsByteArray(stream);
 
+		return getBytesAsCharArray(byteContents, encoding);
+	}
+
+	public static char[] getBytesAsCharArray(byte[] byteContents, String encoding) {
 		Charset charset;
-		try {
-			charset = Charset.forName(encoding);
-		} catch (IllegalArgumentException e) {
-			// encoding is not supported
+		if (encoding == null) {
 			charset = Charset.defaultCharset();
+		} else {
+			try {
+				charset = Charset.forName(encoding);
+			} catch (IllegalArgumentException e) {
+				// encoding is not supported
+				charset = Charset.defaultCharset();
+			}
 		}
 
 		// check for BOM in encoded byte content
@@ -598,6 +604,29 @@ public class Util implements SuffixConstants {
 		}
 	}
 
+	/**
+	 * Returns whether the given archive is identified as a multi-release JAR.
+	 * The JAR specification requires {@code Multi-Release: true} in the main
+	 * section of the manifest, with the value compared case-insensitively.
+	 *
+	 * @see <a href="https://openjdk.org/jeps/238">JEP 238: Multi-Release JAR Files</a>
+	 * @see <a href="https://docs.oracle.com/en/java/javase/17/docs/specs/jar/jar.html#multi-release-jar-files">
+	 *      JAR File Specification: Multi-release JAR files</a>
+	 */
+	public static boolean isMultiRelease(ZipFile zipFile) {
+		ZipEntry manifestEntry = zipFile.getEntry(JarFile.MANIFEST_NAME);
+		if (manifestEntry == null) {
+			return false;
+		}
+		try (InputStream inputStream = zipFile.getInputStream(manifestEntry)) {
+			Manifest manifest = new Manifest(inputStream);
+			String value = manifest.getMainAttributes().getValue(Attributes.Name.MULTI_RELEASE);
+			return Boolean.parseBoolean(value);
+		} catch (IOException e) {
+			return false;
+		}
+	}
+
 	public static int hashCode(Object[] array) {
 		int prime = 31;
 		if (array == null) {
@@ -611,7 +640,8 @@ public class Util implements SuffixConstants {
 	}
 	/**
 	 * Returns whether the given name is potentially a zip archive file name
-	 * (it has a file extension and it is not ".java" nor ".class")
+	 * (it has a file extension and it is neither ".java", ".class" nor a
+	 * native library extension)
 	 */
 	public final static boolean isPotentialZipArchive(String name) {
 		int lastDot = name.lastIndexOf('.');
@@ -619,6 +649,8 @@ public class Util implements SuffixConstants {
 			return false; // no file extension, it cannot be a zip archive name
 		if (name.lastIndexOf(File.separatorChar) > lastDot)
 			return false; // dot was before the last file separator, it cannot be a zip archive name
+		if (isNativeLibrary(name))
+			return false; // native libraries are no archives
 		int length = name.length();
 		int extensionLength = length - lastDot - 1;
 		if (extensionLength == EXTENSION_java.length()) {
@@ -639,7 +671,7 @@ public class Util implements SuffixConstants {
 			}
 			return false; // it is a ".class" file, it cannot be a zip archive name
 		}
-		return true; // it is neither a ".java" file nor a ".class" file, so this is a potential archive name
+		return true; // this is a potential archive name
 	}
 
 	public static final int ZIP_FILE = 0;
@@ -655,6 +687,8 @@ public class Util implements SuffixConstants {
 			return -1; // no file extension, it cannot be a zip archive name
 		if (name.lastIndexOf(File.separatorChar) > lastDot)
 			return -1; // dot was before the last file separator, it cannot be a zip archive name
+		if (isNativeLibrary(name))
+			return -1; // native libraries are no archives
 		int length = name.length();
 		int extensionLength = length - lastDot - 1;
 
@@ -684,7 +718,49 @@ public class Util implements SuffixConstants {
 			}
 			return JMOD_FILE;
 		}
-		return ZIP_FILE; // it is neither a ".java" file nor a ".class" file, so this is a potential archive name
+		return ZIP_FILE; // this is a potential archive name
+	}
+
+	/**
+	 * Native library file extensions (without the leading dot).
+	 */
+	private static final String[] NATIVE_LIBRARY_EXTENSIONS = { "so", "dll", "dylib" }; //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+
+	/**
+	 * Returns whether the given name is a native library file name
+	 * (.so, .dll, .dylib).
+	 * <p>
+	 * The name may be a simple file name, a file system path, or a jar entry
+	 * path: only the part behind the last dot is considered, so a dot inside a
+	 * directory segment (e.g. {@code "dir.so/file"}) can never match, because
+	 * the remainder would still contain a path separator.
+	 * </p>
+	 * <p>
+	 * The comparison is case insensitive and does not allocate intermediate
+	 * strings.
+	 * </p>
+	 * <p>
+	 * This check prevents native libraries from being misclassified as ZIP/JMOD
+	 * archives or from being added to the bootclasspath.
+	 * See <a href="https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5253">issue 5253</a>.
+	 * </p>
+	 *
+	 * @param name the file name or path to check; must not be {@code null}
+	 * @return {@code true} if the name ends with a native library extension
+	 */
+	public static boolean isNativeLibrary(String name) {
+		int lastDot = name.lastIndexOf('.');
+		if (lastDot == -1) {
+			return false; // no file extension, it cannot be a native library name
+		}
+		int extensionLength = name.length() - lastDot - 1;
+		for (String extension : NATIVE_LIBRARY_EXTENSIONS) {
+			if (extensionLength == extension.length()
+					&& name.regionMatches(true, lastDot + 1, extension, 0, extensionLength)) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -926,34 +1002,14 @@ public class Util implements SuffixConstants {
 	 * @param relativeFileName the given relative file name
 	 * @param classFile the given classFile to write
 	 */
-	public static void writeToDisk(boolean generatePackagesStructure, String outputPath, String relativeFileName, ClassFile classFile) throws IOException {
-		FileOutputStream file = getFileOutputStream(generatePackagesStructure, outputPath, relativeFileName);
-		/* use java.nio to write
-		if (true) {
-			FileChannel ch = file.getChannel();
-			try {
-				ByteBuffer buffer = ByteBuffer.allocate(classFile.headerOffset + classFile.contentsOffset);
-				buffer.put(classFile.header, 0, classFile.headerOffset);
-				buffer.put(classFile.contents, 0, classFile.contentsOffset);
-				buffer.flip();
-				while (true) {
-					if (ch.write(buffer) == 0) break;
-				}
-			} finally {
-				ch.close();
-			}
-			return;
-		}
-		*/
-		try (BufferedOutputStream output = new BufferedOutputStream(file, DEFAULT_WRITING_SIZE)) {
-			// if no IOException occured, output cannot be null
-			output.write(classFile.header, 0, classFile.headerOffset);
-			output.write(classFile.contents, 0, classFile.contentsOffset);
-			output.flush();
-		} catch(IOException e) {
-			throw e;
-		}
+	public static void writeToDisk(boolean generatePackagesStructure, String outputPath, String relativeFileName,
+			ClassFile classFile) throws IOException {
+		File file = getFile(generatePackagesStructure, outputPath, relativeFileName);
+		byte[] bytes = Arrays.copyOf(classFile.header, classFile.headerOffset + classFile.contentsOffset);
+		System.arraycopy(classFile.contents, 0, bytes, classFile.headerOffset, classFile.contentsOffset);
+		Files.write(file.toPath(), bytes);
 	}
+
 	@SuppressWarnings({ "rawtypes", "unchecked" })
 	public static void recordNestedType(ClassFile classFile, TypeBinding typeBinding) {
 		if (classFile.visitedTypes == null) {
@@ -1092,7 +1148,11 @@ public class Util implements SuffixConstants {
 		if ((bootclasspathProperty != null) && (bootclasspathProperty.length() != 0)) {
 			StringTokenizer tokenizer = new StringTokenizer(bootclasspathProperty, File.pathSeparator);
 			while (tokenizer.hasMoreTokens()) {
-				filePaths.add(tokenizer.nextToken());
+				String path = tokenizer.nextToken();
+				// Exclude native libraries (.so, .dll, .dylib) from the bootclasspath.
+				if (!isNativeLibrary(path)) {
+					filePaths.add(path);
+				}
 			}
 		} else {
 			// try to get all jars inside the lib folder of the java home
@@ -1113,6 +1173,8 @@ public class Util implements SuffixConstants {
 				}
 				File[][] systemLibrariesJars = Main.getLibrariesFiles(directoriesToCheck);
 				if (systemLibrariesJars != null) {
+					// native libraries (.so, .dll, .dylib) are already filtered out by
+					// Main.getLibrariesFiles() via Util.archiveFormat()
 					for (File[] current : systemLibrariesJars) {
 						if (current != null) {
 							for (File file : current) {
@@ -1552,6 +1614,12 @@ public class Util implements SuffixConstants {
 		return true;
 	}
 
+	public static boolean effectivelyEqual(AnnotationBinding [] one, AnnotationBinding [] two) {
+		if (one == Binding.AWAITED_ANNOTATIONS || two == Binding.AWAITED_ANNOTATIONS)
+			return one == two;
+		return effectivelyEqual((Object []) one, (Object []) two);
+	}
+
 	public static void appendEscapedChar(StringBuilder buffer, char c, boolean stringLiteral) {
 		switch (c) {
 			case '\b' :
@@ -1601,5 +1669,65 @@ public class Util implements SuffixConstants {
 
 	private static IllegalArgumentException newIllegalArgumentException(char[] string, int start) {
 		return new IllegalArgumentException("\"" + String.valueOf(string) + "\" at " + start); //$NON-NLS-1$ //$NON-NLS-2$
+	}
+
+	/**
+	 * Tells whether the given relative path is safe to resolve against a base
+	 * directory, i.e. it is not absolute and does not contain any {@code ".."}
+	 * segment that could be used to escape the base directory (path traversal).
+	 * <p>
+	 * The check is performed purely on the textual/logical form of the path and
+	 * does not touch the file system.
+	 * </p>
+	 *
+	 * @param relativeFileName a '/'-separated relative file name, may be {@code null}
+	 * @return {@code true} if the name is a safe relative path, {@code false} otherwise
+	 */
+	public static boolean isSafeRelativePath(String relativeFileName) {
+		if (relativeFileName == null || relativeFileName.isEmpty())
+			return false;
+		// Reject any traversal irrespective of platform separators:
+		if (relativeFileName.indexOf("..") != -1) { //$NON-NLS-1$
+			Path path;
+			try {
+				path = Paths.get(relativeFileName);
+			} catch (InvalidPathException e) {
+				return false;
+			}
+			for (Path segment : path.normalize()) {
+				if (segment.toString().equals("..")) //$NON-NLS-1$
+					return false;
+			}
+		}
+		try {
+			return !Paths.get(relativeFileName).isAbsolute();
+		} catch (InvalidPathException e) {
+			return false;
+		}
+	}
+
+	/**
+	 * Safely resolve a relative file name against a base directory, guarding
+	 * against path traversal. The returned file is guaranteed to be contained
+	 * within the (normalized) base directory.
+	 *
+	 * @param baseDirPath the base directory path
+	 * @param relativeFileName a '/'-separated relative file name
+	 * @return the resolved {@link File} if it stays within {@code baseDirPath},
+	 *         or {@code null} if the relative name is unsafe or would escape the
+	 *         base directory
+	 */
+	public static File getFileWithinBaseDir(String baseDirPath, String relativeFileName) {
+		if (baseDirPath == null || !isSafeRelativePath(relativeFileName))
+			return null;
+		try {
+			Path base = Paths.get(baseDirPath).normalize();
+			Path resolved = base.resolve(relativeFileName).normalize();
+			if (!resolved.startsWith(base))
+				return null;
+			return resolved.toFile();
+		} catch (InvalidPathException e) {
+			return null;
+		}
 	}
 }

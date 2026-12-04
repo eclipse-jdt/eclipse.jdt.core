@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2013, 2023 GK Software SE, and others.
+ * Copyright (c) 2013, 2026 GK Software SE, and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -16,12 +16,10 @@ package org.eclipse.jdt.core.tests.compiler.regression;
 
 import java.util.HashMap;
 import java.util.Map;
-
+import junit.framework.Test;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
-
-import junit.framework.Test;
 
 @SuppressWarnings({ "unchecked", "rawtypes" })
 public class GenericsRegressionTest_1_8 extends AbstractRegressionTest {
@@ -40,7 +38,12 @@ public static Class testClass() {
 public static Test suite() {
 	return buildMinimalComplianceTestSuite(testClass(), F_1_8);
 }
-
+@Override
+protected Map getCompilerOptions() {
+	Map defaultOptions = super.getCompilerOptions();
+	defaultOptions.put(CompilerOptions.OPTION_ReportUnusedLambdaParameter, CompilerOptions.IGNORE);
+	return defaultOptions;
+}
 public void testBug423070() {
 	this.runConformTest(
 		new String[] {
@@ -462,8 +465,7 @@ public void testBug424403() {
 public void testBug401850a() {
 	runNegativeTest(
 		false /* skipJavac */,
-		this.complianceLevel < ClassFileConstants.JDK1_8 ?
-		null : JavacTestOptions.Excuse.EclipseHasSomeMoreWarnings,
+		JavacTestOptions.Excuse.EclipseHasSomeMoreWarnings,
 		new String[] {
 			"X.java",
 			"import java.util.List;\n" +
@@ -7019,7 +7021,7 @@ public void testBug502350() {
 		"1. ERROR in makeCompilerFreeze\\EclipseJava8Bug.java (at line 20)\n" +
 		"	Stuff.func(Comparator.naturalOrder());\n" +
 		"	      ^^^^\n" +
-		"The method func(Comparator<T>) in the type Stuff is not applicable for the arguments (Comparator<Comparable<Comparable<B>>>)\n" +
+		"The method func(Comparator<T>) in the type Stuff is not applicable for the arguments (Comparator<capture-Y#0-of B extends Comparable<capture-Y#0-of B>>)\n" +
 		"----------\n"
 	);
 }
@@ -9173,45 +9175,40 @@ public void testBug508834_comment0() {
 			"----------\n" +
 			"2. ERROR in org\\a\\a\\g\\d.java (at line 6)\n" +
 			"	T t = (e) cls.newInstance();\n" +
-			"	      ^^^^^^^^^^^^^^^^^^^^^\n" +
-			"e cannot be resolved to a type\n" +
-			"----------\n" +
-			"3. ERROR in org\\a\\a\\g\\d.java (at line 6)\n" +
-			"	T t = (e) cls.newInstance();\n" +
 			"	       ^\n" +
 			"e cannot be resolved to a type\n" +
 			"----------\n" +
-			"4. ERROR in org\\a\\a\\g\\d.java (at line 7)\n" +
+			"3. ERROR in org\\a\\a\\g\\d.java (at line 7)\n" +
 			"	while (size >= 0) {\n" +
 			"	       ^^^^\n" +
 			"size cannot be resolved to a variable\n" +
 			"----------\n" +
-			"5. ERROR in org\\a\\a\\g\\d.java (at line 8)\n" +
-			"	T a = ((b) this.e.m.get(size)).a();\n" +
-			"	      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
-			"Type mismatch: cannot convert from e to T\n" +
-			"----------\n" +
-			"6. ERROR in org\\a\\a\\g\\d.java (at line 8)\n" +
+			"4. ERROR in org\\a\\a\\g\\d.java (at line 8)\n" +
 			"	T a = ((b) this.e.m.get(size)).a();\n" +
 			"	                ^\n" +
 			"e cannot be resolved or is not a field\n" +
 			"----------\n" +
-			"7. ERROR in org\\a\\a\\g\\d.java (at line 8)\n" +
+			"5. ERROR in org\\a\\a\\g\\d.java (at line 8)\n" +
 			"	T a = ((b) this.e.m.get(size)).a();\n" +
 			"	                        ^^^^\n" +
 			"size cannot be resolved to a variable\n" +
 			"----------\n" +
-			"8. ERROR in org\\a\\a\\g\\d.java (at line 15)\n" +
+			"6. ERROR in org\\a\\a\\g\\d.java (at line 8)\n" +
+			"	T a = ((b) this.e.m.get(size)).a();\n" +
+			"	                               ^\n" +
+			"The method a() from the type d.b refers to the missing type e\n" +
+			"----------\n" +
+			"7. ERROR in org\\a\\a\\g\\d.java (at line 15)\n" +
 			"	<T extends e> T a();\n" +
 			"	           ^\n" +
 			"e cannot be resolved to a type\n" +
 			"----------\n" +
-			"9. ERROR in org\\a\\a\\g\\d.java (at line 17)\n" +
+			"8. ERROR in org\\a\\a\\g\\d.java (at line 17)\n" +
 			"	<T extends j> T b();\n" +
 			"	           ^\n" +
 			"j cannot be resolved to a type\n" +
 			"----------\n" +
-			"10. WARNING in org\\a\\a\\g\\d.java (at line 17)\n" +
+			"9. WARNING in org\\a\\a\\g\\d.java (at line 17)\n" +
 			"	<T extends j> T b();\n" +
 			"	                ^^^\n" +
 			"This method has a constructor name\n" +
@@ -9292,8 +9289,8 @@ public void testBug508834_comment0() {
 				"----------\n" +
 				"3. ERROR in xxxxxx\\iiibii.java (at line 9)\n" +
 				"	return b041D041D041D041DН041DН(new xxxxxx.jjajaa(b, b2));\n" +
-				"	       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
-				"Type mismatch: cannot convert from jajaja to jajaja\n" +
+				"	       ^^^^^^^^^^^^^^^^^^^^^^^\n" +
+				"The method b041D041D041D041DН041DН(jjajaa) from the type iiibii refers to the missing type jajaja\n" +
 				"----------\n" +
 				"----------\n" +
 				"1. ERROR in xxxxxx\\jjajaa.java (at line 3)\n" +
@@ -10861,7 +10858,1068 @@ public void testBug508834_comment0() {
 				                                  ^^^^^^^^^^^^^^^^^^
 			Cycle detected: the type TestClass cannot extend/implement itself or one of its own member types
 			----------
+			2. ERROR in TestClass.java (at line 1)
+				public class TestClass implements TestClass.Missing1<TestClass.Missing2<TestClass.Missing3>> {
+				                                                     ^^^^^^^^^^^^^^^^^^
+			TestClass.Missing2 cannot be resolved to a type
+			----------
+			3. ERROR in TestClass.java (at line 1)
+				public class TestClass implements TestClass.Missing1<TestClass.Missing2<TestClass.Missing3>> {
+				                                                                        ^^^^^^^^^^^^^^^^^^
+			TestClass.Missing3 cannot be resolved to a type
+			----------
 			""";
 		runner.runNegativeTest();
 	}
+	public void testGH2413() {
+		runConformTest(
+			new String[] {
+				"EjcBug2413.java",
+				"""
+				public class EjcBug2413 {
+
+					public interface EventSource<L> { }
+
+					public interface ObservableEventListener<V> { }
+
+					public interface WritableProperty<V> extends EventSource<ObservableEventListener<V>> {
+						static <P extends WritableProperty<?>> P getReadOnly(P property) {
+							return null;
+						}
+					}
+
+					public static class Property<V> implements EventSource<ObservableEventListener<V>>, WritableProperty<V> { }
+
+					public static abstract class Bug2413<V, P extends Property<V>> {
+						public void foo(P property) {
+							P readOnly = WritableProperty.getReadOnly(property);
+						}
+					}
+				}
+				"""});
+	}
+	public void testGH2413_mini() {
+		// minified from above and made type variable names unique
+		runConformTest(
+			new String[] {
+				"Bug.java",
+				"""
+				interface Inner<S> { }
+				interface Super<T> { }
+				interface One<U> extends Super<Inner<U>> { }
+				interface Two<V> extends Super<Inner<V>>, One<V> { }
+
+				public class Bug {
+					<W extends One<?>> W getOne(W w) {
+						return null;
+					}
+					<X, Y extends Two<X>> void foo(Y y) {
+						Y one = getOne(y);
+					}
+				}
+				"""
+			});
+	}
+	public void testGH2413_direct() {
+		// reduce depth of inheritance hierarchy.
+		// demonstrates:
+		// - attempt to "unify" One<Inner<?>> and One<Inner<X>> fails
+		// - but parameter One<?> accepts One<X>
+		runNegativeTest(
+			new String[] {
+				"Bug.java",
+				"""
+				interface Inner<S> { }
+				class One<U> { }
+
+				public class Bug {
+					<W extends One<Inner<?>>> W getOne(W w) {
+						return null;
+					}
+					void bar(One<Inner<?>> o) {
+					}
+					<X, Y extends One<Inner<X>>> void foo(Y y) {
+						Y y2 = getOne(y);
+						bar(new One<Inner<X>>()); // rejected without any inference involved
+					}
+					<W extends One<?>> W getOne2(W w) { // at first level of type argument '?' is fine
+						return null;
+					}
+					<X, Y extends One<X>> void foo2(Y y1) {
+						Y y2 = getOne2(y1);
+						getOne2(y1);
+					}
+				}
+				"""
+			},
+			"----------\n" +
+			"1. ERROR in Bug.java (at line 11)\n" +
+			"	Y y2 = getOne(y);\n" +
+			"	       ^^^^^^\n" +
+			"The method getOne(W) in the type Bug is not applicable for the arguments (Y)\n" +
+			"----------\n" +
+			"2. ERROR in Bug.java (at line 12)\n" +
+			"	bar(new One<Inner<X>>()); // rejected without any inference involved\n" +
+			"	^^^\n" +
+			"The method bar(One<Inner<?>>) in the type Bug is not applicable for the arguments (One<Inner<X>>)\n" +
+			"----------\n");
+	}
+	public void testIssue5204CompatibleArrayUpperBound() {
+		runConformTest(
+			new String[] {
+				"ArrayBoundInference.java",
+				"""
+				import java.util.concurrent.atomic.AtomicReference;
+				import java.util.function.Function;
+				import java.util.function.UnaryOperator;
+
+				class ArrayBoundInference {
+					static <Bound, Selection extends Bound> Selection read(AtomicReference<Bound> reference) {
+						throw new AssertionError();
+					}
+
+					UnaryOperator<String>[] compatible(AtomicReference<Function<?, ?>[]> reference) {
+						return read(reference);
+					}
+
+					UnaryOperator<String>[][] compatibleMatrix(AtomicReference<Function<?, ?>[][]> reference) {
+						return read(reference);
+					}
+				}
+				"""
+			});
+	}
+	public void testIssue5204IncompatibleArrayUpperBound() {
+		runNegativeTest(
+			new String[] {
+				"IncompatibleArrayBoundInference.java",
+				"""
+				import java.util.concurrent.atomic.AtomicReference;
+				import java.util.function.Function;
+				import java.util.function.UnaryOperator;
+
+				class IncompatibleArrayBoundInference {
+					static <Bound, Selection extends Bound> Selection read(AtomicReference<Bound> reference) {
+						throw new AssertionError();
+					}
+
+					UnaryOperator<String> incompatible(AtomicReference<Function<?, ?>[]> reference) {
+						return read(reference);
+					}
+				}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in IncompatibleArrayBoundInference.java (at line 11)
+				return read(reference);
+				       ^^^^^^^^^^^^^^^
+			Type mismatch: cannot convert from Function<?,?>[] to UnaryOperator<String>
+			----------
+			""");
+	}
+	public void testIssue5204RejectsUnresolvedCaptureAsArrayUpperBound() {
+		runNegativeTest(
+			new String[] {
+				"UnresolvedArrayBoundInference.java",
+				"""
+				import java.util.concurrent.atomic.AtomicReference;
+
+				class UnresolvedArrayBoundInference {
+					static <Bound, Selection extends Bound> Selection read(AtomicReference<Bound> reference) {
+						throw new AssertionError();
+					}
+
+					CharSequence[] incompatible(AtomicReference<? extends AutoCloseable> reference) {
+						return read(reference);
+					}
+				}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in UnresolvedArrayBoundInference.java (at line 9)
+				return read(reference);
+				       ^^^^^^^^^^^^^^^
+			Type mismatch: cannot convert from capture#1-of ? extends AutoCloseable to CharSequence[]
+			----------
+			""");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4867
+	public void testGH4867() {
+		runConformTest(
+			new String[] {
+				"MessageExpressionVoterTests.java",
+				"""
+				public class MessageExpressionVoterTests {
+					MessageMatcher<?> matcher = new MessageMatcher<String>() {
+					};
+
+					public boolean voteGranted() {
+						return this.matcher.matcher(ArgumentMatchers.any());
+					}
+				}
+				interface MessageMatcher<T> {
+					default boolean matcher(Message<? extends T> message) {
+						return true;
+					}
+				}
+				interface Message<T> {}
+				class ArgumentMatchers {
+					public static <T> T any() {
+						return null;
+					}
+				}
+				"""
+			});
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4846
+	public void testGH4846() {
+		if (this.complianceLevel < ClassFileConstants.JDK9) {
+			return;
+		}
+		runConformTest(
+			new String[] {
+				"Pairs.java",
+				"""
+				import java.util.Map;
+				import java.util.function.Function;
+
+				public class Pairs<T> {
+
+					public <V> void addMapEntries(Function<T, Map<String, V>> extractor) {
+						add(extractor.andThen(Map::entrySet), Map.Entry::getKey, Map.Entry::getValue);
+					}
+
+					public <E> void add(Function<T, Iterable<E>> elementsExtractor, PairExtractor<E> pairExtractor) {
+						add(elementsExtractor, pairExtractor::getName, pairExtractor::getValue);
+					}
+
+					public <E, V> void add(Function<T, Iterable<E>> elementsExtractor, Function<E, String> nameExtractor,
+							Function<E, V> valueExtractor) {
+					}
+
+					interface PairExtractor<E> {
+						<N> N getName(E element);
+						<V> V getValue(E element);
+						static <T> PairExtractor<T> of(Function<T, ?> nameExtractor, Function<T, ?> valueExtractor) {
+							return new PairExtractor<>() {
+
+								@Override
+								@SuppressWarnings("unchecked")
+								public <N> N getName(T instance) {
+									return (N) nameExtractor.apply(instance);
+								}
+
+								@Override
+								@SuppressWarnings("unchecked")
+								public <V> V getValue(T instance) {
+									return (V) valueExtractor.apply(instance);
+								}
+
+							};
+						}
+					}
+
+				}
+				"""
+		});
+	}
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5586
+	public void testGH5586_direct() {
+		runConformTest(
+			new String[] {
+				"Scenario.java",
+				"""
+				public class Scenario {
+					static class Base {}
+					static class Box<E> extends Base {
+						final String tag;
+						Box(String tag) { this.tag = tag; }
+					}
+					interface Function2<R extends Base, A extends Base, S> { R apply(A a, S s); }
+					static <R extends Base, A extends Base, S> R convert(A a, S s, Function2<R, A, S> op) { return op.apply(a, s); }
+					static class Sub extends Base {
+						<F> Box<F> target(Class<F> c) { return new Box<>("target"); }
+						<F> Box<F> run(Class<F> c) { return convert(this, c, Sub::target); }
+					}
+					public static void main(String[] args) {
+						System.out.println(new Sub().run(Integer.class).tag);
+					}
+				}
+				"""
+			},
+			"target");
+	}
+	public void testGH5586_nested() {
+		runConformTest(
+			new String[] {
+				"Scenario.java",
+				"""
+				public class Scenario {
+					static class Base {}
+					static class Box<E> extends Base {
+						final String tag;
+						Box(String tag) { this.tag = tag; }
+					}
+					interface Function2<R extends Base, A extends Base, S> { R apply(A a, S s); }
+					static <R extends Base, A extends Base, S> R convert(A a, S s, Function2<R, A, S> op) { return op.apply(a, s); }
+					static <T> T id(T t) { return t; }
+					static class Sub extends Base {
+						<F> Box<F> target(Class<F> c) { return new Box<>("target"); }
+						<F> Box<F> run(Class<F> c) { return id(convert(this, c, Sub::target)); }
+					}
+					public static void main(String[] args) {
+						System.out.println(new Sub().run(Integer.class).tag);
+					}
+				}
+				"""
+			},
+			"target");
+	}
+	public void testGH5586_threeParameters() {
+		runConformTest(
+			new String[] {
+				"Scenario.java",
+				"""
+				public class Scenario {
+					static class Base {}
+					static class Box<E> extends Base {
+						final String tag;
+						Box(String tag) { this.tag = tag; }
+					}
+					interface Function3<R extends Base, A extends Base, S, T> { R apply(A a, S s, T t); }
+					static <R extends Base, A extends Base, S, T> R convert(A a, S s, T t, Function3<R, A, S, T> op) { return op.apply(a, s, t); }
+					static class Sub extends Base {
+						<F> Box<F> target(Class<F> c, String s) { return new Box<>("target"); }
+						<F> Box<F> run(Class<F> c) { return convert(this, c, "", Sub::target); }
+					}
+					public static void main(String[] args) {
+						System.out.println(new Sub().run(Integer.class).tag);
+					}
+				}
+				"""
+			},
+			"target");
+	}
+	public void testGH5586_boundReceiver() {
+		runConformTest(
+			new String[] {
+				"Scenario.java",
+				"""
+				public class Scenario {
+					static class Base {}
+					static class Box<E> extends Base {
+						final String tag;
+						Box(String tag) { this.tag = tag; }
+					}
+					interface Function1<R extends Base, A> { R apply(A a); }
+					static <R extends Base, A> R convert(A a, Function1<R, A> op) { return op.apply(a); }
+					static class Sub extends Base {
+						<F> Box<F> target(Class<F> c) { return new Box<>("target"); }
+						<F> Box<F> run(Class<F> c) { return convert(c, this::target); }
+					}
+					public static void main(String[] args) {
+						System.out.println(new Sub().run(Integer.class).tag);
+					}
+				}
+				"""
+			},
+			"target");
+	}
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5586
+	// errors must still be reported
+	public void testGH5586_negWrongReceiver() {
+		runNegativeTest(
+			new String[] {
+				"Scenario.java",
+				"""
+				public class Scenario {
+					static class Base {}
+					static class Box<E> extends Base {
+						final String tag;
+						Box(String tag) { this.tag = tag; }
+					}
+					interface Function2<R extends Base, A extends Base, S> { R apply(A a, S s); }
+					static <R extends Base, A extends Base, S> R convert(A a, S s, Function2<R, A, S> op) { return op.apply(a, s); }
+					static class Sub extends Base {
+						<F> Box<F> target(Class<F> c) { return new Box<>("target"); }
+						<F> Box<F> run(Class<F> c) { return convert("s", c, Sub::target); }
+					}
+					public static void main(String[] args) {
+						System.out.println(new Sub().run(Integer.class).tag);
+					}
+				}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in Scenario.java (at line 11)
+				<F> Box<F> run(Class<F> c) { return convert("s", c, Sub::target); }
+				                                    ^^^^^^^
+			The method convert(A, S, Scenario.Function2<R,A,S>) in the type Scenario is not applicable for the arguments (String, Class<F>, Sub::target)
+			----------
+			2. ERROR in Scenario.java (at line 11)
+				<F> Box<F> run(Class<F> c) { return convert("s", c, Sub::target); }
+				                                                    ^^^^^^^^^^^
+			The type Scenario.Sub does not define target(A, S) that is applicable here
+			----------
+			""");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5724
+	// a method reference to a protected method of a superclass in another package is exact when the receiver gives
+	// access to it: this::m, super::m, another receiver of type X, a static method, an enclosing instance (also from a
+	// member class and an anonymous class), the unbound X::m; with it, the overload is chosen as javac does
+	public void testGH5724() {
+		runConformTest(
+			new String[] {
+				"impl/X.java",
+				"""
+				package impl;
+				import java.util.List;
+				import java.util.function.BiConsumer;
+				import java.util.function.Consumer;
+				import java.util.function.Function;
+				public class X extends lib.Sup {
+					interface TC<T> { void accept(T t) throws Exception; }
+					interface TC2<A, B> { void accept(A a, B b) throws Exception; }
+					static class Chain<T> {
+						final TC<T> c;
+						Chain(TC<T> c) { this.c = c; }
+						Consumer<T> sneaky() { return t -> { try { this.c.accept(t); } catch (Exception e) { throw new RuntimeException(e); } }; }
+					}
+					static class Chain2<A, B> {
+						final TC2<A, B> c;
+						Chain2(TC2<A, B> c) { this.c = c; }
+						BiConsumer<A, B> sneaky() { return (a, b) -> { try { this.c.accept(a, b); } catch (Exception e) { throw new RuntimeException(e); } }; }
+					}
+					static <T> Chain<T> wrap(TC<T> c) { return new Chain<>(c); }
+					static <A, B> Chain2<A, B> wrap2(TC2<A, B> c) { return new Chain2<>(c); }
+					class Inner {
+						void g(List<String> l) {
+							l.forEach(wrap(X.this::m).sneaky());
+							l.forEach(wrap(X::sm).sneaky());
+						}
+					}
+					static void foo(Function<String, String> fn) { System.out.print("F"); }
+					static void foo(Consumer<String> c) { System.out.print("C"); }
+					void run(List<String> l) {
+						l.forEach(wrap(this::m).sneaky());
+						l.forEach(wrap(lib.Sup::sm).sneaky());
+						l.forEach(wrap(super::m).sneaky());
+						X other = this;
+						l.forEach(wrap(other::m).sneaky());
+						new Object() { void x() { l.forEach(wrap(X.this::m).sneaky()); } }.x();
+						new Inner().g(l);
+						wrap2(X::m).sneaky().accept(this, "u");
+						foo(this::f);
+					}
+					public static void main(String[] args) {
+						new X().run(List.of("a"));
+					}
+				}
+				""",
+				"lib/Sup.java",
+				"""
+				package lib;
+				public abstract class Sup {
+					protected void m(String s) throws Exception { System.out.print(s); }
+					protected static void sm(String s) throws Exception { System.out.print(s.toUpperCase()); }
+					protected String f(String s) { return s; }
+				}
+				""",
+			},
+			"aAaaaaAuF");
+	}
+	// other receivers that give access to the protected method: a subclass of X, a type variable bounded by X, an
+	// enclosing instance from a nested member class and from a local class, this::m in a lambda; generic superclass
+	public void testGH5724_otherReceivers() {
+		runConformTest(
+			new String[] {
+				"impl/X.java",
+				"""
+				package impl;
+				import java.util.List;
+				import java.util.function.Consumer;
+				public class X extends lib.G<String> {
+					interface TC<T> { void accept(T t) throws Exception; }
+					static class Chain<T> {
+						final TC<T> c;
+						Chain(TC<T> c) { this.c = c; }
+						Consumer<T> sneaky() { return t -> { try { this.c.accept(t); } catch (Exception e) { throw new RuntimeException(e); } }; }
+					}
+					static <T> Chain<T> wrap(TC<T> c) { return new Chain<>(c); }
+					static class Sub extends X {}
+					class Inner {
+						class Inner2 {
+							void g(List<String> l) { l.forEach(wrap(X.this::m).sneaky()); }
+						}
+					}
+					<S extends X> void viaTypeVariable(S s, List<String> l) { l.forEach(wrap(s::m).sneaky()); }
+					void run(List<String> l) {
+						Sub sub = new Sub();
+						l.forEach(wrap(sub::m).sneaky());
+						viaTypeVariable(sub, l);
+						new Inner().new Inner2().g(l);
+						Runnable r = () -> l.forEach(wrap(this::m).sneaky());
+						r.run();
+						class Local { void g() { l.forEach(wrap(X.this::m).sneaky()); } }
+						new Local().g();
+					}
+					public static void main(String[] args) {
+						new X().run(List.of("b"));
+					}
+				}
+				""",
+				"lib/G.java",
+				"""
+				package lib;
+				public abstract class G<T> {
+					protected void m(T t) throws Exception { System.out.print(t); }
+				}
+				""",
+			},
+			"bbbbb");
+	}
+	// the superclass type does not give access to the protected method of another package (JLS 6.6.2.1): still an error
+	public void testGH5724_negSuperclassType() {
+		runNegativeTest(
+			new String[] {
+				"impl/X.java",
+				"""
+				package impl;
+				import java.util.function.BiConsumer;
+				public class X extends lib.Sup {
+					interface TC2<A, B> { void accept(A a, B b) throws Exception; }
+					static class Chain2<A, B> {
+						Chain2(TC2<A, B> c) {}
+						BiConsumer<A, B> sneaky() { return (a, b) -> {}; }
+					}
+					static <A, B> Chain2<A, B> wrap2(TC2<A, B> c) { return new Chain2<>(c); }
+					void run() {
+						BiConsumer<lib.Sup, String> b = wrap2(lib.Sup::m).sneaky();
+					}
+				}
+				""",
+				"lib/Sup.java",
+				"""
+				package lib;
+				public abstract class Sup {
+					protected void m(String s) throws Exception { System.out.print(s); }
+				}
+				""",
+			},
+			"""
+			----------
+			1. ERROR in impl\\X.java (at line 11)
+				BiConsumer<lib.Sup, String> b = wrap2(lib.Sup::m).sneaky();
+				                                ^^^^^
+			The method wrap2(X.TC2<A,B>) in the type X is not applicable for the arguments (lib.Sup::m)
+			----------
+			2. ERROR in impl\\X.java (at line 11)
+				BiConsumer<lib.Sup, String> b = wrap2(lib.Sup::m).sneaky();
+				                                      ^^^^^^^^^^
+			The type Sup does not define m(A, B) that is applicable here
+			----------
+			""");
+	}
+	// a sibling receiver does not give access to the protected method: still an error
+	public void testGH5724_negSiblingReceiver() {
+		runNegativeTest(
+			new String[] {
+				"lib/Sup.java",
+				"""
+				package lib;
+				public abstract class Sup {
+					protected void m(String s) throws Exception { System.out.print(s); }
+				}
+				""",
+				"impl/X.java",
+				"""
+				package impl;
+				import java.util.List;
+				import java.util.function.Consumer;
+				public class X extends lib.Sup {
+					interface TC<T> { void accept(T t) throws Exception; }
+					static class Chain<T> {
+						final TC<T> c;
+						Chain(TC<T> c) { this.c = c; }
+						Consumer<T> sneaky() { return t -> { try { this.c.accept(t); } catch (Exception e) { throw new RuntimeException(e); } }; }
+					}
+					static <T> Chain<T> wrap(TC<T> c) { return new Chain<>(c); }
+					void run(List<String> l, Other y) {
+						l.forEach(wrap(y::m).sneaky());
+					}
+				}
+				class Other extends lib.Sup {}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in impl\\X.java (at line 13)
+				l.forEach(wrap(y::m).sneaky());
+				          ^^^^
+			The method wrap(X.TC<T>) in the type X is not applicable for the arguments (y::m)
+			----------
+			2. ERROR in impl\\X.java (at line 13)
+				l.forEach(wrap(y::m).sneaky());
+				               ^^^^
+			The type Other does not define m(T) that is applicable here
+			----------
+			""");
+	}
+
+	public void testGH5597() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.Arrays;
+				import java.util.List;
+				public class X {
+					static class TypeLiteral<T> {}
+					static class Holder<K, V> {
+						Holder(TypeLiteral<K> k, TypeLiteral<V> v) {}
+					}
+					static <K, V> String m(TypeLiteral<K> k, TypeLiteral<V> v) { return "m"; }
+					static <K> String m1(TypeLiteral<K> k) { return "m1"; }
+					public static void main(String[] args) {
+						List<? extends TypeLiteral<?>> l = Arrays.asList(new TypeLiteral<String>(), new TypeLiteral<Integer>());
+						new Holder<>(l.get(0), l.get(1));
+						System.out.print(m(l.get(0), l.get(1)));
+						System.out.print(m(l.get(0), new TypeLiteral<String>()));
+						System.out.print(m1(l.get(0)));
+					}
+				}
+				"""
+			},
+			"mmm1");
+	}
+	public void testGH5597_conditionalArgument() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.Arrays;
+				import java.util.List;
+				public class X {
+					static class TypeLiteral<T> {}
+					static <K> String m1(TypeLiteral<K> k) { return "1"; }
+					static <K, V> String m2(TypeLiteral<K> k, TypeLiteral<V> v) { return "2"; }
+					static String f(List<? extends TypeLiteral<?>> l, boolean b) {
+						return m1(b ? l.get(0) : null) + m2(b ? l.get(0) : null, l.get(1));
+					}
+					public static void main(String[] args) {
+						List<? extends TypeLiteral<?>> l = Arrays.asList(new TypeLiteral<String>(), new TypeLiteral<Integer>());
+						System.out.print(f(l, true));
+					}
+				}
+				"""
+			},
+			"12");
+	}
+	public void testGH5597_switchArgument() {
+		if (this.complianceLevel < ClassFileConstants.JDK14)
+			return;
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.Arrays;
+				import java.util.List;
+				public class X {
+					static class TypeLiteral<T> {}
+					static <K> String m1(TypeLiteral<K> k) { return "1"; }
+					static String f(List<? extends TypeLiteral<?>> l, int i) {
+						return m1(switch (i) { case 0 -> l.get(0); default -> throw new IllegalStateException(); });
+					}
+					public static void main(String[] args) {
+						List<? extends TypeLiteral<?>> l = Arrays.asList(new TypeLiteral<String>());
+						System.out.print(f(l, 0));
+					}
+				}
+				"""
+			},
+			"1");
+	}
+	public void testGH5597_methodReference() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.Arrays;
+				import java.util.List;
+				public class X {
+					static class TypeLiteral<T> {}
+					interface I<T> {}
+					static class Impl<T> implements I<T> {}
+					static StringBuilder sb = new StringBuilder();
+					static <K> void m1(TypeLiteral<K> k) { sb.append("t"); }
+					static <K> void m2(I<K> k) { sb.append("i"); }
+					public static void main(String[] args) {
+						List<? extends TypeLiteral<?>> l = Arrays.asList(new TypeLiteral<String>());
+						List<? extends I<?>> li = Arrays.asList(new Impl<String>());
+						l.forEach(X::m1);
+						li.forEach(X::m2);
+						System.out.print(sb);
+					}
+				}
+				"""
+			},
+			"ti");
+	}
+	public void testGH5597_sameTypeArgument() {
+		runNegativeTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.ArrayList;
+				import java.util.List;
+				public class X {
+					static <K> void same(List<K> a, List<K> b) { a.add(b.get(0)); }
+					static void f(List<? extends List<?>> l) {
+						same(l.get(0), l.get(1));
+					}
+					static void g(List<? extends ArrayList<?>> l) {
+						same(l.get(0), l.get(1));
+					}
+				}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in X.java (at line 6)
+				same(l.get(0), l.get(1));
+				^^^^
+			The method same(List<K>, List<K>) in the type X is not applicable for the arguments (capture#1-of ? extends List<?>, capture#3-of ? extends List<?>)
+			----------
+			2. ERROR in X.java (at line 9)
+				same(l.get(0), l.get(1));
+				^^^^
+			The method same(List<K>, List<K>) in the type X is not applicable for the arguments (capture#7-of ? extends ArrayList<?>, capture#9-of ? extends ArrayList<?>)
+			----------
+			""");
+	}
+	public void testGH5597_superclassBound() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.Arrays;
+				import java.util.List;
+				public class X {
+					static class TypeLiteral<T> {}
+					static class Sub<T> extends TypeLiteral<T> {}
+					static <K, V> String m(TypeLiteral<K> k, TypeLiteral<V> v) { return "m"; }
+					static <K> String m1(TypeLiteral<K> k) { return "m1"; }
+					public static void main(String[] args) {
+						List<? extends Sub<?>> l = Arrays.asList(new Sub<String>(), new Sub<Integer>());
+						System.out.print(m(l.get(0), l.get(1)));
+						System.out.print(m1(l.get(0)));
+					}
+				}
+				"""
+			},
+			"mm1");
+	}
+	public void testGH5597_captureBoundedByCapture() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				public class X {
+					static class TypeLiteral<T> {}
+					static class Box<T extends TypeLiteral<?>, U extends T> {
+						U u;
+						Box(U u) { this.u = u; }
+						U getU() { return this.u; }
+					}
+					static <K> String m(TypeLiteral<K> k) { return "m"; }
+					static <K, V> String m2(TypeLiteral<K> k, TypeLiteral<V> v) { return "m2"; }
+					static String f(Box<?, ?> b) {
+						return m(b.getU()) + m2(b.getU(), b.u);
+					}
+					public static void main(String[] args) {
+						System.out.print(f(new Box<TypeLiteral<String>, TypeLiteral<String>>(new TypeLiteral<String>())));
+					}
+				}
+				"""
+			},
+			"mm2");
+	}
+	public void testGH5597_explicitConstructorCall() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.Arrays;
+				import java.util.List;
+				public class X {
+					static class TypeLiteral<T> {}
+					static class Base {
+						final String s;
+						<K> Base(TypeLiteral<K> k) { this.s = "1"; }
+						<K, V> Base(TypeLiteral<K> k, TypeLiteral<V> v) { this.s = "2"; }
+					}
+					static class Derived extends Base {
+						Derived(List<? extends TypeLiteral<?>> l) { super(l.get(0)); }
+						Derived(List<? extends TypeLiteral<?>> l, int i) { super(l.get(0), l.get(1)); }
+						Derived(List<? extends TypeLiteral<?>> l, String s) { this(l, l.get(0)); }
+						<K> Derived(List<? extends TypeLiteral<?>> l, TypeLiteral<K> k) { super(k); }
+					}
+					public static void main(String[] args) {
+						List<? extends TypeLiteral<?>> l = Arrays.asList(new TypeLiteral<String>(), new TypeLiteral<Integer>());
+						System.out.print(new Derived(l).s + new Derived(l, 0).s + new Derived(l, "").s);
+					}
+				}
+				"""
+			},
+			"121");
+	}
+	public void testGH5597_declaredTypeVariable() {
+		runNegativeTest(
+			new String[] {
+				"X.java",
+				"""
+				public class X {
+					static class TypeLiteral<T> {}
+					static <K, V> void m(TypeLiteral<K> k, TypeLiteral<V> v) {}
+					static <K> void m1(TypeLiteral<K> k) {}
+					<C extends TypeLiteral<?>> void g(C c) {
+						m(c, c);
+						m1(c);
+					}
+				}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in X.java (at line 6)
+				m(c, c);
+				^
+			The method m(X.TypeLiteral<K>, X.TypeLiteral<V>) in the type X is not applicable for the arguments (C, C)
+			----------
+			2. ERROR in X.java (at line 7)
+				m1(c);
+				^^
+			The method m1(X.TypeLiteral<K>) in the type X is not applicable for the arguments (C)
+			----------
+			""");
+	}
+	public void testGH5597_typeVariableParameter() {
+		runConformTest(
+			false,
+			JavacTestOptions.Excuse.JavacHasErrorsEclipseHasNone,
+			new String[] {
+				"X.java",
+				"""
+				import java.util.ArrayList;
+				import java.util.Arrays;
+				import java.util.List;
+				import java.util.function.BiConsumer;
+				public class X {
+					static class TypeLiteral<T> {}
+					static <E> void put(List<E> l, E e) { l.add(e); }
+					static <E> void each(List<E> l, BiConsumer<List<E>, E> c) { c.accept(l, l.get(0)); }
+					public static void main(String[] args) {
+						List<? extends TypeLiteral<?>> l = new ArrayList<>(Arrays.asList(new TypeLiteral<String>()));
+						each(l, (list, e) -> put(list, e));
+						System.out.print(l.size());
+					}
+				}
+				"""
+			},
+			"2");
+	}
+	public void testGH5597_wildcardFormal() {
+		runConformTest(
+			false,
+			JavacTestOptions.Excuse.JavacHasErrorsEclipseHasNone,
+			new String[] {
+				"X.java",
+				"""
+				import java.util.ArrayList;
+				import java.util.Arrays;
+				import java.util.List;
+				public class X {
+					static class Foo<T> {
+						final T t;
+						Foo(T t) { this.t = t; }
+					}
+					static <T> List<T> wrap(Foo<? extends T> f) {
+						List<T> list = new ArrayList<>();
+						list.add(f.t);
+						return list;
+					}
+					public static void main(String[] args) {
+						List<? extends Foo<? extends Number>> l = Arrays.asList(new Foo<Integer>(1));
+						List<Number> w = wrap(l.get(0));
+						w.add(2.5);
+						wrap(l.get(0)).add(3.5);
+						System.out.print(w);
+					}
+				}
+				"""
+			},
+			"[1, 2.5]");
+	}
+	public void testGH5597_boundWithoutWildcard() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.Collections;
+				import java.util.List;
+				import java.util.function.Supplier;
+				public class X {
+					interface S extends Supplier<String> {}
+					static <K> K m(Supplier<K> s) { return s.get(); }
+					static String a(List<? extends S> l) { return m(l.get(0)); }
+					static String b(List<? extends Supplier<String>> l) { return m(l.get(0)); }
+					public static void main(String[] args) {
+						System.out.print(a(Collections.<S>singletonList(() -> "a")) + b(Collections.<Supplier<String>>singletonList(() -> "b")));
+					}
+				}
+				"""
+			},
+			"ab");
+	}
+	public void testGH5597_enclosingType() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.Collections;
+				import java.util.List;
+				public class X {
+					static class Outer<T> {
+						T t;
+						Outer(T t) { this.t = t; }
+						class Inner<U> {}
+					}
+					static class Sub<Y> extends Outer<Y>.Inner<String> {
+						Sub(Outer<Y> o) { o.super(); }
+					}
+					static <K> void m(Outer<K>.Inner<String> i) {}
+					public static void main(String[] args) {
+						List<? extends Sub<?>> l = Collections.singletonList(new Sub<>(new Outer<>(1)));
+						m(l.get(0));
+						System.out.print("ok");
+					}
+				}
+				"""
+			},
+			"ok");
+	}
+	public void testGH5597_rawSupertype() {
+		runNegativeTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.ArrayList;
+				import java.util.List;
+				public class X {
+					@SuppressWarnings("serial")
+					static class W<T> extends ArrayList {}
+					static <K> K m(List<K> l) { return null; }
+					void t(List<? extends W<?>> l) { m(l.get(0)); }
+				}
+				"""
+			},
+			"""
+			----------
+			1. WARNING in X.java (at line 5)
+				static class W<T> extends ArrayList {}
+				                          ^^^^^^^^^
+			ArrayList is a raw type. References to generic type ArrayList<E> should be parameterized
+			----------
+			2. WARNING in X.java (at line 7)
+				void t(List<? extends W<?>> l) { m(l.get(0)); }
+				                                 ^^^^^^^^^^^
+			Type safety: Unchecked invocation m(capture#1-of ? extends X.W<?>) of the generic method m(List<K>) of type X
+			----------
+			3. WARNING in X.java (at line 7)
+				void t(List<? extends W<?>> l) { m(l.get(0)); }
+				                                   ^^^^^^^^
+			Type safety: The expression of type capture#1-of ? extends X.W<?> needs unchecked conversion to conform to List<Object>
+			----------
+			""");
+	}
+	public void testGH5597_intersectionBound() {
+		runNegativeTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.function.Supplier;
+				public class X {
+					static class Box<T extends Runnable> { T get() { return null; } }
+					static <K> K m(Supplier<K> s) { return s.get(); }
+					void t(Box<? extends Supplier<?>> b) { m(b.get()); }
+				}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in X.java (at line 5)
+				void t(Box<? extends Supplier<?>> b) { m(b.get()); }
+				                                       ^
+			The method m(Supplier<K>) in the type X is not applicable for the arguments (capture#1-of ? extends Supplier<?>)
+			----------
+			""");
+	}
+	public void testGH5597_unrelatedParameter() {
+		runNegativeTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.List;
+				import java.util.function.Function;
+				import java.util.function.Supplier;
+				public class X {
+					static <K> void m(Function<K, K> f) {}
+					void t(List<? extends Supplier<?>> l) { m(l.get(0)); }
+				}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in X.java (at line 6)
+				void t(List<? extends Supplier<?>> l) { m(l.get(0)); }
+				                                        ^
+			The method m(Function<K,K>) in the type X is not applicable for the arguments (capture#1-of ? extends Supplier<?>)
+			----------
+			""");
+	}
+	public void testGH5722() {
+		runNegativeTest(
+			new String[] {
+				"X.java",
+				"""
+				public class X {
+					static class Entity<S extends Number> {}
+					static class Representation<S extends Number, T extends Entity<S>> {}
+					static class Effect<S extends Number> {
+						Effect(Representation<S, ? extends Entity<S>> rep) {}
+					}
+					static class EntityContent<E extends Entity<?>, R extends Representation<?, E>> {
+						EntityContent(R rep) {
+							new Effect<>(rep);
+						}
+					}
+				}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in X.java (at line 9)
+				new Effect<>(rep);
+				^^^^^^^^^^^^^^^^^
+			Cannot infer type arguments for Effect<>
+			----------
+			""");
+	}
+
 }

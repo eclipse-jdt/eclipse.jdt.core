@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2013, 2021 GK Software AG, IBM Corporation and others.
+ * Copyright (c) 2013, 2026 GK Software AG, IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -16,20 +16,20 @@ package org.eclipse.jdt.core.tests.compiler.regression;
 
 import java.io.File;
 import java.util.Map;
-
+import junit.framework.Test;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.ToolFactory;
+import org.eclipse.jdt.core.tests.compiler.regression.AbstractRegressionTest.JavacTestOptions.JavacHasABug;
 import org.eclipse.jdt.core.tests.junit.extension.TestCase;
 import org.eclipse.jdt.core.tests.util.Util;
 import org.eclipse.jdt.core.util.ClassFileBytesDisassembler;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 
-import junit.framework.Test;
-
 // See https://bugs.eclipse.org/380501
 // Bug 380501 - [1.8][compiler] Add support for default methods (JSR 335)
 @SuppressWarnings({ "unchecked", "rawtypes" })
+@RunJavac
 public class InterfaceMethodsTest extends AbstractComparableTest {
 
 // Static initializer to specify tests subset using TESTS_* static variables
@@ -2461,7 +2461,7 @@ public class InterfaceMethodsTest extends AbstractComparableTest {
 			"1. ERROR in X.java (at line 6)\n" +
 			"	I x = new I(){};\n" +
 			"	          ^^^\n" +
-			"The inherited method Object.clone() cannot hide the public abstract method in I\n" +
+			"The inherited method Object.clone() cannot reduce the visibility of the public abstract method in I\n" +
 			"----------\n" +
 			"2. ERROR in X.java (at line 6)\n" +
 			"	I x = new I(){};\n" +
@@ -3240,5 +3240,708 @@ public class InterfaceMethodsTest extends AbstractComparableTest {
 			"}",
 		},
 		"");
+	}
+
+	public void testJDK8337980() {
+		Runner runner = new Runner();
+		runner.testFiles = new String[] {
+			"C.java",
+			"""
+			interface A {
+			    int op();
+			}
+			abstract class B {
+			    abstract int op();
+			}
+			public abstract class C extends B implements A {
+			    public static void main(String[] args) {
+			        test(1);
+			    }
+			    public static int test(int x) {
+			        return op();
+			    }
+			}
+			"""};
+		runner.expectedCompilerLog = """
+			----------
+			1. ERROR in C.java (at line 12)
+				return op();
+				       ^^
+			Cannot make a static reference to the non-static method op() from the type B
+			----------
+			""";
+		runner.javacTestOptions = JavacHasABug.JavacBug8337980;
+		runner.runNegativeTest();
+	}
+	public void testGH1600_original() {
+		runConformTest(new String[] {"TestField.java",
+			"""
+			public class TestField extends CustomField {
+				@Override
+				public void setReadOnly(boolean readOnly) {
+					// Eclipse shows this compile error: Cannot directly invoke the abstract
+					// method setReadOnly(boolean) for the type HasValue
+					super.setReadOnly(readOnly);
+				}
+			}
+
+			abstract class CustomField extends AbstractField implements HasValue {}
+
+			abstract class AbstractField implements HasValueAndElement {}
+
+			interface HasValue {
+				void setReadOnly(boolean readOnly);
+			}
+
+			interface HasValueAndElement extends HasValue {
+				@Override
+				default void setReadOnly(boolean readOnly) {
+				}
+			}
+			"""});
+	}
+	public void testGH1600_negative() {
+		runNegativeTest(new String[] {"X.java",
+			"""
+			public class X extends CustomField {
+				@Override
+				public void setReadOnly(boolean readOnly) {
+					super.setReadOnly(readOnly);
+				}
+
+				public static void main(String[] args) {
+					System.out.println("Done");
+				}
+			}
+
+			abstract class CustomField extends AbstractField implements HasValue {}
+
+			abstract class AbstractField implements HasValueAndElement {}
+
+			interface HasValue {
+				default void setReadOnly(boolean readOnly) {
+				}
+			}
+
+			interface HasValueAndElement extends HasValue {
+				void setReadOnly(boolean readOnly);
+			}
+			""",
+			},
+			"----------\n" +
+			"1. ERROR in X.java (at line 4)\n" +
+			"	super.setReadOnly(readOnly);\n" +
+			"	^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
+			"Cannot directly invoke the abstract method setReadOnly(boolean) for the type HasValueAndElement\n" +
+			"----------\n" +
+			"2. WARNING in X.java (at line 22)\n" +
+			"	void setReadOnly(boolean readOnly);\n" +
+			"	     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
+			"The method setReadOnly(boolean) of type HasValueAndElement should be tagged with @Override since it actually overrides a superinterface method\n" +
+			"----------\n");
+	}
+	public void testGH1600_2() {
+		runConformTest(new String[] {"Test.java",
+			"""
+			interface I0 {
+				default void m() throws Exception {}
+				default Number n() throws Exception { return 0l; }
+			}
+			interface I2 extends I0 {
+				@Override abstract void m() throws Exception;
+				@Override abstract Integer n() throws Exception;
+			}
+			class C2 implements I2 {
+				@Override public Integer n() throws Exception { return 13; }
+				@Override public void m() {}
+			}
+			public class Test {
+				void test1(I0 i) throws Exception {
+					if (i instanceof I2)
+						((I2) i).m();
+					else
+						System.out.print("no");
+				}
+				void test2(I0 i0) throws Exception {
+					Integer i = ((I2) i0).n();
+					System.out.print(i);
+				}
+				public static void main(String... args) throws Exception {
+					Test t = new Test();
+					t.test1(new I0() {});
+					t.test2(new C2());
+				}
+			}
+			"""},
+			"no13");
+	}
+	// Additional test case from https://github.com/eclipse-jdt/eclipse.jdt.core/pull/4727#issuecomment-3771030157
+	public void testGH1600_3() {
+		runNegativeTest(new String[] {"Test.java",
+			"""
+			interface SuperIntf {
+				public default int foo() {
+					return -1;
+				}
+			}
+			interface TestIntf extends SuperIntf {
+				@Override
+				public int foo();
+			}
+			abstract class SuperClass implements TestIntf {
+			}
+			class TestedClass extends SuperClass {
+				@Override
+				public int foo() {
+					return 0;
+				}
+				class InnerClass {
+					int foo() {
+						return 1;
+					}
+					int bar() {
+						return TestedClass.super.foo();
+					}
+				}
+			}
+			"""},
+			"----------\n" +
+			"1. ERROR in Test.java (at line 22)\r\n" +
+			"	return TestedClass.super.foo();\r\n" +
+			"	       ^^^^^^^^^^^^^^^^^^^^^^^\n" +
+			"Cannot directly invoke the abstract method foo() for the type TestIntf\n" +
+			"----------\n");
+	}
+
+	// Additional test case from https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4763
+	public void testGH1600_4_from_issue4763() {
+		runConformTest(new String[] {"eclipsebugpoc/MainClass.java",
+			"""
+			package eclipsebugpoc;
+
+			import java.util.List;
+
+			import eclipsebugpoc.containers.Box;
+			import eclipsebugpoc.containers.ShoeBox;
+			import eclipsebugpoc.data.PocDto;
+			import eclipsebugpoc.data.PocEntity;
+
+			public class MainClass {
+
+				public static void main(String[] args) {
+					PocEntity[] entities = new PocEntity[] {
+						new PocEntity(1L, "POC 1", 10),
+						new PocEntity(2L, "POC 2", 20),
+						new PocEntity(3L, "POC 3", 30),
+					};
+
+					Box<PocEntity> boxEnts = new ShoeBox<PocEntity>(List.of(entities));
+
+					Box<PocDto> boxDtos = makeBoxForDTO(boxEnts);
+
+					System.out.println("boxDtos contains %d elements".formatted(boxDtos.count()));
+				}
+
+				public static Box<PocDto> makeBoxForDTO(Box<PocEntity> entities) {
+					return entities.map(MainClass::entityToDto);
+				}
+
+				public static PocDto entityToDto(PocEntity ent) {
+					return new PocDto(ent.getId(), ent.getName(), ent.getLength());
+				}
+			}
+			""",
+			"eclipsebugpoc/containers/Box.java",
+			"""
+			package eclipsebugpoc.containers;
+
+			import java.util.function.Function;
+
+			public interface Box<T> extends Streamable<T> {
+				@Override
+				<U> Box<U> map(Function<? super T, ? extends U> converter);
+
+				public Integer count();
+			}
+			""",
+			"eclipsebugpoc/containers/BoxImpl.java",
+			"""
+			package eclipsebugpoc.containers;
+
+			import java.util.ArrayList;
+			import java.util.Iterator;
+			import java.util.List;
+			import java.util.function.Function;
+			import java.util.stream.Collectors;
+
+			public abstract class BoxImpl<T> implements Box<T> {
+				private final List<T> content = new ArrayList<>();
+
+				public BoxImpl(List<T> content) {
+					this.content.addAll(content);
+				}
+				@Override
+				public Integer count() {
+					return this.content.size();
+				}
+
+				@Override
+				public Iterator<T> iterator() {
+					return this.content.iterator();
+				}
+
+				protected <U> List<U> getConvertedContent(Function<? super T, ? extends U> converter) {
+					return this.stream().map(converter::apply).collect(Collectors.toList());
+				}
+			}
+			""",
+			"eclipsebugpoc/containers/LazyStreamable.java",
+			"""
+			package eclipsebugpoc.containers;
+
+			import java.util.Iterator;
+			import java.util.function.Supplier;
+			import java.util.stream.Stream;
+
+			final class LazyStreamable<T> implements Streamable<T> {
+
+				private final Supplier<? extends Stream<T>> stream;
+
+				private LazyStreamable(Supplier<? extends Stream<T>> stream) {
+					this.stream = stream;
+				}
+
+				public static <T> LazyStreamable<T> of(Supplier<? extends Stream<T>> stream) {
+					return new LazyStreamable<>(stream);
+				}
+
+				@Override
+				public Iterator<T> iterator() {
+					return stream().iterator();
+				}
+
+				@Override
+				public Stream<T> stream() {
+					return stream.get();
+				}
+
+				public Supplier<? extends Stream<T>> getStream() {
+					return this.stream;
+				}
+
+				@Override
+				public String toString() {
+					return "LazyStreamable(stream=" + this.getStream() + ")";
+				}
+			}
+			""",
+			"eclipsebugpoc/containers/ShoeBox.java",
+			"""
+			package eclipsebugpoc.containers;
+
+			import java.util.List;
+			import java.util.function.Function;
+
+			public class ShoeBox<T> extends BoxImpl<T> {
+				public ShoeBox(List<T> content) {
+					super(content);
+				}
+
+				@Override
+				public <U> ShoeBox<U> map(Function<? super T, ? extends U> converter) {
+					return new ShoeBox<>(getConvertedContent(converter));
+				}
+			}
+			""",
+			"eclipsebugpoc/containers/Streamable.java",
+			"""
+			package eclipsebugpoc.containers;
+
+			import java.util.Arrays;
+			import java.util.function.Function;
+			import java.util.function.Supplier;
+			import java.util.stream.Stream;
+			import java.util.stream.StreamSupport;
+
+			@FunctionalInterface
+			public interface Streamable<T> extends Iterable<T> {
+				@SafeVarargs
+				static <T> Streamable<T> of(T... t) {
+					return () -> Arrays.asList(t).iterator();
+				}
+
+				default Stream<T> stream() {
+					return StreamSupport.stream(spliterator(), false);
+				}
+
+				default <R> Streamable<R> map(Function<? super T, ? extends R> mapper) {
+					return Streamable.of(() -> stream().map(mapper));
+				}
+
+				static <T> Streamable<T> of(Supplier<? extends Stream<T>> supplier) {
+					return LazyStreamable.of(supplier);
+				}
+			}
+			""",
+			"eclipsebugpoc/data/PocDto.java",
+			"""
+			package eclipsebugpoc.data;
+
+			public class PocDto {
+				private Long id;
+				private String name;
+				private Integer size;
+
+				public PocDto(Long id, String name, Integer size) {
+					this.id = id;
+					this.name = name;
+					this.size = size;
+				}
+
+				public Long getId() {
+					return id;
+				}
+
+				public void setId(Long id) {
+					this.id = id;
+				}
+
+				public String getName() {
+					return name;
+				}
+
+				public void setName(String name) {
+					this.name = name;
+				}
+
+				public Integer getSize() {
+					return size;
+				}
+
+				public void setSize(Integer size) {
+					this.size = size;
+				}
+
+			}
+			""",
+			"eclipsebugpoc/data/PocEntity.java",
+			"""
+			package eclipsebugpoc.data;
+
+			public class PocEntity {
+				private Long id;
+				private String name;
+				private Integer length;
+
+				public PocEntity(Long id, String name, Integer length) {
+					this.id = id;
+					this.name = name;
+					this.length = length;
+				}
+
+				public Long getId() {
+					return id;
+				}
+
+				public void setId(Long id) {
+					this.id = id;
+				}
+
+				public String getName() {
+					return name;
+				}
+
+				public void setName(String name) {
+					this.name = name;
+				}
+
+				public Integer getLength() {
+					return length;
+				}
+
+				public void setLength(Integer length) {
+					this.length = length;
+				}
+			}
+			""",
+
+			},
+			"boxDtos contains 3 elements");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5573
+	// the abstract method comes first in the superinterfaces, the default method overriding it second
+	public void testGH5573() {
+		runConformTest(new String[] {"Sub.java",
+			"""
+			interface Startable extends AutoCloseable {
+				void stop();
+				@Override
+				default void close() {
+					stop();
+				}
+			}
+			class Generic implements AutoCloseable, Startable {
+				@Override
+				public void stop() {
+					System.out.print("stop ");
+				}
+			}
+			public class Sub extends Generic {
+				@Override
+				public void close() {
+					super.close();
+					Runnable r = super::close;
+					r.run();
+					new Generic().close();
+				}
+				public static void main(String... args) {
+					new Sub().close();
+				}
+			}
+			"""},
+			"stop stop stop");
+	}
+	public void testGH5573_generic() {
+		runConformTest(new String[] {"H.java",
+			"""
+			interface I<T> {
+				void m(T t) throws Exception;
+			}
+			interface J extends I<String> {
+				@Override
+				default void m(String s) {
+					System.out.print(s);
+				}
+			}
+			class G implements I<String>, J {}
+			public class H extends G {
+				@Override
+				public void m(String s) {
+					super.m(s);
+				}
+				public static void main(String... args) {
+					new H().m("J.m");
+				}
+			}
+			"""},
+			"J.m");
+	}
+	// the default method does not override the abstract one: both are still inherited
+	public void testGH5573_unrelated() {
+		runNegativeTest(new String[] {"L.java",
+			"""
+			interface I {
+				void m();
+			}
+			interface J {
+				default void m() {}
+			}
+			abstract class K implements I, J {}
+			public class L extends K {
+				@Override
+				public void m() {
+					super.m();
+				}
+			}
+			"""},
+			"----------\n" +
+			"1. ERROR in L.java (at line 7)\n" +
+			"	abstract class K implements I, J {}\n" +
+			"	               ^\n" +
+			"The default method m() inherited from J conflicts with another method inherited from I\n" +
+			"----------\n" +
+			"2. ERROR in L.java (at line 11)\n" +
+			"	super.m();\n" +
+			"	^^^^^^^^^\n" +
+			"Cannot directly invoke the abstract method m() for the type I\n" +
+			"----------\n");
+	}
+
+	// a subinterface makes the default method abstract again: only the abstract method is inherited
+	public void testGH5573_abstractAgain() {
+		runNegativeTest(new String[] {"H.java",
+			"""
+			interface I {
+				void m();
+			}
+			interface J extends I {
+				@Override
+				default void m() {}
+			}
+			interface K extends J {
+				@Override
+				void m();
+			}
+			abstract class G implements I, J, K {}
+			abstract class G2 implements J, K {}
+			public class H extends G {
+				@Override
+				public void m() {
+					super.m();
+				}
+			}
+			class H2 extends G2 {
+				@Override
+				public void m() {
+					super.m();
+				}
+			}
+			"""},
+			"----------\n" +
+			"1. ERROR in H.java (at line 17)\n" +
+			"	super.m();\n" +
+			"	^^^^^^^^^\n" +
+			"Cannot directly invoke the abstract method m() for the type K\n" +
+			"----------\n" +
+			"2. ERROR in H.java (at line 23)\n" +
+			"	super.m();\n" +
+			"	^^^^^^^^^\n" +
+			"Cannot directly invoke the abstract method m() for the type K\n" +
+			"----------\n");
+	}
+
+	// same as above, the abstract method overrides the default method after the substitution of a type variable
+	public void testGH5573_abstractAgain_generic() {
+		runNegativeTest(new String[] {"H.java",
+			"""
+			interface A<T> {
+				default void m(T t) {}
+			}
+			interface C extends A<String> {
+				@Override
+				void m(String s);
+			}
+			abstract class G implements A<String>, C {}
+			public class H extends G {
+				@Override
+				public void m(String s) {
+					super.m(s);
+				}
+			}
+			"""},
+			"----------\n" +
+			"1. ERROR in H.java (at line 12)\n" +
+			"	super.m(s);\n" +
+			"	^^^^^^^^^^\n" +
+			"Cannot directly invoke the abstract method m(String) for the type C\n" +
+			"----------\n");
+	}
+	// the default method of a subinterface overrides the abstract method after the substitution of a type variable
+	// and the class implements the interfaces in any order
+	public void testGH5573_overriddenAbstract_generic_anyOrder() {
+		runConformTest(new String[] {"H.java",
+			"""
+			interface A<T> {
+				void m(T t);
+			}
+			interface B extends A<String> {
+				@Override
+				default void m(String s) { System.out.print("B "); }
+			}
+			abstract class G1 implements A<String>, B {}
+			abstract class G2 implements B, A<String> {}
+			class H1 extends G1 { public void m(String s) { super.m(s); } }
+			class H2 extends G2 { public void m(String s) { super.m(s); } }
+			public class H {
+				public static void main(String... args) {
+					new H1().m("");
+					new H2().m("");
+				}
+			}
+			"""},
+			"B B");
+	}
+
+	// a chain of four interfaces alternating abstract and default declarations; the last one is a default method
+	public void testGH5573_deepChain() {
+		runConformTest(new String[] {"P.java",
+			"""
+			interface I {
+				void m();
+			}
+			interface J extends I {
+				@Override
+				default void m() { System.out.print("J "); }
+			}
+			interface K extends J {
+				@Override
+				void m();
+			}
+			interface L extends K {
+				@Override
+				default void m() { System.out.print("L "); }
+			}
+			abstract class G implements I, J, K, L {}
+			class Q implements I, J {
+				public void m() { J.super.m(); }
+			}
+			public class P extends G {
+				@Override
+				public void m() {
+					super.m();
+					Runnable r = super::m;
+					r.run();
+				}
+				public static void main(String... args) {
+					new P().m();
+					new Q().m();
+				}
+			}
+			"""},
+			"L L J");
+	}
+	// method reference and generic method, the default method is made abstract again by a subinterface
+	public void testGH5573_abstractAgain_methodReferenceAndGenericMethod() {
+		runNegativeTest(new String[] {"H.java",
+			"""
+			interface I {
+				void m();
+			}
+			interface J extends I {
+				@Override
+				default void m() {}
+			}
+			interface K extends J {
+				@Override
+				void m();
+			}
+			abstract class G1 implements I, J, K {}
+			public class H extends G1 {
+				@Override
+				public void m() {
+					Runnable r = super::m;
+				}
+			}
+			interface GI {
+				<U> void g(U u);
+			}
+			interface GJ extends GI {
+				@Override
+				default <U> void g(U u) {}
+			}
+			interface GK extends GJ {
+				@Override
+				<U> void g(U u);
+			}
+			abstract class G2 implements GI, GJ, GK {}
+			class H2 extends G2 {
+				@Override
+				public <U> void g(U u) {
+					super.g(u);
+				}
+			}
+			"""},
+			"----------\n" +
+			"1. ERROR in H.java (at line 16)\n" +
+			"	Runnable r = super::m;\n" +
+			"	             ^^^^^^^^\n" +
+			"Cannot directly invoke the abstract method m() for the type K\n" +
+			"----------\n" +
+			"2. ERROR in H.java (at line 34)\n" +
+			"	super.g(u);\n" +
+			"	^^^^^^^^^^\n" +
+			"Cannot directly invoke the abstract method g(U) for the type GK\n" +
+			"----------\n");
 	}
 }

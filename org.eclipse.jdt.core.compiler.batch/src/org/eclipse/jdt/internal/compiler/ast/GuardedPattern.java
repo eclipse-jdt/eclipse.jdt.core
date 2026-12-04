@@ -21,6 +21,7 @@ import org.eclipse.jdt.internal.compiler.flow.FlowInfo;
 import org.eclipse.jdt.internal.compiler.impl.Constant;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.LocalVariableBinding;
+import org.eclipse.jdt.internal.compiler.lookup.Scope;
 import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
 import org.eclipse.jdt.internal.compiler.lookup.TypeIds;
 
@@ -53,19 +54,10 @@ public class GuardedPattern extends Pattern {
 	@Override
 	public void generateCode(BlockScope currentScope, CodeStream codeStream, BranchLabel patternMatchLabel, BranchLabel matchFailLabel) {
 		BranchLabel guardCheckLabel = new BranchLabel(codeStream);
+		this.primaryPattern.setOuterExpressionType(this.outerExpressionType);
 		this.primaryPattern.generateCode(currentScope, codeStream, guardCheckLabel, matchFailLabel);
 		guardCheckLabel.place();
 		this.condition.generateOptimizedBoolean(currentScope, codeStream, null, matchFailLabel, true);
-	}
-
-	@Override
-	public boolean matchFailurePossible() {
-		return !isUnguarded() || this.primaryPattern.matchFailurePossible();
-	}
-
-	@Override
-	public boolean isUnconditional(TypeBinding t) {
-		return isUnguarded() && this.primaryPattern.isUnconditional(t);
 	}
 
 	@Override
@@ -80,13 +72,19 @@ public class GuardedPattern extends Pattern {
 	}
 
 	@Override
-	public boolean coversType(TypeBinding type) {
-		return isUnguarded() && this.primaryPattern.coversType(type);
+	public void setOuterExpressionType(TypeBinding expressionType) {
+		super.setOuterExpressionType(expressionType);
+		this.primaryPattern.setOuterExpressionType(expressionType);
 	}
 
 	@Override
-	public boolean dominates(Pattern p) {
-		return isUnguarded() && this.primaryPattern.dominates(p);
+	public boolean coversType(TypeBinding type, Scope scope) {
+		return isUnguarded() && this.primaryPattern.coversType(type, scope);
+	}
+
+	@Override
+	public boolean dominates(Pattern p, Scope scope) {
+		return isUnguarded() && this.primaryPattern.dominates(p, scope);
 	}
 
 	@Override
@@ -95,15 +93,21 @@ public class GuardedPattern extends Pattern {
 	}
 
 	@Override
+	public boolean nestsPattern() {
+		return this.primaryPattern.nestsPattern();
+	}
+
+	@Override
 	public TypeBinding resolveType(BlockScope scope) {
 		if (this.resolvedType != null || this.primaryPattern == null)
 			return this.resolvedType;
 		this.resolvedType = this.primaryPattern.resolveType(scope);
+
 		try {
-			scope.resolvingGuardExpression = true; // as guards cannot nest in the same scope, no save & restore called for
+			scope.resolvingGuardExpression = this.condition; // as guards cannot nest in the same scope, no save & restore called for
 			this.condition.resolveTypeExpectingWithBindings(this.primaryPattern.bindingsWhenTrue(), scope, TypeBinding.BOOLEAN);
 		} finally {
-			scope.resolvingGuardExpression = false;
+			scope.resolvingGuardExpression = null;
 		}
 		Constant cst = this.condition.optimizedBooleanConstant();
 		if (cst.typeID() == TypeIds.T_boolean && cst.booleanValue() == false) {
@@ -132,7 +136,7 @@ public class GuardedPattern extends Pattern {
 	}
 
 	@Override
-	protected boolean isApplicable(TypeBinding other, BlockScope scope) {
-		return this.primaryPattern.isApplicable(other, scope);
+	protected boolean isApplicable(TypeBinding expressionType, BlockScope scope, ASTNode location) {
+		return this.primaryPattern.isApplicable(expressionType, scope, location);
 	}
 }

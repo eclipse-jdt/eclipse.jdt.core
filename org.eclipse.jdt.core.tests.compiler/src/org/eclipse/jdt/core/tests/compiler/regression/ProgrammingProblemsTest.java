@@ -20,15 +20,13 @@ package org.eclipse.jdt.core.tests.compiler.regression;
 import java.io.File;
 import java.util.HashMap;
 import java.util.Map;
-
+import junit.framework.Test;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.compiler.CategorizedProblem;
 import org.eclipse.jdt.internal.compiler.CompilationResult;
 import org.eclipse.jdt.internal.compiler.ICompilerRequestor;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
-
-import junit.framework.Test;
 
 /* Collects potential programming problems tests that are not segregated in a
  * dedicated test class (aka NullReferenceTest). */
@@ -243,35 +241,33 @@ public void test0004_unread_parameters() {
 
 // disabling the reporting of unread parameters using SuppressWarnings
 public void test0005_unread_parameters() {
-	if (this.complianceLevel >= ClassFileConstants.JDK1_5) {
-		runTest(
-			new String[] {
-				"X.java",
-				"public class X {\n" +
-				"@SuppressWarnings(\"unused\")\n" + // most specific token
-				"  public void foo(boolean b) {\n" +
-				"  }\n" +
-				"@SuppressWarnings(\"all\")\n" + // least specific token
-				"  public void foo(int i) {\n" +
-				"  }\n" +
-				"}\n"
-				},
-			null /* errorOptions */,
-			new String[] {
-				CompilerOptions.OPTION_ReportUnusedParameter
-				} /* warningOptions */,
-			null /* ignoreOptions */,
-			false /* expectingCompilerErrors */,
-			"" /* expectedCompilerLog */,
-			"" /* expectedOutputString */,
-			false /* forceExecution */,
-			null /* classLib */,
-			true /* shouldFlushOutputDirectory */,
-			null /* vmArguments */,
-			null /* customOptions */,
-			null /* clientRequestor */,
-			true /* skipJavac */);
-	}
+	runTest(
+		new String[] {
+			"X.java",
+			"public class X {\n" +
+			"@SuppressWarnings(\"unused\")\n" + // most specific token
+			"  public void foo(boolean b) {\n" +
+			"  }\n" +
+			"@SuppressWarnings(\"all\")\n" + // least specific token
+			"  public void foo(int i) {\n" +
+			"  }\n" +
+			"}\n"
+			},
+		null /* errorOptions */,
+		new String[] {
+			CompilerOptions.OPTION_ReportUnusedParameter
+			} /* warningOptions */,
+		null /* ignoreOptions */,
+		false /* expectingCompilerErrors */,
+		"" /* expectedCompilerLog */,
+		"" /* expectedOutputString */,
+		false /* forceExecution */,
+		null /* classLib */,
+		true /* shouldFlushOutputDirectory */,
+		null /* vmArguments */,
+		null /* customOptions */,
+		null /* clientRequestor */,
+		true /* skipJavac */);
 }
 
 // reporting unread paramaters as error
@@ -445,33 +441,31 @@ public void test0010_declared_thrown_checked_exceptions() {
 // disabling the reporting of unnecessary declaration of thrown checked
 // exceptions using SuppressWarnings
 public void test0011_declared_thrown_checked_exceptions() {
-	if (this.complianceLevel >= ClassFileConstants.JDK1_5) {
-		runTest(
-			new String[] {
-				"X.java",
-				"import java.io.IOException;\n" +
-				"public class X {\n" +
-				"@SuppressWarnings(\"all\")\n" + // no specific token
-				"  public void foo() throws IOException {\n" +
-				"  }\n" +
-				"}\n"
-				},
-			null /* errorOptions */,
-			new String[] {
-				CompilerOptions.OPTION_ReportUnusedDeclaredThrownException
-				} /* warningOptions */,
-			null /* ignoreOptions */,
-			false /* expectingCompilerErrors */,
-			"" /* expectedCompilerLog */,
-			"" /* expectedOutputString */,
-			false /* forceExecution */,
-			null /* classLib */,
-			true /* shouldFlushOutputDirectory */,
-			null /* vmArguments */,
-			null /* customOptions */,
-			null /* clientRequestor */,
-			true /* skipJavac */);
-	}
+	runTest(
+		new String[] {
+			"X.java",
+			"import java.io.IOException;\n" +
+			"public class X {\n" +
+			"@SuppressWarnings(\"all\")\n" + // no specific token
+			"  public void foo() throws IOException {\n" +
+			"  }\n" +
+			"}\n"
+			},
+		null /* errorOptions */,
+		new String[] {
+			CompilerOptions.OPTION_ReportUnusedDeclaredThrownException
+			} /* warningOptions */,
+		null /* ignoreOptions */,
+		false /* expectingCompilerErrors */,
+		"" /* expectedCompilerLog */,
+		"" /* expectedOutputString */,
+		false /* forceExecution */,
+		null /* classLib */,
+		true /* shouldFlushOutputDirectory */,
+		null /* vmArguments */,
+		null /* customOptions */,
+		null /* clientRequestor */,
+		true /* skipJavac */);
 }
 
 // reporting unnecessary declaration of thrown checked exceptions as error
@@ -1065,35 +1059,33 @@ public void test0028_declared_thrown_checked_exceptions() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=219461
 // suppressed the warning for unchecked exceptions, using Exception instead
 public void test0029_declared_thrown_checked_exceptions() {
-	if (this.complianceLevel >= ClassFileConstants.JDK1_5) {
-		Map customOptions = new HashMap();
-		customOptions.put(CompilerOptions.OPTION_ReportUnusedDeclaredThrownExceptionExemptExceptionAndThrowable,
-				CompilerOptions.DISABLED);
-		runTest(
-			new String[] {
-				"X.java",
-				"public class X {\n" +
-				"@SuppressWarnings(\"all\")\n" + // no specific token
-				"  public void foo() throws Exception {\n" +
-				"  }\n" +
-				"}\n"
-				},
-			null /* errorOptions */,
-			new String[] {
-				CompilerOptions.OPTION_ReportUnusedDeclaredThrownException
-				} /* warningOptions */,
-			null /* ignoreOptions */,
-			false /* expectingCompilerErrors */,
-			"" /* expectedCompilerLog */,
-			"" /* expectedOutputString */,
-			false /* forceExecution */,
-			null /* classLib */,
-			true /* shouldFlushOutputDirectory */,
-			null /* vmArguments */,
-			customOptions,
-			null /* clientRequestor */,
-			true /* skipJavac */);
-	}
+	Map customOptions = new HashMap();
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedDeclaredThrownExceptionExemptExceptionAndThrowable,
+			CompilerOptions.DISABLED);
+	runTest(
+		new String[] {
+			"X.java",
+			"public class X {\n" +
+			"@SuppressWarnings(\"all\")\n" + // no specific token
+			"  public void foo() throws Exception {\n" +
+			"  }\n" +
+			"}\n"
+			},
+		null /* errorOptions */,
+		new String[] {
+			CompilerOptions.OPTION_ReportUnusedDeclaredThrownException
+			} /* warningOptions */,
+		null /* ignoreOptions */,
+		false /* expectingCompilerErrors */,
+		"" /* expectedCompilerLog */,
+		"" /* expectedOutputString */,
+		false /* forceExecution */,
+		null /* classLib */,
+		true /* shouldFlushOutputDirectory */,
+		null /* vmArguments */,
+		customOptions,
+		null /* clientRequestor */,
+		true /* skipJavac */);
 }
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=100278
 // reporting unnecessary declaration of thrown unchecked exceptions as error
@@ -1605,9 +1597,6 @@ public void test0041() {
 }
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=248897
 public void test0042() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5) {
-		return;
-	}
 	runTest(
 			new String[] {
 				"Test.java",
@@ -1705,8 +1694,6 @@ public void test0045() {
 }
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=185682
 public void test0046() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map customOptions = getCompilerOptions();
 	customOptions.put(CompilerOptions.OPTION_ReportUnusedLocal, CompilerOptions.WARNING);
 	this.runNegativeTest(
@@ -1745,8 +1732,6 @@ public void test0046() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=185682
 // variant with private fields instead of locals
 public void test0046_field() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map customOptions = getCompilerOptions();
 	customOptions.put(CompilerOptions.OPTION_ReportUnusedLocal, CompilerOptions.WARNING);
 	this.runNegativeTest(
@@ -1784,8 +1769,6 @@ public void test0046_field() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=185682
 // variant with private fields instead of locals - this-qualified access
 public void test0046_field_this_qualified() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map customOptions = getCompilerOptions();
 	customOptions.put(CompilerOptions.OPTION_ReportUnusedLocal, CompilerOptions.WARNING);
 	this.runNegativeTest(
@@ -1824,8 +1807,6 @@ public void test0046_field_this_qualified() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=185682
 // variant with private fields instead of locals - regular qualified access
 public void test0046_field_qualified() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map customOptions = getCompilerOptions();
 	customOptions.put(CompilerOptions.OPTION_ReportUnusedLocal, CompilerOptions.WARNING);
 	this.runNegativeTest(
@@ -1864,8 +1845,6 @@ public void test0046_field_qualified() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=185682
 // variant with fields inside a private type
 public void test0046_field_in_private_type() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map customOptions = getCompilerOptions();
 	customOptions.put(CompilerOptions.OPTION_ReportUnusedLocal, CompilerOptions.WARNING);
 	this.runNegativeTest(
@@ -1906,8 +1885,6 @@ public void test0046_field_in_private_type() {
 }
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=185682
 public void test0047() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map customOptions = getCompilerOptions();
 	customOptions.put(CompilerOptions.OPTION_ReportUnusedParameter, CompilerOptions.WARNING);
 	customOptions.put(CompilerOptions.OPTION_ReportUnusedLocal, CompilerOptions.WARNING);
@@ -1951,8 +1928,6 @@ public void test0047() {
 // To verify that unused parameter warning is not shown for an implementing method's parameter when
 // CompilerOptions.OPTION_ReportUnusedParameterWhenImplementingAbstract is disabled
 public void test0048() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map customOptions = getCompilerOptions();
 	customOptions.put(CompilerOptions.OPTION_ReportUnusedParameter, CompilerOptions.WARNING);
 	customOptions.put(CompilerOptions.OPTION_ReportUnusedParameterWhenImplementingAbstract, CompilerOptions.DISABLED);
@@ -2016,8 +1991,6 @@ public void test0048() {
 // To verify that unused parameter warning is not shown for an overriding method's parameter when
 // CompilerOptions.OPTION_ReportUnusedParameterWhenOverridingConcrete is disabled
 public void test0049() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map customOptions = getCompilerOptions();
 	customOptions.put(CompilerOptions.OPTION_ReportUnusedParameter, CompilerOptions.WARNING);
 	customOptions.put(CompilerOptions.OPTION_ReportUnusedParameterWhenOverridingConcrete, CompilerOptions.DISABLED);
@@ -2074,8 +2047,6 @@ public void test0049() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=185682
 // To verify that unused local warning is not shown for locals declared in unreachable code
 public void test0050() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map customOptions = getCompilerOptions();
 	customOptions.put(CompilerOptions.OPTION_ReportUnusedLocal, CompilerOptions.WARNING);
 	this.runNegativeTest(
@@ -2715,8 +2686,6 @@ public void test0063() throws Exception {
 }
 // Collection: contains & remove & get
 public void testBug410218a() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	runNegativeTest(
 		new String[] {
 			"X.java",
@@ -2765,8 +2734,6 @@ public void testBug410218a() {
 }
 // HashSet vs. TreeSet
 public void testBug410218b() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	runNegativeTest(
 		new String[] {
 			"X.java",
@@ -2796,8 +2763,6 @@ public void testBug410218b() {
 }
 // HashSet vs. TreeSet or: strict
 public void testBug410218b2() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map customOptions = getCompilerOptions();
 	customOptions.put(JavaCore.COMPILER_PB_UNLIKELY_COLLECTION_METHOD_ARGUMENT_TYPE_STRICT, JavaCore.ENABLED);
 	runNegativeTest(
@@ -2842,8 +2807,6 @@ public void testBug410218b2() {
 }
 // Map: contains* & remove & get
 public void testBug410218c() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	runNegativeTest(
 		new String[] {
 			"X.java",
@@ -2894,8 +2857,6 @@ public void testBug410218c() {
 }
 // Collection: {contains,remove,retain}All, non-generic sub type of Collection, configured to be ERROR
 public void testBug410218d() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map customOptions = getCompilerOptions();
 	customOptions.put(JavaCore.COMPILER_PB_UNLIKELY_COLLECTION_METHOD_ARGUMENT_TYPE, JavaCore.ERROR);
 	runNegativeTest(
@@ -2926,8 +2887,6 @@ public void testBug410218d() {
 }
 // List.indexOf: w/ and w/o @SuppressWarnings
 public void testBug410218e() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map customOptions = getCompilerOptions();
 	customOptions.put(JavaCore.COMPILER_PB_UNLIKELY_COLLECTION_METHOD_ARGUMENT_TYPE, JavaCore.WARNING);
 	runNegativeTest(
@@ -2959,8 +2918,6 @@ public void testBug410218e() {
 
 // Method references, equals, wildcards
 public void testBug410218f() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_8)
-		return;
 	Map customOptions = getCompilerOptions();
 	customOptions.put(JavaCore.COMPILER_PB_UNLIKELY_COLLECTION_METHOD_ARGUMENT_TYPE, JavaCore.WARNING);
 	customOptions.put(JavaCore.COMPILER_PB_UNLIKELY_EQUALS_ARGUMENT_TYPE, JavaCore.INFO);
@@ -3231,8 +3188,6 @@ public void testBug410218f() {
 		customOptions);
 }
 public void testBug514956a() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map customOptions = getCompilerOptions();
 	customOptions.put(JavaCore.COMPILER_PB_UNLIKELY_COLLECTION_METHOD_ARGUMENT_TYPE, JavaCore.WARNING);
 	customOptions.put(JavaCore.COMPILER_PB_UNNECESSARY_TYPE_CHECK, JavaCore.ERROR);
@@ -3308,8 +3263,6 @@ public void testBug514956c() {
 }
 // mixture of raw type an parametrized type
 public void testBug513310() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	runConformTest(
 		new String[] {
 			"test/Test.java",
@@ -3341,9 +3294,9 @@ public void testGH567() {
 				"    record Point (int x, int y) {}\n" +
 				"    void foo(Object o) {\n" +
 				"        if (o instanceof String s) { int x; }\n" +
-				"        if (o instanceof Point (int xVal, int yVal)) {}\n" +  // Should not report as unused locals - structurally required
+				"        if (o instanceof Point (int xVal, int yVal)) {}\n" +  // Should not report as unused locals in 21 - structurally required
 				"        switch (o) {\n" +
-				"					case String c : \n" + // Should not report as unused local - structurally required
+				"					case String c : \n" + // Should not report as unused local in 21 - structurally required
 				"						break;\n" +
 				"					default :\n" +
 				"							break;\n" +
@@ -3352,6 +3305,8 @@ public void testGH567() {
 				"    }\n" +
 				"}"
 			},
+			this.complianceLevel == ClassFileConstants.JDK21 ?
+
 			"----------\n"
 			+ "1. WARNING in X.java (at line 4)\n"
 			+ "	if (o instanceof String s) { int x; }\n"
@@ -3362,7 +3317,996 @@ public void testGH567() {
 			+ "	if (o instanceof String s) { int x; }\n"
 			+ "	                                 ^\n"
 			+ "The value of the local variable x is not used\n"
-			+ "----------\n",
+			+ "----------\n" :
+						"----------\n" +
+						"1. WARNING in X.java (at line 4)\n" +
+						"	if (o instanceof String s) { int x; }\n" +
+						"	                        ^\n" +
+						"The value of the local variable s is not used\n" +
+						"----------\n" +
+						"2. WARNING in X.java (at line 4)\n" +
+						"	if (o instanceof String s) { int x; }\n" +
+						"	                                 ^\n" +
+						"The value of the local variable x is not used\n" +
+						"----------\n" +
+						"3. WARNING in X.java (at line 5)\n" +
+						"	if (o instanceof Point (int xVal, int yVal)) {}\n" +
+						"	                            ^^^^\n" +
+						"The value of the local variable xVal is not used\n" +
+						"----------\n" +
+						"4. WARNING in X.java (at line 5)\n" +
+						"	if (o instanceof Point (int xVal, int yVal)) {}\n" +
+						"	                                      ^^^^\n" +
+						"The value of the local variable yVal is not used\n" +
+						"----------\n" +
+						"5. WARNING in X.java (at line 7)\n" +
+						"	case String c : \n" +
+						"	            ^\n" +
+						"The value of the local variable c is not used\n" +
+						"----------\n",
+			null/*classLibraries*/,
+			true/*shouldFlushOutputDirectory*/,
+			customOptions);
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3051
+// [Enhancement] Add warnings for unused patterns
+public void testIssue3051() {
+	if (this.complianceLevel < ClassFileConstants.JDK22)
+		return;
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedLocal, CompilerOptions.WARNING);
+	this.runNegativeTest(
+			new String[] {
+				"Unused.java",
+				"""
+				public class Unused {
+
+				    public static void main(String[] args) {
+				        record R(int i, long l) {}
+				        Object o = null;
+				        if (o instanceof String s) {
+
+				        }
+				        R r = new R(1, 1);
+				        switch (r) {
+				        	case R(_, long lvar) -> {}
+				        	case R scpatvar -> {}
+				        }
+				    }
+				}
+				"""
+			},
+			"----------\n" +
+			"1. WARNING in Unused.java (at line 6)\n" +
+			"	if (o instanceof String s) {\n" +
+			"	                        ^\n" +
+			"The value of the local variable s is not used\n" +
+			"----------\n" +
+			"2. WARNING in Unused.java (at line 11)\n" +
+			"	case R(_, long lvar) -> {}\n" +
+			"	               ^^^^\n" +
+			"The value of the local variable lvar is not used\n" +
+			"----------\n" +
+			"3. WARNING in Unused.java (at line 12)\n" +
+			"	case R scpatvar -> {}\n" +
+			"	       ^^^^^^^^\n" +
+			"The value of the local variable scpatvar is not used\n" +
+			"----------\n",
+			null/*classLibraries*/,
+			true/*shouldFlushOutputDirectory*/,
+			customOptions);
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3051
+// [Enhancement] Add warnings for unused patterns
+public void testIssue3051_2() {
+	if (this.complianceLevel < ClassFileConstants.JDK21)
+		return;
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedLocal, CompilerOptions.WARNING);
+	this.runNegativeTest(
+			new String[] {
+				"Unused.java",
+				"""
+				public class Unused {
+
+				    public static void main(String[] args) {
+				        record R(int i, long l, float f) {}
+				        Object o = null;
+				        if (o instanceof String s) {
+
+				        }
+				        R r = new R(1, 1, 1.0f);
+				        switch (r) {
+				        	case R(int ivar, long lvar, float fvar) -> {
+				        										System.out.println(ivar++);
+				        										lvar++;
+				        								}
+				        	case R scpatvar -> {}
+				        }
+				    }
+				}
+				"""
+			},
+			this.complianceLevel == ClassFileConstants.JDK21 ?
+					"----------\n" +
+					"1. WARNING in Unused.java (at line 6)\n" +
+					"	if (o instanceof String s) {\n" +
+					"	                        ^\n" +
+					"The value of the local variable s is not used\n" +
+					"----------\n" :
+							"----------\n" +
+							"1. WARNING in Unused.java (at line 6)\n" +
+							"	if (o instanceof String s) {\n" +
+							"	                        ^\n" +
+							"The value of the local variable s is not used\n" +
+							"----------\n" +
+							"2. WARNING in Unused.java (at line 11)\n" +
+							"	case R(int ivar, long lvar, float fvar) -> {\n" +
+							"	                      ^^^^\n" +
+							"The value of the local variable lvar is not used\n" +
+							"----------\n" +
+							"3. WARNING in Unused.java (at line 11)\n" +
+							"	case R(int ivar, long lvar, float fvar) -> {\n" +
+							"	                                  ^^^^\n" +
+							"The value of the local variable fvar is not used\n" +
+							"----------\n" +
+							"4. WARNING in Unused.java (at line 15)\n" +
+							"	case R scpatvar -> {}\n" +
+							"	       ^^^^^^^^\n" +
+							"The value of the local variable scpatvar is not used\n" +
+							"----------\n",
+			null/*classLibraries*/,
+			true/*shouldFlushOutputDirectory*/,
+			customOptions);
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3054
+// Add warnings for structurally required but otherwise unused local variables
+public void testIssue3054() {
+	if (this.complianceLevel < ClassFileConstants.JDK21)
+		return;
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedLocal, CompilerOptions.WARNING);
+	if (this.complianceLevel > ClassFileConstants.JDK21)
+		customOptions.put(CompilerOptions.OPTION_ReportUnusedExceptionParameter, CompilerOptions.WARNING);
+	this.runNegativeTest(
+			new String[] {
+				"Unused.java",
+				"""
+				import java.util.PriorityQueue;
+				import java.util.Queue;
+				import java.util.stream.Collectors;
+				import java.util.stream.Stream;
+
+				public class Unused {
+					class Order {}
+					static class Resource implements AutoCloseable {
+						@Override
+						public void close() throws Exception {}
+					}
+
+					static int count(Iterable<Order> orders) {
+					    int total = 0;
+					    for (Order order : orders) // unused variable order
+					        total++;
+					    return total;
+					}
+
+					static void foo() {
+						for (int i = 0, se = sideEffect(); i < 10; i++) {  } // unused variable se
+					}
+
+					private static int sideEffect() {
+						Queue<Integer> q = new PriorityQueue<>();
+
+						while (q.size() >= 3) {
+							var x = q.remove();
+							var y = q.remove(); // unused variable x
+							var z = q.remove(); // unused variable y
+							if (x == 10) {
+							}
+						}
+						try {
+
+						} catch (Exception e) { // unused variable e
+
+						} catch (Throwable t) { // unused variable t
+
+						}
+
+						try (var r = new Resource()) {    // unused variable r
+
+						} catch (Exception e) {           // unused variable e
+
+						}
+
+						Stream<String> stream = Stream.of("Hello", "World");
+						stream.collect(Collectors.toMap(String::toUpperCase, xyz -> "NODATA")); // unused variable xyz //$NON-NLS-1$
+
+						return 0;
+					}
+				}
+				"""
+			},
+			this.complianceLevel == ClassFileConstants.JDK21 ?
+					"----------\n" +
+					"1. WARNING in Unused.java (at line 15)\n" +
+					"	for (Order order : orders) // unused variable order\n" +
+					"	           ^^^^^\n" +
+					"The value of the local variable order is not used\n" +
+					"----------\n" +
+					"2. WARNING in Unused.java (at line 21)\n" +
+					"	for (int i = 0, se = sideEffect(); i < 10; i++) {  } // unused variable se\n" +
+					"	                ^^\n" +
+					"The value of the local variable se is not used\n" +
+					"----------\n" +
+					"3. WARNING in Unused.java (at line 29)\n" +
+					"	var y = q.remove(); // unused variable x\n" +
+					"	    ^\n" +
+					"The value of the local variable y is not used\n" +
+					"----------\n" +
+					"4. WARNING in Unused.java (at line 30)\n" +
+					"	var z = q.remove(); // unused variable y\n" +
+					"	    ^\n" +
+					"The value of the local variable z is not used\n" +
+					"----------\n" :
+							"----------\n" +
+							"1. WARNING in Unused.java (at line 15)\n" +
+							"	for (Order order : orders) // unused variable order\n" +
+							"	           ^^^^^\n" +
+							"The value of the local variable order is not used\n" +
+							"----------\n" +
+							"2. WARNING in Unused.java (at line 21)\n" +
+							"	for (int i = 0, se = sideEffect(); i < 10; i++) {  } // unused variable se\n" +
+							"	                ^^\n" +
+							"The value of the local variable se is not used\n" +
+							"----------\n" +
+							"3. WARNING in Unused.java (at line 29)\n" +
+							"	var y = q.remove(); // unused variable x\n" +
+							"	    ^\n" +
+							"The value of the local variable y is not used\n" +
+							"----------\n" +
+							"4. WARNING in Unused.java (at line 30)\n" +
+							"	var z = q.remove(); // unused variable y\n" +
+							"	    ^\n" +
+							"The value of the local variable z is not used\n" +
+							"----------\n" +
+							"5. WARNING in Unused.java (at line 36)\n" +
+							"	} catch (Exception e) { // unused variable e\n" +
+							"	                   ^\n" +
+							"The value of the exception parameter e is not used\n" +
+							"----------\n" +
+							"6. WARNING in Unused.java (at line 38)\n" +
+							"	} catch (Throwable t) { // unused variable t\n" +
+							"	                   ^\n" +
+							"The value of the exception parameter t is not used\n" +
+							"----------\n" +
+							"7. WARNING in Unused.java (at line 42)\n" +
+							"	try (var r = new Resource()) {    // unused variable r\n" +
+							"	         ^\n" +
+							"The value of the local variable r is not used\n" +
+							"----------\n" +
+							"8. WARNING in Unused.java (at line 44)\n" +
+							"	} catch (Exception e) {           // unused variable e\n" +
+							"	                   ^\n" +
+							"The value of the exception parameter e is not used\n" +
+							"----------\n" +
+							"9. WARNING in Unused.java (at line 49)\n" +
+							"	stream.collect(Collectors.toMap(String::toUpperCase, xyz -> \"NODATA\")); // unused variable xyz //$NON-NLS-1$\n" +
+							"	                                                     ^^^\n" +
+							"The value of the lambda parameter xyz is not used\n" +
+							"----------\n"
+,
+			null/*classLibraries*/,
+			true/*shouldFlushOutputDirectory*/,
+			customOptions);
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3054
+// Add warnings for structurally required but otherwise unused local variables
+public void testIssue3054_2() {
+	if (this.complianceLevel < ClassFileConstants.JDK21)
+		return;
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedLocal, CompilerOptions.WARNING);
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedLambdaParameter, CompilerOptions.ERROR);
+	this.runNegativeTest(
+			new String[] {
+				"Unused.java",
+				"""
+				import java.util.PriorityQueue;
+				import java.util.Queue;
+				import java.util.stream.Collectors;
+				import java.util.stream.Stream;
+
+				public class Unused {
+					class Order {}
+					static class Resource implements AutoCloseable {
+						@Override
+						public void close() throws Exception {}
+					}
+
+					static int count(Iterable<Order> orders) {
+					    int total = 0;
+					    for (Order order : orders) // unused variable order
+					        total++;
+					    return total;
+					}
+
+					static void foo() {
+						for (int i = 0, se = sideEffect(); i < 10; i++) {  } // unused variable se
+					}
+
+					private static int sideEffect() {
+						Queue<Integer> q = new PriorityQueue<>();
+
+						while (q.size() >= 3) {
+							var x = q.remove();
+							var y = q.remove(); // unused variable x
+							var z = q.remove(); // unused variable y
+							if (x == 10) {
+							}
+						}
+						try {
+
+						} catch (Exception e) { // unused variable e
+
+						} catch (Throwable t) { // unused variable t
+
+						}
+
+						try (var r = new Resource()) {    // unused variable r
+
+						} catch (Exception e) {           // unused variable e
+
+						}
+
+						Stream<String> stream = Stream.of("Hello", "World");
+						stream.collect(Collectors.toMap(String::toUpperCase, xyz -> "NODATA")); // unused variable xyz //$NON-NLS-1$
+
+						return 0;
+					}
+				}
+				"""
+			},
+			this.complianceLevel == ClassFileConstants.JDK21 ?
+					"----------\n" +
+					"1. WARNING in Unused.java (at line 15)\n" +
+					"	for (Order order : orders) // unused variable order\n" +
+					"	           ^^^^^\n" +
+					"The value of the local variable order is not used\n" +
+					"----------\n" +
+					"2. WARNING in Unused.java (at line 21)\n" +
+					"	for (int i = 0, se = sideEffect(); i < 10; i++) {  } // unused variable se\n" +
+					"	                ^^\n" +
+					"The value of the local variable se is not used\n" +
+					"----------\n" +
+					"3. WARNING in Unused.java (at line 29)\n" +
+					"	var y = q.remove(); // unused variable x\n" +
+					"	    ^\n" +
+					"The value of the local variable y is not used\n" +
+					"----------\n" +
+					"4. WARNING in Unused.java (at line 30)\n" +
+					"	var z = q.remove(); // unused variable y\n" +
+					"	    ^\n" +
+					"The value of the local variable z is not used\n" +
+					"----------\n" :
+							"----------\n" +
+							"1. WARNING in Unused.java (at line 15)\n" +
+							"	for (Order order : orders) // unused variable order\n" +
+							"	           ^^^^^\n" +
+							"The value of the local variable order is not used\n" +
+							"----------\n" +
+							"2. WARNING in Unused.java (at line 21)\n" +
+							"	for (int i = 0, se = sideEffect(); i < 10; i++) {  } // unused variable se\n" +
+							"	                ^^\n" +
+							"The value of the local variable se is not used\n" +
+							"----------\n" +
+							"3. WARNING in Unused.java (at line 29)\n" +
+							"	var y = q.remove(); // unused variable x\n" +
+							"	    ^\n" +
+							"The value of the local variable y is not used\n" +
+							"----------\n" +
+							"4. WARNING in Unused.java (at line 30)\n" +
+							"	var z = q.remove(); // unused variable y\n" +
+							"	    ^\n" +
+							"The value of the local variable z is not used\n" +
+							"----------\n" +
+							"5. WARNING in Unused.java (at line 42)\n" +
+							"	try (var r = new Resource()) {    // unused variable r\n" +
+							"	         ^\n" +
+							"The value of the local variable r is not used\n" +
+							"----------\n" +
+							"6. ERROR in Unused.java (at line 49)\n" +
+							"	stream.collect(Collectors.toMap(String::toUpperCase, xyz -> \"NODATA\")); // unused variable xyz //$NON-NLS-1$\n" +
+							"	                                                     ^^^\n" +
+							"The value of the lambda parameter xyz is not used\n" +
+							"----------\n",
+			null/*classLibraries*/,
+			true/*shouldFlushOutputDirectory*/,
+			customOptions);
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3054
+// Add warnings for structurally required but otherwise unused local variables
+public void testIssue3054_3() {
+	if (this.complianceLevel < ClassFileConstants.JDK21)
+		return;
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedLocal, CompilerOptions.WARNING);
+	this.runNegativeTest(
+			new String[] {
+				"Unused.java",
+				"""
+				import java.util.PriorityQueue;
+				import java.util.Queue;
+				import java.util.stream.Collectors;
+				import java.util.stream.Stream;
+
+				public class Unused {
+					class Order {}
+					static class Resource implements AutoCloseable {
+						@Override
+						public void close() throws Exception {}
+					}
+
+					static int count(Iterable<Order> orders) {
+					    int total = 0;
+					    for (Order order : orders) // unused variable order
+					        total++;
+					    return total;
+					}
+
+					static void foo() {
+						for (int i = 0, se = sideEffect(); i < 10; i++) {  } // unused variable se
+					}
+
+					private static int sideEffect() {
+						Queue<Integer> q = new PriorityQueue<>();
+
+						while (q.size() >= 3) {
+							var x = q.remove();
+							var y = q.remove(); // unused variable x
+							var z = q.remove(); // unused variable y
+							if (x == 10) {
+							}
+						}
+						try {
+
+						} catch (Exception e) { // unused variable e
+
+						} catch (Throwable t) { // unused variable t
+
+						}
+
+						try (var r = new Resource()) {    // unused variable r
+
+						} catch (Exception e) {           // unused variable e
+
+						}
+
+						Stream<String> stream = Stream.of("Hello", "World");
+						stream.collect(Collectors.toMap(String::toUpperCase, xyz -> "NODATA")); // unused variable xyz //$NON-NLS-1$
+
+						return 0;
+					}
+				}
+				"""
+			},
+			this.complianceLevel == ClassFileConstants.JDK21 ?
+					"----------\n" +
+					"1. WARNING in Unused.java (at line 15)\n" +
+					"	for (Order order : orders) // unused variable order\n" +
+					"	           ^^^^^\n" +
+					"The value of the local variable order is not used\n" +
+					"----------\n" +
+					"2. WARNING in Unused.java (at line 21)\n" +
+					"	for (int i = 0, se = sideEffect(); i < 10; i++) {  } // unused variable se\n" +
+					"	                ^^\n" +
+					"The value of the local variable se is not used\n" +
+					"----------\n" +
+					"3. WARNING in Unused.java (at line 29)\n" +
+					"	var y = q.remove(); // unused variable x\n" +
+					"	    ^\n" +
+					"The value of the local variable y is not used\n" +
+					"----------\n" +
+					"4. WARNING in Unused.java (at line 30)\n" +
+					"	var z = q.remove(); // unused variable y\n" +
+					"	    ^\n" +
+					"The value of the local variable z is not used\n" +
+					"----------\n" :
+							"----------\n" +
+							"1. WARNING in Unused.java (at line 15)\n" +
+							"	for (Order order : orders) // unused variable order\n" +
+							"	           ^^^^^\n" +
+							"The value of the local variable order is not used\n" +
+							"----------\n" +
+							"2. WARNING in Unused.java (at line 21)\n" +
+							"	for (int i = 0, se = sideEffect(); i < 10; i++) {  } // unused variable se\n" +
+							"	                ^^\n" +
+							"The value of the local variable se is not used\n" +
+							"----------\n" +
+							"3. WARNING in Unused.java (at line 29)\n" +
+							"	var y = q.remove(); // unused variable x\n" +
+							"	    ^\n" +
+							"The value of the local variable y is not used\n" +
+							"----------\n" +
+							"4. WARNING in Unused.java (at line 30)\n" +
+							"	var z = q.remove(); // unused variable y\n" +
+							"	    ^\n" +
+							"The value of the local variable z is not used\n" +
+							"----------\n" +
+							"5. WARNING in Unused.java (at line 42)\n" +
+							"	try (var r = new Resource()) {    // unused variable r\n" +
+							"	         ^\n" +
+							"The value of the local variable r is not used\n" +
+							"----------\n" +
+							"6. WARNING in Unused.java (at line 49)\n" +
+							"	stream.collect(Collectors.toMap(String::toUpperCase, xyz -> \"NODATA\")); // unused variable xyz //$NON-NLS-1$\n" +
+							"	                                                     ^^^\n" +
+							"The value of the lambda parameter xyz is not used\n" +
+							"----------\n",
+			null/*classLibraries*/,
+			true/*shouldFlushOutputDirectory*/,
+			customOptions);
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3054
+// Add warnings for structurally required but otherwise unused local variables
+// Check that suppress warning works
+public void testIssue3054_4() {
+	if (this.complianceLevel < ClassFileConstants.JDK22)
+		return;
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedLocal, CompilerOptions.WARNING);
+	this.runNegativeTest(
+			new String[] {
+				"Unused.java",
+				"""
+				import java.util.PriorityQueue;
+				import java.util.Queue;
+				import java.util.stream.Collectors;
+				import java.util.stream.Stream;
+				import java.util.Map;
+				public class Unused {
+					class Order {}
+					static class Resource implements AutoCloseable {
+						@Override
+						public void close() throws Exception {}
+					}
+
+					static int count(Iterable<Order> orders) {
+					    int total = 0;
+					    for (Order order : orders) // unused variable order
+					        total++;
+					    return total;
+					}
+
+					static void foo() {
+						for (int i = 0, se = sideEffect(); i < 10; i++) {  } // unused variable se
+					}
+
+					private static int sideEffect() {
+						Queue<Integer> q = new PriorityQueue<>();
+
+						while (q.size() >= 3) {
+							var x = q.remove();
+							var y = q.remove(); // unused variable x
+							var z = q.remove(); // unused variable y
+							if (x == 10) {
+							}
+						}
+						try {
+
+						} catch (Exception e) { // unused variable e
+
+						} catch (Throwable t) { // unused variable t
+
+						}
+
+						try (var r = new Resource()) {    // unused variable r
+
+						} catch (Exception e) {           // unused variable e
+
+						}
+
+						Stream<String> stream = Stream.of("Hello", "World");
+						@SuppressWarnings("unused")
+						Map<String, String> m = stream.collect(Collectors.toMap(String::toUpperCase, xyz -> "NODATA")); // unused variable xyz //$NON-NLS-1$
+
+						return 0;
+					}
+				}
+				"""
+			},
+			"----------\n" +
+			"1. WARNING in Unused.java (at line 15)\n" +
+			"	for (Order order : orders) // unused variable order\n" +
+			"	           ^^^^^\n" +
+			"The value of the local variable order is not used\n" +
+			"----------\n" +
+			"2. WARNING in Unused.java (at line 21)\n" +
+			"	for (int i = 0, se = sideEffect(); i < 10; i++) {  } // unused variable se\n" +
+			"	                ^^\n" +
+			"The value of the local variable se is not used\n" +
+			"----------\n" +
+			"3. WARNING in Unused.java (at line 29)\n" +
+			"	var y = q.remove(); // unused variable x\n" +
+			"	    ^\n" +
+			"The value of the local variable y is not used\n" +
+			"----------\n" +
+			"4. WARNING in Unused.java (at line 30)\n" +
+			"	var z = q.remove(); // unused variable y\n" +
+			"	    ^\n" +
+			"The value of the local variable z is not used\n" +
+			"----------\n" +
+			"5. WARNING in Unused.java (at line 42)\n" +
+			"	try (var r = new Resource()) {    // unused variable r\n" +
+			"	         ^\n" +
+			"The value of the local variable r is not used\n" +
+			"----------\n",
+			null/*classLibraries*/,
+			true/*shouldFlushOutputDirectory*/,
+			customOptions);
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3054
+// Add warnings for structurally required but otherwise unused local variables
+public void testIssue3054_5() {
+	if (this.complianceLevel < ClassFileConstants.JDK22)
+		return;
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedLocal, CompilerOptions.WARNING);
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedExceptionParameter, CompilerOptions.WARNING);
+	this.runNegativeTest(
+			new String[] {
+				"Unused.java",
+				"""
+				import java.util.PriorityQueue;
+				import java.util.Queue;
+				import java.util.stream.Collectors;
+				import java.util.stream.Stream;
+				import java.util.Map;
+				public class Unused {
+					class Order {}
+					static class Resource implements AutoCloseable {
+						@Override
+						public void close() throws Exception {}
+					}
+
+					static int count(Iterable<Order> orders) {
+					    int total = 0;
+					    for (Order _ : orders) // unused variable order
+					        total++;
+					    return total;
+					}
+
+					static void foo() {
+						for (int i = 0, _ = sideEffect(); i < 10; i++) {  } // unused variable se
+					}
+
+					private static int sideEffect() {
+						Queue<Integer> q = new PriorityQueue<>();
+
+						while (q.size() >= 3) {
+							var x = q.remove();
+							var _ = q.remove(); // unused variable x
+							var _ = q.remove(); // unused variable y
+							if (x == 10) {
+							}
+						}
+						try {
+
+						} catch (Exception _) { // unused variable e
+
+						} catch (Throwable _) { // unused variable t
+
+						}
+
+						try (var _ = new Resource()) {    // unused variable r
+
+						} catch (Exception _) {           // unused variable e
+
+						}
+
+						Stream<String> stream = Stream.of("Hello", "World");
+
+						Map<String, String> m = stream.collect(Collectors.toMap(String::toUpperCase, _ -> "NODATA")); // unused variable xyz //$NON-NLS-1$
+
+						return 0;
+					}
+				}
+				"""
+			},
+			"----------\n" +
+			"1. WARNING in Unused.java (at line 50)\n" +
+			"	Map<String, String> m = stream.collect(Collectors.toMap(String::toUpperCase, _ -> \"NODATA\")); // unused variable xyz //$NON-NLS-1$\n" +
+			"	                    ^\n" +
+			"The value of the local variable m is not used\n" +
+			"----------\n",
+			null/*classLibraries*/,
+			true/*shouldFlushOutputDirectory*/,
+			customOptions);
+}
+public void testGH3660() {
+	Runner runner = new Runner();
+	runner.customOptions = getCompilerOptions();
+	runner.customOptions.put(JavaCore.COMPILER_PB_UNLIKELY_EQUALS_ARGUMENT_TYPE, JavaCore.ERROR);
+	runner.testFiles = new String[] {
+			"Snippet.java",
+			"""
+			import java.util.HashMap;
+			import java.util.concurrent.ConcurrentHashMap;
+
+			public class Snippet {
+				public static void main(String[] args) {
+					HashMap<Integer, Integer> map1 = new HashMap<>();
+					ConcurrentHashMap<Integer, Integer> map2 = new ConcurrentHashMap<>();
+					System.out.print(map1.equals(map2)); // true but unlikely-arg-type
+					System.out.print(map2.equals(map1)); // true but unlikely-arg-type
+				}
+			}
+			"""};
+	runner.expectedOutputString = "truetrue";
+	runner.runConformTest();
+}
+public void testGH3870a() {
+	Runner runner = new Runner();
+	runner.customOptions = getCompilerOptions();
+	runner.customOptions.put(JavaCore.COMPILER_PB_UNLIKELY_EQUALS_ARGUMENT_TYPE, JavaCore.WARNING);
+	runner.testFiles = new String[] {
+		"BadEquals.java",
+		"""
+		@interface ExpectWarning {
+			String value();
+		}
+
+		public class BadEquals {
+		    public static void main(String args[]) {
+		        Object o[] = new Object[args.length];
+		        String s[] = new String[args.length];
+		        for (int i = 0; i < args.length; i++)
+		            o[i] = s[i] = args[i];
+		        test1(args, o, s);
+		        test2(args, args, s); // modified to demonstrate success of comparison
+		        test3(args, o, args); // modified to demonstrate success of comparison
+		        test4(args, o, s);
+		        test5(args, o, s);
+		    }
+
+		    @ExpectWarning("EC")
+		    public static void test1(String[] args, Object[] o, String[] s) {
+		        if (args.equals(args)) // ECJ does not report comparing equal values
+		            System.out.println("args.equals(args)");
+		    }
+
+		    @ExpectWarning("EC")
+		    public static void test2(String[] args, Object[] o, String[] s) {
+
+		        if (o.equals(args))
+		            System.out.println("o.equals(args)");
+		    }
+
+		    @ExpectWarning("EC")
+		    public static void test3(String[] args, Object[] o, String[] s) {
+
+		        if (s.equals(args))
+		            System.out.println("s.equals(args)");
+		    }
+
+		    @ExpectWarning("EC")
+		    public static void test4(String[] args, Object[] o, String[] s) {
+
+		        if (args.equals("test")) // #41
+		            System.out.println("FOund test");
+		    }
+
+		    @ExpectWarning("EC")
+		    public static void test5(String[] args, Object[] o, String[] s) {
+		        if ("test".equals(args)) // #47
+		            System.out.println("Found test 2");
+		    }
+
+		    @ExpectWarning("EC")
+		    public boolean b(int[] a, Object[] b) {
+		        return a.equals(b); // #53
+		    }
+
+		    @ExpectWarning("EC")
+		    public boolean b(int[] a, long[] b) {
+		        return a.equals(b); // #58
+		    }
+
+		    @ExpectWarning("EC")
+		    public boolean b(int[] a, String b) {
+		        return a.equals(b); // #63
+		    }
+
+		    @ExpectWarning("EC")
+		    public boolean b(int[] a, int[][] b) {
+		        return a.equals(b); // #68
+		    }
+
+		    @ExpectWarning("EC")
+		    public boolean b(int[] a, double[] b) {
+		        return a.equals(b); // #73
+		    }
+		}
+		"""
+	};
+	runner.expectedCompilerLog = """
+		----------
+		1. WARNING in BadEquals.java (at line 41)
+			if (args.equals("test")) // #41
+			                ^^^^^^
+		Unlikely argument type for equals(): String seems to be unrelated to String[]
+		----------
+		2. WARNING in BadEquals.java (at line 47)
+			if ("test".equals(args)) // #47
+			                  ^^^^
+		Unlikely argument type for equals(): String[] seems to be unrelated to String
+		----------
+		3. WARNING in BadEquals.java (at line 53)
+			return a.equals(b); // #53
+			                ^
+		Unlikely argument type for equals(): Object[] seems to be unrelated to int[]
+		----------
+		4. WARNING in BadEquals.java (at line 58)
+			return a.equals(b); // #58
+			                ^
+		Unlikely argument type for equals(): long[] seems to be unrelated to int[]
+		----------
+		5. WARNING in BadEquals.java (at line 63)
+			return a.equals(b); // #63
+			                ^
+		Unlikely argument type for equals(): String seems to be unrelated to int[]
+		----------
+		6. WARNING in BadEquals.java (at line 68)
+			return a.equals(b); // #68
+			                ^
+		Unlikely argument type for equals(): int[][] seems to be unrelated to int[]
+		----------
+		7. WARNING in BadEquals.java (at line 73)
+			return a.equals(b); // #73
+			                ^
+		Unlikely argument type for equals(): double[] seems to be unrelated to int[]
+		----------
+		""";
+	runner.expectedOutputString = """
+				args.equals(args)
+				o.equals(args)
+				s.equals(args)""";
+	runner.runConformTest();
+}
+public void testGH3870b() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"Dc.java",
+			"""
+			public class Dc {
+				public String state;
+			}
+			""",
+			"UPSDc.java",
+			"""
+			import java.util.Objects;
+
+			public class UPSDc {
+
+				boolean state;
+
+				@Override
+				public boolean equals(Object o) {
+					if (o == this)
+						return true;
+					if (!(o instanceof Dc)) {
+						return false;
+					}
+					Dc dc = (Dc) o;
+					return Objects.equals(state, dc.state);
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. INFO in UPSDc.java (at line 15)
+				return Objects.equals(state, dc.state);
+				                             ^^^^^^^^
+			Unlikely argument type for equals(): String seems to be unrelated to boolean
+			----------
+			""";
+	runner.runConformTest();
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4065
+// [Null][Record] Invalid "dead code" warning for record pattern with null-guard on component
+public void testIssue4065() {
+	if (this.complianceLevel < ClassFileConstants.JDK21)
+		return;
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedLocal, CompilerOptions.WARNING);
+	this.runNegativeTest(
+			new String[] {
+				"InvalidDeadCodeWarning.java",
+				"""
+				public class InvalidDeadCodeWarning {
+
+				    public static void main(String[] args) {
+				        try {
+				            int xxx = 42;
+				            new InvalidDeadCodeWarning(new MyRecord(null));
+				        } catch (IllegalArgumentException e) {
+				            System.out.println(e);
+				        }
+
+				        try {
+				            new InvalidDeadCodeWarning(new MyRecord("  "));
+				        } catch (IllegalArgumentException e) {
+				            System.out.println(e);
+				        }
+
+				        try {
+				            new InvalidDeadCodeWarning(null);
+				        } catch (IllegalArgumentException e) {
+				            System.out.println(e);
+				        }
+				    }
+
+
+				    record MyRecord(String value) {
+				    }
+
+				    final MyRecord myRecord;
+
+				    InvalidDeadCodeWarning(MyRecord myRecord) {
+				        this.myRecord = switch (myRecord) {
+				            case MyRecord(var value) when value == null -> throw new IllegalArgumentException("myRecord contained null value"); // "Dead code" warning
+				            case MyRecord(var value) when value.isBlank() -> throw new IllegalArgumentException("myRecord contained blank value '" + value + "'");
+				            case null -> throw new IllegalArgumentException("myRecord was null");
+				            default -> myRecord;
+				        };
+				    }
+				}
+
+				"""
+			},
+			"----------\n" +
+			"1. WARNING in InvalidDeadCodeWarning.java (at line 5)\n" +
+			"	int xxx = 42;\n" +
+			"	    ^^^\n" +
+			"The value of the local variable xxx is not used\n" +
+			"----------\n",
+			null/*classLibraries*/,
+			true/*shouldFlushOutputDirectory*/,
+			customOptions);
+}
+//https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4328
+public void testIssue4328() {
+	if (this.complianceLevel < ClassFileConstants.JDK14)
+		return;
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_ReportIncompleteEnumSwitch, CompilerOptions.WARNING);
+	customOptions.put(CompilerOptions.OPTION_ReportMissingEnumCaseDespiteDefault, CompilerOptions.ENABLED);
+	this.runNegativeTest(
+			new String[] {
+				"IncompleteEnumDespiteDefaultWarning.java",
+				"""
+				public class IncompleteEnumDespiteDefaultWarning {
+
+					enum E { F, G, H }
+					static int testEnumExhaustive(E e) {
+						return switch(e) {
+							case F -> 0;
+							case G -> 1;
+							default -> 2;
+						};
+					}
+				}
+
+				"""
+			},
+			"----------\n" +
+			"1. WARNING in IncompleteEnumDespiteDefaultWarning.java (at line 5)\n" +
+			"	return switch(e) {\n" +
+			"	              ^\n" +
+			"The enum constant H should have a corresponding case label in this enum switch on IncompleteEnumDespiteDefaultWarning.E. To suppress this problem, add a comment //$CASES-OMITTED$ on the line above the \'default:\'\n" +
+			"----------\n",
 			null/*classLibraries*/,
 			true/*shouldFlushOutputDirectory*/,
 			customOptions);

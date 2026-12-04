@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2024 IBM Corporation and others.
+ * Copyright (c) 2000, 2025 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -32,41 +32,41 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.lookup;
 
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.LinkedHashSet;
-import java.util.List;
 import java.util.Map;
-import java.util.Set;
-
 import org.eclipse.jdt.core.compiler.CharOperation;
-import org.eclipse.jdt.internal.compiler.ast.ASTNode;
-import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.AbstractVariableDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.QualifiedAllocationExpression;
-import org.eclipse.jdt.internal.compiler.ast.RecordComponent;
-import org.eclipse.jdt.internal.compiler.ast.SingleTypeReference;
-import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.TypeParameter;
-import org.eclipse.jdt.internal.compiler.ast.TypeReference;
+import org.eclipse.jdt.internal.compiler.ast.*;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.env.AccessRestriction;
 import org.eclipse.jdt.internal.compiler.env.ICompilationUnit;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
+import org.eclipse.jdt.internal.compiler.impl.Constant;
 import org.eclipse.jdt.internal.compiler.impl.JavaFeature;
 import org.eclipse.jdt.internal.compiler.problem.AbortCompilation;
 import org.eclipse.jdt.internal.compiler.problem.ProblemReporter;
 import org.eclipse.jdt.internal.compiler.util.HashtableOfObject;
 
-@SuppressWarnings({"rawtypes"})
 public class ClassScope extends Scope {
 
 	public TypeDeclaration referenceContext;
 	public TypeReference superTypeReference;
 	java.util.ArrayList<TypeReference> deferredBoundChecks;
 	public boolean resolvingPolyExpressionArguments = false;
+	/**
+	 * This is the primary flag for detection of early construction contexts (JEP 513).
+	 * It is temporarily set on the scope of a class while processing statements of this class's
+	 * early construction context (during resolveType(), analyseCode() and generateCode())
+	 * <p>Main access is via {@link Scope#enterEarlyConstructionContext()}, {@link Scope#leaveEarlyConstructionContext()}
+	 * and {@link Scope#isInsideEarlyConstructionContext(TypeBinding, boolean)}.</p>
+	 * <p>For the case of {@link LambdaExpression} this information is captured during resolve
+	 * into {@code scopesInEarlyConstruction}, for use during generateCode(), which doesn't have the
+	 * context of the lambda declaration.
+	 * </p>
+	 * <p>All this is always active at compliance 23+, see {@link JavaFeature#FLEXIBLE_CONSTRUCTOR_BODIES}
+	 * for details on where enablement is actually checked.</p>
+	 */
+	public boolean insideEarlyConstructionContext = false;
 
 	public ClassScope(Scope parent, TypeDeclaration context) {
 		super(Scope.CLASS_SCOPE, parent);
@@ -74,7 +74,7 @@ public class ClassScope extends Scope {
 		this.deferredBoundChecks = null; // initialized if required
 	}
 
-	void buildAnonymousTypeBinding(SourceTypeBinding enclosingType, ReferenceBinding supertype) {
+	public void buildAnonymousTypeBinding(SourceTypeBinding enclosingType, ReferenceBinding supertype) {
 		LocalTypeBinding anonymousType = buildLocalType(enclosingType, enclosingType.fPackage);
 		anonymousType.modifiers |= ExtraCompilerModifiers.AccLocallyUsed; // tag all anonymous types as used locally
 		int inheritedBits = supertype.typeBits; // for anonymous class assume same properties as its super (as a closeable) ...
@@ -91,7 +91,7 @@ public class ClassScope extends Scope {
 			}
 		}
 		anonymousType.typeBits |= inheritedBits;
-		anonymousType.setPermittedTypes(Binding.NO_PERMITTEDTYPES); // JLS 15 JEP 360 Preview - Sec 15.9.5
+		anonymousType.setPermittedTypes(Binding.NO_PERMITTED_TYPES);
 		if (supertype.isInterface()) {
 			anonymousType.setSuperClass(getJavaLangObject());
 			anonymousType.setSuperInterfaces(new ReferenceBinding[] { supertype });
@@ -103,7 +103,7 @@ public class ClassScope extends Scope {
 					anonymousType.tagBits |= TagBits.HierarchyHasProblems;
 					anonymousType.setSuperInterfaces(Binding.NO_SUPERINTERFACES);
 				} if (supertype.isSealed()) {
-					problemReporter().sealedAnonymousClassCannotExtendSealedType(typeReference, supertype);
+					problemReporter().anonymousClassCannotExtendSealedType(typeReference, supertype);
 					anonymousType.tagBits |= TagBits.HierarchyHasProblems;
 					anonymousType.setSuperInterfaces(Binding.NO_SUPERINTERFACES);
 				}
@@ -111,7 +111,6 @@ public class ClassScope extends Scope {
 		} else {
 			anonymousType.setSuperClass(supertype);
 			anonymousType.setSuperInterfaces(Binding.NO_SUPERINTERFACES);
-			checkForEnumSealedPreview(supertype, anonymousType);
 			TypeReference typeReference = this.referenceContext.allocation.type;
 			if (typeReference != null) { // no check for enum constant body
 				this.referenceContext.superclass = typeReference;
@@ -120,11 +119,9 @@ public class ClassScope extends Scope {
 					anonymousType.tagBits |= TagBits.HierarchyHasProblems;
 					anonymousType.setSuperClass(getJavaLangObject());
 				} else if (supertype.erasure().id == TypeIds.T_JavaLangRecord) {
-					if (!(this.referenceContext.isRecord())) {
-						problemReporter().recordCannotExtendRecord(anonymousType, typeReference, supertype);
-						anonymousType.tagBits |= TagBits.HierarchyHasProblems;
-						anonymousType.setSuperClass(getJavaLangObject());
-					}
+					problemReporter().cannotExtendRecord(anonymousType, typeReference, supertype);
+					anonymousType.tagBits |= TagBits.HierarchyHasProblems;
+					anonymousType.setSuperClass(getJavaLangObject());
 				} else if (supertype.isFinal()) {
 					problemReporter().anonymousClassCannotExtendFinalClass(typeReference, supertype);
 					anonymousType.tagBits |= TagBits.HierarchyHasProblems;
@@ -134,7 +131,7 @@ public class ClassScope extends Scope {
 					anonymousType.tagBits |= TagBits.HierarchyHasProblems;
 					anonymousType.setSuperClass(getJavaLangObject());
 				} else if (supertype.isSealed()) {
-					problemReporter().sealedAnonymousClassCannotExtendSealedType(typeReference, supertype);
+					problemReporter().anonymousClassCannotExtendSealedType(typeReference, supertype);
 					anonymousType.tagBits |= TagBits.HierarchyHasProblems;
 					anonymousType.setSuperClass(getJavaLangObject());
 				}
@@ -142,102 +139,17 @@ public class ClassScope extends Scope {
 		}
 		anonymousType.tagBits |= TagBits.EndHierarchyCheck;
 		connectMemberTypes();
+		buildComponents();
 		buildFieldsAndMethods();
 		anonymousType.faultInTypesForFieldsAndMethods();
 		anonymousType.verifyMethods(environment().methodVerifier());
 	}
 
-	private void checkForEnumSealedPreview(ReferenceBinding supertype, LocalTypeBinding anonymousType) {
-		if (!JavaFeature.SEALED_CLASSES.isSupported(compilerOptions())
-				|| !supertype.isEnum()
-				|| !(supertype instanceof SourceTypeBinding))
-			return;
-
-		SourceTypeBinding sourceSuperType = (SourceTypeBinding) supertype;
-		ReferenceBinding[] permTypes = sourceSuperType.permittedTypes();
-		int sz = permTypes == null ? 0 : permTypes.length;
-		if (sz == 0) {
-			permTypes = new ReferenceBinding[] {anonymousType};
-		} else {
-			System.arraycopy(permTypes, 0,
-					permTypes = new ReferenceBinding[sz + 1], 0,
-					sz);
-			permTypes[sz] = anonymousType;
-		}
-		anonymousType.modifiers |= ClassFileConstants.AccFinal; // JLS 15 / sealed preview/Sec 8.9.1
-		sourceSuperType.setPermittedTypes(permTypes);
-	}
-
-	void buildComponents() {
-		SourceTypeBinding sourceType = this.referenceContext.binding;
-		if (!sourceType.isRecord()) return;
-		if (sourceType.areComponentsInitialized()) return;
-		if (this.referenceContext.recordComponents == null) {
-			sourceType.setComponents(Binding.NO_COMPONENTS);
-			return;
-		}
-		// count the number of fields vs. initializers
-		RecordComponent[] recComps = this.referenceContext.recordComponents;
-		int size = recComps.length;
-		int count = size;
-
-		// iterate the field declarations to create the bindings, lose all duplicates
-		RecordComponentBinding[] componentBindings = new RecordComponentBinding[count];
-		HashtableOfObject knownComponentNames = new HashtableOfObject(count);
-		count = 0;
-		for (int i = 0; i < size; i++) {
-			RecordComponent recComp = recComps[i];
-			RecordComponentBinding compBinding = new RecordComponentBinding(sourceType, recComp, null,
-					recComp.modifiers | ExtraCompilerModifiers.AccUnresolved);
-			compBinding.id = count;
-			checkAndSetModifiersForComponents(compBinding, recComp);
-
-			if (knownComponentNames.containsKey(recComp.name)) {
-				RecordComponentBinding previousBinding = (RecordComponentBinding) knownComponentNames.get(recComp.name);
-				if (previousBinding != null) {
-					for (int f = 0; f < i; f++) {
-						RecordComponent previousComponent = recComps[f];
-						if (previousComponent.binding == previousBinding) {
-							// flag the duplicate component name error here.
-							problemReporter().recordDuplicateComponent(previousComponent);
-							break;
-						}
-					}
-				}
-				knownComponentNames.put(recComp.name, null); // ensure that the duplicate field is found & removed
-				problemReporter().recordDuplicateComponent(recComp);
-				recComp.binding = null;
-			} else {
-				knownComponentNames.put(recComp.name, compBinding);
-				// remember that we have seen a component with this name
-				componentBindings[count++] = compBinding;
-			}
-		}
-		// remove duplicate components
-		if (count != componentBindings.length)
-			System.arraycopy(componentBindings, 0, componentBindings = new RecordComponentBinding[count], 0, count);
-		sourceType.setComponents(componentBindings);
-		if (size > 0) {
-			sourceType.isVarArgs = recComps[size-1].isVarArgs();
-		}
-	}
-	private void checkAndSetModifiersForComponents(RecordComponentBinding compBinding, RecordComponent comp) {
-		int modifiers = compBinding.modifiers;
-		int realModifiers = modifiers & ExtraCompilerModifiers.AccJustFlag;
-		if (realModifiers  != 0 && comp != null){
-			problemReporter().recordComponentsCannotHaveModifiers(comp);
-		}
-	}
-
 	void buildFields() {
 		SourceTypeBinding sourceType = this.referenceContext.binding;
 		if (sourceType.areFieldsInitialized()) return;
-		if (this.referenceContext.fields == null) {
-			sourceType.setFields(Binding.NO_FIELDS);
-			return;
-		}
 		// count the number of fields vs. initializers
-		FieldDeclaration[] fields = this.referenceContext.fields;
+		FieldDeclaration[] fields = this.referenceContext.fields == null ? ASTNode.NO_FIELD_DECLARATIONS : this.referenceContext.fields;
 		int size = fields.length;
 		int count = 0;
 		for (int i = 0; i < size; i++) {
@@ -248,40 +160,66 @@ public class ClassScope extends Scope {
 			}
 		}
 
+		RecordComponent [] recordComponents = this.referenceContext.recordComponents;
+		count += recordComponents.length;
+
+		if (count == 0) {
+			sourceType.setFields(Binding.NO_FIELDS);
+			return;
+		}
 		// iterate the field declarations to create the bindings, lose all duplicates
 		FieldBinding[] fieldBindings = new FieldBinding[count];
 		HashtableOfObject knownFieldNames = new HashtableOfObject(count);
 		count = 0;
-		for (int i = 0; i < size; i++) {
-			FieldDeclaration field = fields[i];
-			if (field.getKind() == AbstractVariableDeclaration.INITIALIZER) {
+
+		AbstractVariableDeclaration variableDeclarations[] = this.referenceContext.protoFieldDeclarations();
+		int i = -1;
+		nextVariable:
+		for (AbstractVariableDeclaration variableDeclaration : variableDeclarations) {
+			FieldBinding fieldBinding;
+			++i;
+			if (variableDeclaration.getKind() == AbstractVariableDeclaration.INITIALIZER) {
 				// We used to report an error for initializers declared inside interfaces, but
 				// now this error reporting is moved into the parser itself. See https://bugs.eclipse.org/bugs/show_bug.cgi?id=212713
-			} else {
-				FieldBinding fieldBinding = new FieldBinding(field, null, field.modifiers | ExtraCompilerModifiers.AccUnresolved, sourceType);
-				fieldBinding.id = count;
-				// field's type will be resolved when needed for top level types
+				continue;
+			}
+			// Create a field binding for the declared or derived field - its type will be patched up later while resolving for field
+			if (variableDeclaration instanceof FieldDeclaration field) {
+				fieldBinding = new FieldBinding(field, null, field.modifiers | ExtraCompilerModifiers.AccUnresolved, sourceType);
 				checkAndSetModifiersForField(fieldBinding, field);
-
-				if (knownFieldNames.containsKey(field.name)) {
-					FieldBinding previousBinding = (FieldBinding) knownFieldNames.get(field.name);
-					if (previousBinding != null) {
-						for (int f = 0; f < i; f++) {
-							FieldDeclaration previousField = fields[f];
-							if (previousField.binding == previousBinding) {
-								problemReporter().duplicateFieldInType(sourceType, previousField);
-								break;
-							}
+			} else if (variableDeclaration instanceof RecordComponent componentDeclaration) {
+				// prefer type from the binding as it holds the null annotations if any:
+				TypeBinding type = componentDeclaration.binding != null ? componentDeclaration.binding.type : variableDeclaration.type.resolvedType;
+				fieldBinding = new SyntheticFieldBinding(variableDeclaration.name, type,
+						ClassFileConstants.AccPrivate | ClassFileConstants.AccFinal | ExtraCompilerModifiers.AccBlankFinal,
+						sourceType, Constant.NotAConstant);
+				if (componentDeclaration.binding != null)
+					fieldBinding.tagBits |= componentDeclaration.binding.tagBits & (TagBits.AnnotationNullMASK | TagBits.AnnotationOwningMASK);
+			} else {
+				throw new IllegalStateException("Fields can only be field or record component"); //$NON-NLS-1$
+			}
+			fieldBinding.id = count;
+			if (knownFieldNames.containsKey(variableDeclaration.name)) {
+				FieldBinding previousBinding = (FieldBinding) knownFieldNames.get(variableDeclaration.name);
+				if (previousBinding != null) {
+					for (int f = 0; f < i; f++) {
+						AbstractVariableDeclaration previousField = variableDeclarations[f];
+						if (CharOperation.equals(previousField.name,variableDeclaration.name)) {
+							if (previousField.getKind() == AbstractVariableDeclaration.RECORD_COMPONENT && variableDeclaration.getKind() == AbstractVariableDeclaration.RECORD_COMPONENT)
+								continue nextVariable; // already complained about duplicate components, don't also complain about fields
+							problemReporter().duplicateFieldInType(sourceType, previousField);
+							break;
 						}
 					}
-					knownFieldNames.put(field.name, null); // ensure that the duplicate field is found & removed
-					problemReporter().duplicateFieldInType(sourceType, field);
-					field.binding = null;
-				} else {
-					knownFieldNames.put(field.name, fieldBinding);
-					// remember that we have seen a field with this name
-					fieldBindings[count++] = fieldBinding;
 				}
+				knownFieldNames.put(variableDeclaration.name, null); // ensure that the duplicate field is found & removed
+				problemReporter().duplicateFieldInType(sourceType, variableDeclaration);
+				variableDeclaration.setBinding(null);
+			} else {
+				knownFieldNames.put(variableDeclaration.name, fieldBinding);
+				fieldBindings[count++] = fieldBinding;
+				if (variableDeclaration instanceof RecordComponent componentDecl && fieldBinding instanceof SyntheticFieldBinding)
+					sourceType.addSyntheticRecordState(componentDecl, fieldBinding);
 			}
 		}
 		// remove duplicate fields
@@ -292,7 +230,6 @@ public class ClassScope extends Scope {
 	}
 
 	void buildFieldsAndMethods() {
-		buildComponents();
 		buildFields();
 		buildMethods();
 
@@ -315,8 +252,14 @@ public class ClassScope extends Scope {
 		this.referenceContext.initializerScope = new MethodScope(this, this.referenceContext, false);
 
 		// build the binding or the local type
-		LocalTypeBinding localType = new LocalTypeBinding(this, enclosingType, innermostSwitchCase());
+		LocalTypeBinding localType = new LocalTypeBinding(this, enclosingType, enclosingSwitchLabel());
 		this.referenceContext.binding = localType;
+		// A local type declared as a member of another (local/anonymous) type is a member type (JLS 16 8.1.3);
+		// mark it as such up-front so that checkAndSetModifiers() classifies it correctly. From Java 16 such an
+		// inner class may declare and inherit static members even though it is not itself static. Restricted to
+		// 16+ so that the pre-16 diagnostics (which reject static members of inner classes) are preserved.
+		if (this.parent instanceof ClassScope && compilerOptions().sourceLevel >= ClassFileConstants.JDK16)
+			localType.setAsMemberType();
 		checkAndSetModifiers();
 		buildTypeVariables();
 
@@ -369,12 +312,10 @@ public class ClassScope extends Scope {
 
 		LocalTypeBinding localType = buildLocalType(enclosingType, enclosingType.fPackage);
 		connectTypeHierarchy();
-		connectImplicitPermittedTypes();
-		if (compilerOptions().sourceLevel >= ClassFileConstants.JDK1_5) {
-			checkParameterizedTypeBounds();
-			checkParameterizedSuperTypeCollisions();
-		}
+		checkParameterizedTypeBounds();
+		checkParameterizedSuperTypeCollisions();
 		this.referenceContext.updateSupertypesWithAnnotations(Collections.emptyMap());
+		buildComponents();
 		buildFieldsAndMethods();
 		localType.faultInTypesForFieldsAndMethods();
 
@@ -496,11 +437,6 @@ public class ClassScope extends Scope {
 			if (hasAbstractMethods)
 				problemReporter().abstractMethodInConcreteClass(sourceType);
 		}
-		if (sourceType.isRecord()) {
-			assert this.referenceContext.isRecord();
-			methodBindings = sourceType.checkAndAddSyntheticRecordMethods(methodBindings, count);
-			count = methodBindings.length;
-		}
 		if (count != methodBindings.length)
 			System.arraycopy(methodBindings, 0, methodBindings = new MethodBinding[count], 0, count);
 		sourceType.tagBits &= ~(TagBits.AreMethodsSorted|TagBits.AreMethodsComplete); // in case some static imports reached already into this type
@@ -593,13 +529,18 @@ public class ClassScope extends Scope {
 		SourceTypeBinding sourceType = this.referenceContext.binding;
 		int modifiers = sourceType.modifiers;
 		CompilerOptions options = compilerOptions();
-		boolean is16Plus = compilerOptions().sourceLevel >= ClassFileConstants.JDK16;
+		boolean is16Plus = options.sourceLevel >= ClassFileConstants.JDK16;
 		boolean isSealedSupported = JavaFeature.SEALED_CLASSES.isSupported(options);
-		boolean flagSealedNonModifiers = isSealedSupported &&
-				(modifiers & (ExtraCompilerModifiers.AccSealed | ExtraCompilerModifiers.AccNonSealed)) != 0;
+		boolean hierarchySealed = (modifiers & (ExtraCompilerModifiers.AccSealed | ExtraCompilerModifiers.AccNonSealed)) != 0;
+
+		switch (modifiers & (ExtraCompilerModifiers.AccSealed | ExtraCompilerModifiers.AccNonSealed | ClassFileConstants.AccFinal)) {
+			case ExtraCompilerModifiers.AccSealed, ExtraCompilerModifiers.AccNonSealed, ClassFileConstants.AccFinal, ClassFileConstants.AccDefault : break;
+			default :
+				problemReporter().illegalModifierCombinationForType(sourceType);
+				break;
+		}
 		if (sourceType.isRecord()) {
-			/* JLS 14 Records Sec 8.10 - A record declaration is implicitly final. */
-			modifiers |= ClassFileConstants.AccFinal;
+			modifiers |= ClassFileConstants.AccFinal; // A record declaration is implicitly final.
 		}
 		if ((modifiers & ExtraCompilerModifiers.AccAlternateModifierProblem) != 0)
 			problemReporter().duplicateModifierForType(sourceType);
@@ -620,8 +561,7 @@ public class ClassScope extends Scope {
 			} else if (sourceType.isInterface()) {
 				modifiers |= ClassFileConstants.AccStatic; // 8.5.1
 			} else if (sourceType.isRecord()) {
-				/* JLS 14 Records Sec 8.10 A nested record type is implicitly static */
-				modifiers |= ClassFileConstants.AccStatic;
+				modifiers |= ClassFileConstants.AccStatic; // A nested record type is implicitly static
 			}
 		} else if (sourceType.isLocalType()) {
 			if (sourceType.isEnum()) {
@@ -632,16 +572,12 @@ public class ClassScope extends Scope {
 				}
 				final int UNEXPECTED_MODIFIERS =~(ClassFileConstants.AccEnum | ClassFileConstants.AccStrictfp);
 				if ((modifiers & ExtraCompilerModifiers.AccJustFlag & UNEXPECTED_MODIFIERS) != 0
-						|| flagSealedNonModifiers) {
+						|| hierarchySealed) {
 					problemReporter().illegalModifierForLocalEnumDeclaration(sourceType);
 					return;
 				}
 				modifiers |= ClassFileConstants.AccStatic;
 			} else if (sourceType.isRecord()) {
-//				if (enclosingType != null && enclosingType.isLocalType()) {
-//					problemReporter().illegalLocalTypeDeclaration(this.referenceContext);
-//					return;
-//				}
 				if ((modifiers & ClassFileConstants.AccStatic) != 0) {
 					if (!(this.parent instanceof ClassScope))
 						problemReporter().recordIllegalStaticModifierForLocalClassOrInterface(sourceType);
@@ -653,10 +589,21 @@ public class ClassScope extends Scope {
 				if (compilerOptions().complianceLevel < ClassFileConstants.JDK9)
 					modifiers |= ClassFileConstants.AccFinal;
 			    // set AccEnum flag for anonymous body of enum constants
-			    if (this.referenceContext.allocation.type == null)
+			    if (this.referenceContext.allocation.type == null) {
 			    	modifiers |= ClassFileConstants.AccEnum;
-			} else if (this.parent.referenceContext() instanceof TypeDeclaration) {
-				TypeDeclaration typeDecl = (TypeDeclaration) this.parent.referenceContext();
+			    	// 8.1.1.4 local enum classes are implicitly static - we can't trust isLocalType() which answers true for all anonymous types.
+			    	Scope scope = this;
+					while ((scope = scope.parent) != null) {
+						if (scope instanceof MethodScope methodScope) {
+							if (methodScope.referenceContext instanceof TypeDeclaration)
+								continue;
+							modifiers |= ClassFileConstants.AccStatic;
+							break;
+						}
+					}
+			    }
+			} else if (this.parent instanceof ClassScope classScope && classScope.referenceContext != null) {
+				TypeDeclaration typeDecl = classScope.referenceContext;
 				if (TypeDeclaration.kind(typeDecl.modifiers) == TypeDeclaration.INTERFACE_DECL) {
 					// Sec 8.1.3 applies for local types as well
 					modifiers |= ClassFileConstants.AccStatic;
@@ -672,24 +619,13 @@ public class ClassScope extends Scope {
 						if (methodScope.isInsideInitializer()) {
 							SourceTypeBinding type = ((TypeDeclaration) methodScope.referenceContext).binding;
 
-							// inside field declaration ? check field modifier to see if deprecated
-							if (methodScope.initializedField != null) {
-									// currently inside this field initialization
-								if (methodScope.initializedField.isViewedAsDeprecated() && !sourceType.isDeprecated())
-									modifiers |= ExtraCompilerModifiers.AccDeprecatedImplicitly;
-							} else {
-								if (type.isStrictfp())
-									modifiers |= ClassFileConstants.AccStrictfp;
-								if (type.isViewedAsDeprecated() && !sourceType.isDeprecated())
-									modifiers |= ExtraCompilerModifiers.AccDeprecatedImplicitly;
-							}
+							if (methodScope.initializedField == null && type.isStrictfp())
+								modifiers |= ClassFileConstants.AccStrictfp;
 						} else {
 							MethodBinding method = ((AbstractMethodDeclaration) methodScope.referenceContext).binding;
 							if (method != null) {
 								if (method.isStrictfp())
 									modifiers |= ClassFileConstants.AccStrictfp;
-								if (method.isViewedAsDeprecated() && !sourceType.isDeprecated())
-									modifiers |= ExtraCompilerModifiers.AccDeprecatedImplicitly;
 							}
 						}
 						break;
@@ -697,10 +633,6 @@ public class ClassScope extends Scope {
 						// local member
 						if (enclosingType.isStrictfp())
 							modifiers |= ClassFileConstants.AccStrictfp;
-						if (enclosingType.isViewedAsDeprecated() && !sourceType.isDeprecated()) {
-							modifiers |= ExtraCompilerModifiers.AccDeprecatedImplicitly;
-							sourceType.tagBits |= enclosingType.tagBits & TagBits.AnnotationTerminallyDeprecated;
-						}
 						break;
 				}
 				scope = scope.parent;
@@ -732,7 +664,7 @@ public class ClassScope extends Scope {
 						| ClassFileConstants.AccStrictfp | ClassFileConstants.AccAnnotation
 						| ((is16Plus && this.parent instanceof ClassScope) ? ClassFileConstants.AccStatic : 0));
 				if ((realModifiers & UNEXPECTED_MODIFIERS) != 0
-						|| flagSealedNonModifiers)
+						|| hierarchySealed)
 					problemReporter().localStaticsIllegalVisibilityModifierForInterfaceLocalType(sourceType);
 //				if ((modifiers & ClassFileConstants.AccStatic) != 0) {
 //					problemReporter().recordIllegalStaticModifierForLocalClassOrInterface(sourceType);
@@ -750,28 +682,27 @@ public class ClassScope extends Scope {
 			/*
 			 * AccSynthetic must be set if the target is greater than 1.5. 1.5 VM don't support AccSynthetics flag.
 			 */
-			if (sourceType.sourceName == TypeConstants.PACKAGE_INFO_NAME && compilerOptions().targetJDK > ClassFileConstants.JDK1_5) {
+			if (sourceType.sourceName == TypeConstants.PACKAGE_INFO_NAME) {
 				modifiers |= ClassFileConstants.AccSynthetic;
 			}
 			modifiers |= ClassFileConstants.AccAbstract;
-			} else if ((realModifiers & ClassFileConstants.AccEnum) != 0) {
+		} else if ((realModifiers & ClassFileConstants.AccEnum) != 0) {
 			// detect abnormal cases for enums
 			if (isMemberType) { // includes member types defined inside local types
-				final int UNEXPECTED_MODIFIERS = ~(ClassFileConstants.AccPublic | ClassFileConstants.AccPrivate | ClassFileConstants.AccProtected | ClassFileConstants.AccStatic | ClassFileConstants.AccStrictfp | ClassFileConstants.AccEnum);
-				if ((realModifiers & UNEXPECTED_MODIFIERS) != 0 || flagSealedNonModifiers) {
+				final int UNEXPECTED_MODIFIERS = ~(ClassFileConstants.AccPublic | ClassFileConstants.AccPrivate
+						| ClassFileConstants.AccProtected | ClassFileConstants.AccStatic
+						| ClassFileConstants.AccStrictfp | ClassFileConstants.AccEnum);
+				if ((realModifiers & UNEXPECTED_MODIFIERS) != 0 || hierarchySealed) {
 					problemReporter().illegalModifierForMemberEnum(sourceType);
 					modifiers &= ~ClassFileConstants.AccAbstract; // avoid leaking abstract modifier
 					realModifiers &= ~ClassFileConstants.AccAbstract;
 //					modifiers &= ~(realModifiers & UNEXPECTED_MODIFIERS);
 //					realModifiers = modifiers & ExtraCompilerModifiers.AccJustFlag;
 				}
-			} else if (sourceType.isLocalType()) {
-//				if (flagSealedNonModifiers)
-//					problemReporter().illegalModifierForLocalEnum(sourceType);
-				// each enum constant is an anonymous local type and its modifiers were already checked as an enum constant field
-			} else {
-				final int UNEXPECTED_MODIFIERS = ~(ClassFileConstants.AccPublic | ClassFileConstants.AccStrictfp | ClassFileConstants.AccEnum);
-				if ((realModifiers & UNEXPECTED_MODIFIERS) != 0 || flagSealedNonModifiers)
+			} else if (!sourceType.isLocalType()) { // local types already handled earlier.
+				final int UNEXPECTED_MODIFIERS = ~(ClassFileConstants.AccPublic | ClassFileConstants.AccStrictfp
+						| ClassFileConstants.AccEnum);
+				if ((realModifiers & UNEXPECTED_MODIFIERS) != 0 || hierarchySealed)
 					problemReporter().illegalModifierForEnum(sourceType);
 			}
 			if (!sourceType.isAnonymousType()) {
@@ -786,14 +717,16 @@ public class ClassScope extends Scope {
 					TypeDeclaration typeDeclaration = this.referenceContext;
 					FieldDeclaration[] fields = typeDeclaration.fields;
 					int fieldsLength = fields == null ? 0 : fields.length;
-					if (fieldsLength == 0) break checkAbstractEnum; // has no constants so must implement the method itself
+					if (fieldsLength == 0)
+						break checkAbstractEnum; // has no constants so must implement the method itself
 					AbstractMethodDeclaration[] methods = typeDeclaration.methods;
 					int methodsLength = methods == null ? 0 : methods.length;
 					// TODO (kent) cannot tell that the superinterfaces are empty or that their methods are implemented
 					boolean definesAbstractMethod = typeDeclaration.superInterfaces != null;
 					for (int i = 0; i < methodsLength && !definesAbstractMethod; i++)
 						definesAbstractMethod = methods[i].isAbstract();
-					if (!definesAbstractMethod) break checkAbstractEnum; // all methods have bodies
+					if (!definesAbstractMethod)
+						break checkAbstractEnum; // all methods have bodies
 					boolean needAbstractBit = false;
 					for (int i = 0; i < fieldsLength; i++) {
 						FieldDeclaration fieldDecl = fields[i];
@@ -805,8 +738,10 @@ public class ClassScope extends Scope {
 							}
 						}
 					}
-					// tag this enum as abstract since an abstract method must be implemented AND all enum constants define an anonymous body
-					// as a result, each of its anonymous constants will see it as abstract and must implement each inherited abstract method
+					// tag this enum as abstract since an abstract method must be implemented AND all enum constants
+					// define an anonymous body
+					// as a result, each of its anonymous constants will see it as abstract and must implement each
+					// inherited abstract method
 					if (needAbstractBit) {
 						modifiers |= ClassFileConstants.AccAbstract;
 					}
@@ -830,7 +765,7 @@ public class ClassScope extends Scope {
 				if (isSealedSupported && (modifiers & ClassFileConstants.AccFinal) == 0)
 					modifiers |= ExtraCompilerModifiers.AccSealed;
 			}
-		} else if (sourceType.isRecord()) {
+		} else if (sourceType.isRecord()) { // JLS 16 8.10
 			int UNEXPECTED_MODIFIERS = ExtraCompilerModifiers.AccNonSealed | ExtraCompilerModifiers.AccSealed;
 			if (isMemberType) {
 				final int EXPECTED_MODIFIERS = (ClassFileConstants.AccPublic | ClassFileConstants.AccPrivate | ClassFileConstants.AccProtected | ClassFileConstants.AccStatic | ClassFileConstants.AccFinal | ClassFileConstants.AccStrictfp);
@@ -845,23 +780,6 @@ public class ClassScope extends Scope {
 				if ((realModifiers & ~EXPECTED_MODIFIERS) != 0 || (modifiers & UNEXPECTED_MODIFIERS) != 0)
 					problemReporter().illegalModifierForRecord(sourceType);
 			}
-			// JLS 14 8.10 : It is a compile-time error if a record declaration has the modifier abstract.
-
-			/* Section 8.10 http://cr.openjdk.java.net/~gbierman/8222777/8222777-20190823/specs/records-jls.html#jls-8.10
-			 * It is a compile-time error if a record declaration has the modifier abstract.
-			 *
-			 * A record declaration is implicitly final. It is permitted for the declaration of a record type
-			 * to redundantly specify the final modifier.
-			 *
-			 * A nested record type is implicitly static. It is permitted for the declaration of a nested record
-			 * type to redundantly specify the static modifier.
-			 *
-			 * This implies that it is impossible to declare a record type in the body of an inner class (8.1.3),
-			 * because an inner class cannot have static members except for constant variables.
-			 *
-			 * It is a compile-time error if the same keyword appears more than once as a modifier for a record declaration,
-			 * or if a record declaration has more than one of the access modifiers public, protected, and private (6.6).
-			 */
 		} else {
 			// detect abnormal cases for classes
 			if (isMemberType) { // includes member types defined inside local types
@@ -871,7 +789,7 @@ public class ClassScope extends Scope {
 			} else if (sourceType.isLocalType()) {
 				final int UNEXPECTED_MODIFIERS = ~(ClassFileConstants.AccAbstract | ClassFileConstants.AccFinal | ClassFileConstants.AccStrictfp
 						| ((is16Plus && this.parent instanceof ClassScope) ? ClassFileConstants.AccStatic : 0));
-				if ((realModifiers & UNEXPECTED_MODIFIERS) != 0 || flagSealedNonModifiers)
+				if ((realModifiers & UNEXPECTED_MODIFIERS) != 0 || hierarchySealed)
 					problemReporter().illegalModifierForLocalClass(sourceType);
 			} else {
 				final int UNEXPECTED_MODIFIERS = ~(ClassFileConstants.AccPublic | ClassFileConstants.AccAbstract | ClassFileConstants.AccFinal | ClassFileConstants.AccStrictfp);
@@ -1008,7 +926,7 @@ public class ClassScope extends Scope {
 		// check for parameterized interface collisions (when different parameterizations occur)
 		SourceTypeBinding sourceType = this.referenceContext.binding;
 		ReferenceBinding[] interfaces = sourceType.superInterfaces;
-		Map invocations = new HashMap(2);
+		Map<TypeBinding, Object> invocations = new HashMap<>(2);
 		ReferenceBinding itsSuperclass = sourceType.isInterface() ? null : sourceType.superclass;
 		nextInterface: for (int i = 0, length = interfaces.length; i < length; i++) {
 			ReferenceBinding one =  interfaces[i];
@@ -1159,7 +1077,7 @@ public class ClassScope extends Scope {
 		if (sourceType.id == TypeIds.T_JavaLangObject) { // handle the case of redefining java.lang.Object up front
 			sourceType.setSuperClass(null);
 			sourceType.setSuperInterfaces(Binding.NO_SUPERINTERFACES);
-			sourceType.setPermittedTypes(Binding.NO_PERMITTEDTYPES);
+			sourceType.setPermittedTypes(Binding.NO_PERMITTED_TYPES);
 			if (!sourceType.isClass())
 				problemReporter().objectMustBeClass(sourceType);
 			if (this.referenceContext.superclass != null || (this.referenceContext.superInterfaces != null && this.referenceContext.superInterfaces.length > 0))
@@ -1167,8 +1085,10 @@ public class ClassScope extends Scope {
 			return true; // do not propagate Object's hierarchy problems down to every subtype
 		}
 		if (this.referenceContext.superclass == null) {
-			if (sourceType.isEnum() && compilerOptions().sourceLevel >= ClassFileConstants.JDK1_5) // do not connect if source < 1.5 as enum already got flagged as syntax error
+			if (sourceType.isEnum())
 				return connectEnumSuperclass();
+			if (sourceType.isRecord())
+				return connectRecordSuperclass();
 			sourceType.setSuperClass(getJavaLangObject());
 			return !detectHierarchyCycle(sourceType, sourceType.superclass, null);
 		}
@@ -1177,7 +1097,7 @@ public class ClassScope extends Scope {
 		if (superclass != null) { // is null if a cycle was detected cycle or a problem
 			if (!superclass.isClass() && (superclass.tagBits & TagBits.HasMissingType) == 0) {
 				problemReporter().superclassMustBeAClass(sourceType, superclassRef, superclass);
-			} else if (superclass.isFinal()) {
+			} else if (superclass.isFinal() && !superclass.isSealed()) { // sealed AND final complained about elsewhere, no value in additional complaint here.
 				if (superclass.isRecord()) {
 					problemReporter().classExtendFinalRecord(sourceType, superclassRef, superclass);
 				} else {
@@ -1188,11 +1108,15 @@ public class ClassScope extends Scope {
 			} else if (superclass.erasure().id == TypeIds.T_JavaLangEnum) {
 				problemReporter().cannotExtendEnum(sourceType, superclassRef, superclass);
 			} else if (superclass.erasure().id == TypeIds.T_JavaLangRecord) {
-				if (!(this.referenceContext.isRecord())) {
-					problemReporter().recordCannotExtendRecord(sourceType, superclassRef, superclass);
-				} else {
-					return connectRecordSuperclass();
-				}
+				problemReporter().cannotExtendRecord(sourceType, superclassRef, superclass);
+			} else if (superclass.isSealed() && sourceType.isLocalType()) {
+				sourceType.setSuperClass(superclass);
+				problemReporter().localTypeMayNotBePermittedType(sourceType, superclassRef, superclass);
+				return false;
+			} else if (superclass.isSealed() && !(sourceType.isFinal() || sourceType.isSealed() || sourceType.isNonSealed())) {
+				sourceType.setSuperClass(superclass);
+				problemReporter().permittedTypeNeedsModifier(sourceType, this.referenceContext, superclass);
+				return false;
 			} else if ((superclass.tagBits & TagBits.HierarchyHasProblems) != 0
 					|| !superclassRef.resolvedType.isValidBinding()) {
 				sourceType.setSuperClass(superclass);
@@ -1206,7 +1130,7 @@ public class ClassScope extends Scope {
 			}
 		}
 		sourceType.tagBits |= TagBits.HierarchyHasProblems;
-		sourceType.setSuperClass(sourceType.isRecord() ? getJavaLangRecord() : getJavaLangObject());
+		sourceType.setSuperClass(getJavaLangObject());
 		if ((sourceType.superclass.tagBits & TagBits.BeginHierarchyCheck) == 0)
 			detectHierarchyCycle(sourceType, sourceType.superclass, null);
 		return false; // reported some error against the source type
@@ -1248,102 +1172,70 @@ public class ClassScope extends Scope {
 		}
 		return !foundCycle;
 	}
-	// Call only when we know there's no explicit permits clause and this is a sealed type
-	private void connectImplicitPermittedTypes(SourceTypeBinding sourceType) {
-		List<SourceTypeBinding> types = new ArrayList<>();
-		for (TypeDeclaration typeDecl : this.referenceCompilationUnit().types) {
-			types.addAll(sourceType.collectAllTypeBindings(typeDecl, this.compilationUnitScope()));
+
+    /* Check that the permitted subtype and the sealed type are located in close proximity: either in the same module (if the superclass is in a named module)
+     * or in the same package (if the superclass is in the unnamed module)
+     * Return true, if all is well. Report error and return false otherwise,
+     */
+	private boolean checkSealingProximity(ReferenceBinding subType, TypeReference subTypeReference, ReferenceBinding sealedType) {
+		final PackageBinding sealedTypePackage = sealedType.getPackage();
+		final ModuleBinding sealedTypeModule = sealedType.module();
+		if (subType.getPackage() != sealedTypePackage) {
+			if (sealedTypeModule.isUnnamed())
+				problemReporter().permittedTypeOutsideOfPackage(subType, sealedType, subTypeReference, sealedTypePackage);
+			else if (subType.module() != sealedTypeModule)
+				problemReporter().permittedTypeOutsideOfModule(subType, sealedType, subTypeReference, sealedTypeModule);
 		}
-		Set<ReferenceBinding> permSubTypes = new LinkedHashSet<>();
-		for (ReferenceBinding type : types) {
-			if (!TypeBinding.equalsEquals(type, sourceType) && type.findSuperTypeOriginatingFrom(sourceType) != null) {
-				permSubTypes.add(type);
-			}
-		}
-		if (sourceType.isSealed() && sourceType.isLocalType()) {
-			// bug xxxx flag Error and return;
-		}
-		if (permSubTypes.size() == 0) {
-			if (!sourceType.isLocalType() && !sourceType.isRecord() && !sourceType.isEnum()) // error flagged already
-				problemReporter().sealedSealedTypeMissingPermits(sourceType, this.referenceContext);
-			return;
-		}
-		sourceType.setPermittedTypes(permSubTypes.toArray(new ReferenceBinding[0]));
+		return true;
 	}
-/**
-	 * @see #connectPermittedTypes()
-	 */
-	void connectImplicitPermittedTypes() {
-		TypeDeclaration typeDecl = this.referenceContext;
-		SourceTypeBinding sourceType = typeDecl.binding;
-		if (sourceType.id == TypeIds.T_JavaLangObject) // already handled
-			return;
-		if (sourceType.isSealed() && (typeDecl.permittedTypes == null ||
-				typeDecl.permittedTypes.length == 0)) {
-			connectImplicitPermittedTypes(sourceType);
-		}
-		ReferenceBinding[] memberTypes = sourceType.memberTypes;
-		if (memberTypes != null && memberTypes != Binding.NO_MEMBER_TYPES) {
-			for (ReferenceBinding memberType : memberTypes)
-				((SourceTypeBinding) memberType).scope.connectImplicitPermittedTypes();
-		}
-	}
-	/**
-	 * This method only deals with the permitted types that are explicitly declared
-	 * in a type's permits clause. The implicitly permitted types are all filled in
-	 * in {@link #connectImplicitPermittedTypes()}. The reason being, the implicitly
-	 * permitted types require the complete type hierarchy to be ready. Therefore, this
-	 * method is called inside {@link #connectTypeHierarchy()} and connectImplicitPermittedTypes()
-	 * is called after the connectTypeHierarchy(). Why can't we do both after connectTypeHierarchy()?
-	 * That is because, in a very specific case of one of an explicitly permitted type also being
-	 * a member type and is referenced in the permits clause without type qualifier, we would allow
-	 * the following incorrect code:
-	 * <pre>
-	 * 	public sealed class X permits Y {
-	 *		final class Y extends X {}
-	 *	}
-	 *	</pre>
-	 *  If we were to resolve <code>Y</code> in <code>permits Y</code> after resolving
-	 *  the hierarchy, Y is resolved in current scope. However, Y should only be
-	 *  allowed with the qualifier, in this case, X.Y.
-	 */
+
 	void connectPermittedTypes() {
 		SourceTypeBinding sourceType = this.referenceContext.binding;
-		sourceType.setPermittedTypes(Binding.NO_PERMITTEDTYPES);
-		if (sourceType.id == TypeIds.T_JavaLangObject || sourceType.isEnum()) // already handled
-			return;
 
 		if (this.referenceContext.permittedTypes != null) {
-			int length = this.referenceContext.permittedTypes.length;
-			ReferenceBinding[] permittedTypeBindings = new ReferenceBinding[length];
-			int count = 0;
-			nextPermittedType : for (int i = 0; i < length; i++) {
-				TypeReference permittedTypeRef = this.referenceContext.permittedTypes[i];
-				ReferenceBinding permittedType = findPermittedtype(permittedTypeRef);
-				if (permittedType == null) { // detected cycle
-					continue nextPermittedType;
-				}
-				if (!isPermittedTypeInAllowedFormat(sourceType, permittedTypeRef, permittedType))
-					continue nextPermittedType;
-
-				// check for simple interface collisions
-				// Check for a duplicate interface once the name is resolved, otherwise we may be confused (i.e. a.b.I and c.d.I)
-				for (int j = 0; j < i; j++) {
-					if (TypeBinding.equalsEquals(permittedTypeBindings[j], permittedType)) {
-						problemReporter().sealedDuplicateTypeInPermits(sourceType, permittedTypeRef, permittedType);
+			sourceType.setPermittedTypes(Binding.NO_PERMITTED_TYPES);
+			try {
+				sourceType.tagBits |= TagBits.SealingTypeHierarchy;
+				if (!sourceType.isSealed())
+					problemReporter().missingSealedModifier(sourceType, this.referenceContext);
+				int length = this.referenceContext.permittedTypes.length;
+				ReferenceBinding[] permittedTypeBindings = new ReferenceBinding[length];
+				int count = 0;
+				nextPermittedType : for (int i = 0; i < length; i++) {
+					TypeReference permittedTypeRef = this.referenceContext.permittedTypes[i];
+					ReferenceBinding permittedType = findPermittedtype(permittedTypeRef);
+					if (permittedType == null || !permittedType.isValidBinding()) {
 						continue nextPermittedType;
 					}
+
+					checkSealingProximity(permittedType, permittedTypeRef, sourceType);
+
+					for (int j = 0; j < i; j++) {
+						if (TypeBinding.equalsEquals(permittedTypeBindings[j], permittedType)) {
+							problemReporter().duplicatePermittedType(permittedTypeRef, permittedType);
+							continue nextPermittedType;
+						}
+					}
+					permittedTypeBindings[count++] = permittedType;
 				}
-				// only want to reach here when no errors are reported
-				permittedTypeBindings[count++] = permittedType;
+				if (count > 0) {
+					if (count != length)
+						System.arraycopy(permittedTypeBindings, 0, permittedTypeBindings = new ReferenceBinding[count], 0, count);
+					sourceType.setPermittedTypes(permittedTypeBindings);
+				} else {
+					sourceType.setPermittedTypes(Binding.NO_PERMITTED_TYPES);
+				}
+			} finally {
+				sourceType.tagBits &= ~TagBits.SealingTypeHierarchy;
 			}
-			// hold onto all correctly resolved superinterfaces
-			if (count > 0) {
-				if (count != length)
-					System.arraycopy(permittedTypeBindings, 0, permittedTypeBindings = new ReferenceBinding[count], 0, count);
-				sourceType.setPermittedTypes(permittedTypeBindings);
-			} else {
-				sourceType.setPermittedTypes(Binding.NO_PERMITTEDTYPES);
+		} else {
+			ReferenceBinding[] permittedTypes = sourceType.permittedTypes();
+			if (permittedTypes == null || permittedTypes.length == 0) {
+				sourceType.setPermittedTypes(Binding.NO_PERMITTED_TYPES);
+				if (sourceType.isSealed()) {
+					if (!sourceType.isLocalType() && !sourceType.isRecord() && !sourceType.isEnum()) // error flagged alread
+						problemReporter().missingPermitsClause(sourceType, this.referenceContext);
+				}
 			}
 		}
 		ReferenceBinding[] memberTypes = sourceType.memberTypes;
@@ -1351,29 +1243,6 @@ public class ClassScope extends Scope {
 			for (ReferenceBinding memberType : memberTypes)
 				((SourceTypeBinding) memberType).scope.connectPermittedTypes();
 		}
-	}
-
-	private boolean isPermittedTypeInAllowedFormat(SourceTypeBinding sourceType, TypeReference permittedTypeRef,
-			ReferenceBinding permittedType) {
-		if (!(permittedType.isMemberType() && permittedTypeRef instanceof SingleTypeReference))
-			return true;
-		ReferenceBinding enclosingType = permittedType.enclosingType();
-		while (enclosingType != null) {
-			if (TypeBinding.equalsEquals(sourceType, enclosingType)) {
-				CompilationUnitScope cu = this.compilationUnitScope();
-				if (cu.imports != null || cu.imports.length > 0) {
-					for (ImportBinding ib : cu.imports) {
-						Binding resolvedImport = cu.resolveSingleImport(ib, Binding.TYPE);
-						if (resolvedImport instanceof TypeBinding &&
-						  TypeBinding.equalsEquals(permittedType, (TypeBinding) resolvedImport))
-							return true;
-					}
-				}
-				return false;
-			}
-			enclosingType = enclosingType.enclosingType();
-		}
-		return true;
 	}
 
 	private boolean connectRecordSuperclass() {
@@ -1398,79 +1267,141 @@ public class ClassScope extends Scope {
 	*/
 	private boolean connectSuperInterfaces() {
 		SourceTypeBinding sourceType = this.referenceContext.binding;
-		sourceType.setSuperInterfaces(Binding.NO_SUPERINTERFACES);
-		if (this.referenceContext.superInterfaces == null) {
-			if (sourceType.isAnnotationType() && compilerOptions().sourceLevel >= ClassFileConstants.JDK1_5) { // do not connect if source < 1.5 as annotation already got flagged as syntax error) {
-				ReferenceBinding annotationType = getJavaLangAnnotationAnnotation();
-				boolean foundCycle = detectHierarchyCycle(sourceType, annotationType, null);
-				sourceType.setSuperInterfaces(new ReferenceBinding[] { annotationType });
-				return !foundCycle;
-			}
-			return true;
-		}
-		if (sourceType.id == TypeIds.T_JavaLangObject) // already handled the case of redefining java.lang.Object
-			return true;
-
+		boolean hasSealedSupertype = sourceType.superclass == null ? false : sourceType.superclass.isSealed();
 		boolean noProblems = true;
-		int length = this.referenceContext.superInterfaces.length;
-		ReferenceBinding[] interfaceBindings = new ReferenceBinding[length];
-		int count = 0;
-		nextInterface : for (int i = 0; i < length; i++) {
-		    TypeReference superInterfaceRef = this.referenceContext.superInterfaces[i];
-			ReferenceBinding superInterface = findSupertype(superInterfaceRef);
-			if (superInterface == null) { // detected cycle
-				sourceType.tagBits |= TagBits.HierarchyHasProblems;
-				noProblems = false;
-				continue nextInterface;
+		try {
+			sourceType.setSuperInterfaces(Binding.NO_SUPERINTERFACES);
+			if (this.referenceContext.superInterfaces == null) {
+				if (sourceType.isAnnotationType()) {
+					ReferenceBinding annotationType = getJavaLangAnnotationAnnotation();
+					boolean foundCycle = detectHierarchyCycle(sourceType, annotationType, null);
+					sourceType.setSuperInterfaces(new ReferenceBinding[] { annotationType });
+					return !foundCycle;
+				}
+				return true;
 			}
+			if (sourceType.id == TypeIds.T_JavaLangObject) // already handled the case of redefining java.lang.Object
+				return true;
 
-			// check for simple interface collisions
-			// Check for a duplicate interface once the name is resolved, otherwise we may be confused (i.e. a.b.I and c.d.I)
-			for (int j = 0; j < i; j++) {
-				if (TypeBinding.equalsEquals(interfaceBindings[j], superInterface)) {
-					problemReporter().duplicateSuperinterface(sourceType, superInterfaceRef, superInterface);
+			int length = this.referenceContext.superInterfaces.length;
+			ReferenceBinding[] interfaceBindings = new ReferenceBinding[length];
+			int count = 0;
+			nextInterface : for (int i = 0; i < length; i++) {
+			    TypeReference superInterfaceRef = this.referenceContext.superInterfaces[i];
+				ReferenceBinding superInterface = findSupertype(superInterfaceRef);
+				if (superInterface == null) { // detected cycle
 					sourceType.tagBits |= TagBits.HierarchyHasProblems;
 					noProblems = false;
 					continue nextInterface;
 				}
+
+				if (superInterface.isSealed())
+					hasSealedSupertype = true;
+
+				// check for simple interface collisions
+				// Check for a duplicate interface once the name is resolved, otherwise we may be confused (i.e. a.b.I and c.d.I)
+				for (int j = 0; j < i; j++) {
+					if (TypeBinding.equalsEquals(interfaceBindings[j], superInterface)) {
+						problemReporter().duplicateSuperinterface(sourceType, superInterfaceRef, superInterface);
+						sourceType.tagBits |= TagBits.HierarchyHasProblems;
+						noProblems = false;
+						continue nextInterface;
+					}
+				}
+				if (!superInterface.isInterface() && (superInterface.tagBits & TagBits.HasMissingType) == 0) {
+					problemReporter().superinterfaceMustBeAnInterface(sourceType, superInterfaceRef, superInterface);
+					sourceType.tagBits |= TagBits.HierarchyHasProblems;
+					noProblems = false;
+					continue nextInterface;
+				} else if (superInterface.isAnnotationType()){
+					problemReporter().annotationTypeUsedAsSuperinterface(sourceType, superInterfaceRef, superInterface);
+				}
+				if ((superInterface.tagBits & TagBits.HasDirectWildcard) != 0) {
+					problemReporter().superTypeCannotUseWildcard(sourceType, superInterfaceRef, superInterface);
+					sourceType.tagBits |= TagBits.HierarchyHasProblems;
+					noProblems = false;
+					continue nextInterface;
+				}
+				if ((superInterface.tagBits & TagBits.HierarchyHasProblems) != 0
+						|| !superInterfaceRef.resolvedType.isValidBinding()) {
+					sourceType.tagBits |= TagBits.HierarchyHasProblems; // propagate if missing supertype
+					noProblems &= superInterfaceRef.resolvedType.isValidBinding();
+				}
+				if (superInterface.isSealed() && sourceType.isLocalType()) {
+					problemReporter().localTypeMayNotBePermittedType(sourceType, superInterfaceRef, superInterface);
+					noProblems = false;
+				} else if (superInterface.isSealed() && !(sourceType.isFinal() || sourceType.isSealed() || sourceType.isNonSealed())) {
+					problemReporter().permittedTypeNeedsModifier(sourceType, this.referenceContext, superInterface);
+					noProblems = false;
+				}
+
+				// only want to reach here when no errors are reported
+				sourceType.typeBits |= (superInterface.typeBits & TypeIds.InheritableBits);
+				interfaceBindings[count++] = superInterface;
 			}
-			if (!superInterface.isInterface() && (superInterface.tagBits & TagBits.HasMissingType) == 0) {
-				problemReporter().superinterfaceMustBeAnInterface(sourceType, superInterfaceRef, superInterface);
-				sourceType.tagBits |= TagBits.HierarchyHasProblems;
-				noProblems = false;
-				continue nextInterface;
-			} else if (superInterface.isAnnotationType()){
-				problemReporter().annotationTypeUsedAsSuperinterface(sourceType, superInterfaceRef, superInterface);
+			// hold onto all correctly resolved superinterfaces
+			if (count > 0) {
+				if (count != length)
+					System.arraycopy(interfaceBindings, 0, interfaceBindings = new ReferenceBinding[count], 0, count);
+				sourceType.setSuperInterfaces(interfaceBindings);
 			}
-			if ((superInterface.tagBits & TagBits.HasDirectWildcard) != 0) {
-				problemReporter().superTypeCannotUseWildcard(sourceType, superInterfaceRef, superInterface);
-				sourceType.tagBits |= TagBits.HierarchyHasProblems;
-				noProblems = false;
-				continue nextInterface;
+		} finally {
+			if (sourceType.isNonSealed() && !hasSealedSupertype) {
+				// A genuine local type (declared in a block) already gets illegalModifierForLocalClass via the
+				// hierarchySealed handling in checkAndSetModifiers, so skip it here to avoid double jeopardy. A member
+				// type of a local/anonymous class (JLS 16 8.1.3) goes through the member-type path instead, so it must
+				// still be validated here just like any other member type.
+				boolean genuineLocalType = sourceType.isLocalType() && !sourceType.isMemberType();
+				if (!sourceType.isRecord() && !genuineLocalType && !sourceType.isEnum() && !sourceType.isSealed())
+					problemReporter().disallowedNonSealedModifier(sourceType, this.referenceContext);
 			}
-			if ((superInterface.tagBits & TagBits.HierarchyHasProblems) != 0
-					|| !superInterfaceRef.resolvedType.isValidBinding()) {
-				sourceType.tagBits |= TagBits.HierarchyHasProblems; // propagate if missing supertype
-				noProblems &= superInterfaceRef.resolvedType.isValidBinding();
-			}
-			// only want to reach here when no errors are reported
-			sourceType.typeBits |= (superInterface.typeBits & TypeIds.InheritableBits);
-			interfaceBindings[count++] = superInterface;
-		}
-		// hold onto all correctly resolved superinterfaces
-		if (count > 0) {
-			if (count != length)
-				System.arraycopy(interfaceBindings, 0, interfaceBindings = new ReferenceBinding[count], 0, count);
-			sourceType.setSuperInterfaces(interfaceBindings);
 		}
 		return noProblems;
 	}
 
+	void buildComponents() {
+		SourceTypeBinding sourceType = this.referenceContext.binding;
+		if (!sourceType.areComponentsInitialized()) {
+			RecordComponent[] components = this.referenceContext.recordComponents;
+			int length = components.length;
+			RecordComponentBinding[] rcbs = length == 0 ? Binding.NO_COMPONENTS : new RecordComponentBinding[length];
+			if (length != 0)
+				sourceType.tagBits |= TagBits.HasUnresolvedComponents;
+			HashMap<String, RecordComponentBinding> knownComponents = new HashMap<>(length);
+			int count = 0;
+			for (RecordComponent component : components) {
+				RecordComponentBinding rcb = new RecordComponentBinding(sourceType, component, null, component.modifiers | ExtraCompilerModifiers.AccUnresolved);
+				rcb.id = count;
+				String name = new String(component.name);
+				if (knownComponents.containsKey(name)) {
+					RecordComponentBinding clash =  knownComponents.get(name);
+					if (clash != null)
+						problemReporter().duplicateRecordComponent(clash.sourceRecordComponent());
+					knownComponents.put(name, null); // ensure that the duplicate field is found & removed
+					problemReporter().duplicateRecordComponent(component);
+					component.binding = null;
+				} else {
+					knownComponents.put(name, rcb);
+					rcbs[count++] = rcb;
+				}
+			}
+			if (count != rcbs.length) // remove duplicate or broken components
+				System.arraycopy(rcbs, 0, rcbs = count == 0 ? Binding.NO_COMPONENTS : new RecordComponentBinding[count], 0, count);
+			sourceType.components = rcbs;
+		}
+		ReferenceBinding[] memberTypes = sourceType.memberTypes;
+		if (memberTypes != null) {
+			for (ReferenceBinding memberType : memberTypes)
+				((SourceTypeBinding) memberType).scope.buildComponents();
+		}
+	}
+
 	void connectTypeHierarchy() {
 		SourceTypeBinding sourceType = this.referenceContext.binding;
+		boolean previousFlag = environment().enterSuperTypeLookup(sourceType);
 		if ((sourceType.tagBits & TagBits.BeginHierarchyCheck) == 0) {
 			sourceType.tagBits |= TagBits.BeginHierarchyCheck;
-			environment().typesBeingConnected.add(sourceType);
+			preprocessTypeVariables(this.referenceContext.binding.typeVariables, this.referenceContext.typeParameters);
 			boolean noProblems = connectSuperclass();
 			noProblems &= connectSuperInterfaces();
 			if ((sourceType.typeBits & (TypeIds.BitAutoCloseable|TypeIds.BitCloseable)) != 0) {
@@ -1478,7 +1409,6 @@ public class ClassScope extends Scope {
 			}
 			environment().typesBeingConnected.remove(sourceType);
 			sourceType.tagBits |= TagBits.EndHierarchyCheck;
-//			connectPermittedTypes();
 			noProblems &= connectTypeVariables(this.referenceContext.typeParameters, false);
 			sourceType.tagBits |= TagBits.TypeVariablesAreConnected;
 			if (noProblems && sourceType.isHierarchyInconsistent())
@@ -1494,6 +1424,7 @@ public class ClassScope extends Scope {
 			throw e;
 		} finally {
 			env.missingClassFileLocation = null;
+			env.root.isResolvingSuperType = previousFlag;
 		}
 	}
 
@@ -1511,39 +1442,43 @@ public class ClassScope extends Scope {
 		SourceTypeBinding sourceType = this.referenceContext.binding;
 		if ((sourceType.tagBits & TagBits.BeginHierarchyCheck) != 0)
 			return;
-
-		sourceType.tagBits |= TagBits.BeginHierarchyCheck;
-		environment().typesBeingConnected.add(sourceType);
-		boolean noProblems = connectSuperclass();
-		noProblems &= connectSuperInterfaces();
-		environment().typesBeingConnected.remove(sourceType);
-		sourceType.tagBits |= TagBits.EndHierarchyCheck;
-		connectPermittedTypes();
-		noProblems &= connectTypeVariables(this.referenceContext.typeParameters, false);
-		sourceType.tagBits |= TagBits.TypeVariablesAreConnected;
-		if (noProblems && sourceType.isHierarchyInconsistent())
-			problemReporter().hierarchyHasProblems(sourceType);
+		boolean previousFlag = environment().enterSuperTypeLookup(sourceType);
+		try {
+			sourceType.tagBits |= TagBits.BeginHierarchyCheck;
+			preprocessTypeVariables(this.referenceContext.binding.typeVariables, this.referenceContext.typeParameters);
+			boolean noProblems = connectSuperclass();
+			noProblems &= connectSuperInterfaces();
+			environment().typesBeingConnected.remove(sourceType);
+			sourceType.tagBits |= TagBits.EndHierarchyCheck;
+			noProblems &= connectTypeVariables(this.referenceContext.typeParameters, false);
+			sourceType.tagBits |= TagBits.TypeVariablesAreConnected;
+			if (noProblems && sourceType.isHierarchyInconsistent())
+				problemReporter().hierarchyHasProblems(sourceType);
+		} finally {
+			environment().root.isResolvingSuperType = previousFlag;
+		}
 	}
 
 	public boolean detectHierarchyCycle(TypeBinding superType, TypeReference reference) {
-		if (!(superType instanceof ReferenceBinding)) return false;
 
-		if (reference == this.superTypeReference) { // see findSuperType()
-			if (superType.isTypeVariable())
-				return false; // error case caught in resolveSuperType()
-			// abstract class X<K,V> implements java.util.Map<K,V>
-			//    static abstract class M<K,V> implements Entry<K,V>
-			if (superType.isParameterizedType())
-				superType = ((ParameterizedTypeBinding) superType).genericType();
-			compilationUnitScope().recordSuperTypeReference(superType); // to record supertypes
-			return detectHierarchyCycle(this.referenceContext.binding, (ReferenceBinding) superType, reference);
+		if (this.referenceContext.binding.isHierarchyBeingActivelyConnected() && superType instanceof ReferenceBinding) {
+			if (reference == this.superTypeReference) { // see findSuperType()
+				if (superType.isTypeVariable())
+					return false; // error case caught in resolveSuperType()
+				// abstract class X<K,V> implements java.util.Map<K,V>
+				// static abstract class M<K,V> implements Entry<K,V>
+				if (superType.isParameterizedType())
+					superType = ((ParameterizedTypeBinding) superType).genericType();
+				compilationUnitScope().recordSuperTypeReference(superType); // to record supertypes
+				return detectHierarchyCycle(this.referenceContext.binding, (ReferenceBinding) superType, reference);
+			}
+			// Reinstate the code deleted by the fix for https://bugs.eclipse.org/bugs/show_bug.cgi?id=205235
+			// For details, see https://bugs.eclipse.org/bugs/show_bug.cgi?id=294057.
+			if ((superType.tagBits & TagBits.BeginHierarchyCheck) == 0 && superType instanceof SourceTypeBinding)
+				// ensure if this is a source superclass that it has already been checked
+				((SourceTypeBinding) superType).scope.connectTypeHierarchyWithoutMembers();
+
 		}
-		// Reinstate the code deleted by the fix for https://bugs.eclipse.org/bugs/show_bug.cgi?id=205235
-		// For details, see https://bugs.eclipse.org/bugs/show_bug.cgi?id=294057.
-		if ((superType.tagBits & TagBits.BeginHierarchyCheck) == 0 && superType instanceof SourceTypeBinding)
-			// ensure if this is a source superclass that it has already been checked
-			((SourceTypeBinding) superType).scope.connectTypeHierarchyWithoutMembers();
-
 		return false;
 	}
 
@@ -1671,7 +1606,7 @@ public class ClassScope extends Scope {
 		} catch (AbortCompilation e) {
 			SourceTypeBinding sourceType = this.referenceContext.binding;
 			if (sourceType.superInterfaces == null)  sourceType.setSuperInterfaces(Binding.NO_SUPERINTERFACES); // be more resilient for hierarchies (144976)
-			if (sourceType.permittedTypes == null)  sourceType.setPermittedTypes(Binding.NO_PERMITTEDTYPES);
+			if (sourceType.permittedTypes == null)  sourceType.setPermittedTypes(Binding.NO_PERMITTED_TYPES);
 			e.updateContext(typeReference, referenceCompilationUnit().compilationResult);
 			throw e;
 		} finally {
@@ -1696,10 +1631,10 @@ public class ClassScope extends Scope {
 			}
 			typeReference.bits |= ASTNode.IgnoreRawTypeCheck;
 			ReferenceBinding permittedType = (ReferenceBinding) typeReference.resolveType(this);
-			return permittedType;
+			return permittedType != null ? permittedType.actualType() : permittedType; // while permitted classes/interfaces cannot be parameterized with type arguments, they are not raw either
 		} catch (AbortCompilation e) {
 			SourceTypeBinding sourceType = this.referenceContext.binding;
-			if (sourceType.permittedTypes == null)  sourceType.setPermittedTypes(Binding.NO_PERMITTEDTYPES);
+			if (sourceType.permittedTypes == null)  sourceType.setPermittedTypes(Binding.NO_PERMITTED_TYPES);
 			e.updateContext(typeReference, referenceCompilationUnit().compilationResult);
 			throw e;
 		} finally {

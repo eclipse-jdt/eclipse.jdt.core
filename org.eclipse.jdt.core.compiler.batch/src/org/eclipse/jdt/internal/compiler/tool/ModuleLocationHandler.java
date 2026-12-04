@@ -23,7 +23,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-
 import javax.tools.JavaFileManager.Location;
 import javax.tools.StandardLocation;
 
@@ -163,7 +162,7 @@ public class ModuleLocationHandler {
 
 		public SystemLocationContainer(Location loc, JrtFileSystem jrt) throws IOException {
 			super(loc);
-			jrt.initialize();
+			// the modules of the image were collected when the JrtFileSystem was created
 			Set<String> keySet = jrt.modulePathMap.keySet();
 			for (String mod : keySet) {
 				Path path = jrt.file.toPath();

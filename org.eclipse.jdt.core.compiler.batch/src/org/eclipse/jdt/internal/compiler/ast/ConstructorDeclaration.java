@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2024 IBM Corporation and others.
+ * Copyright (c) 2000, 2025 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -30,20 +30,31 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.ast;
 
+import static org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration.ConstructorFlowAnalysisMode.FULL_ANALYSIS;
+import static org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration.ConstructorFlowAnalysisMode.PROLOGUE_ANALYSIS;
+
 import java.util.ArrayList;
 import java.util.List;
-
-import org.eclipse.jdt.core.compiler.*;
-import org.eclipse.jdt.internal.compiler.*;
+import org.eclipse.jdt.core.compiler.CategorizedProblem;
+import org.eclipse.jdt.core.compiler.CharOperation;
+import org.eclipse.jdt.core.compiler.IProblem;
+import org.eclipse.jdt.internal.compiler.ASTVisitor;
+import org.eclipse.jdt.internal.compiler.ClassFile;
+import org.eclipse.jdt.internal.compiler.CompilationResult;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference.AnnotationCollector;
-import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
-import org.eclipse.jdt.internal.compiler.codegen.*;
-import org.eclipse.jdt.internal.compiler.flow.*;
+import org.eclipse.jdt.internal.compiler.codegen.CodeStream;
+import org.eclipse.jdt.internal.compiler.codegen.Opcodes;
+import org.eclipse.jdt.internal.compiler.codegen.StackMapFrameCodeStream;
+import org.eclipse.jdt.internal.compiler.flow.ExceptionHandlingFlowContext;
+import org.eclipse.jdt.internal.compiler.flow.FlowInfo;
+import org.eclipse.jdt.internal.compiler.flow.InitializationFlowContext;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.impl.JavaFeature;
 import org.eclipse.jdt.internal.compiler.lookup.*;
-import org.eclipse.jdt.internal.compiler.parser.*;
-import org.eclipse.jdt.internal.compiler.problem.*;
+import org.eclipse.jdt.internal.compiler.parser.Parser;
+import org.eclipse.jdt.internal.compiler.problem.AbortMethod;
+import org.eclipse.jdt.internal.compiler.problem.ProblemReporter;
+import org.eclipse.jdt.internal.compiler.problem.ProblemSeverities;
 import org.eclipse.jdt.internal.compiler.util.Util;
 
 @SuppressWarnings({"rawtypes", "unchecked"})
@@ -53,97 +64,210 @@ public class ConstructorDeclaration extends AbstractMethodDeclaration {
 
 	public TypeParameter[] typeParameters;
 
-	public ExplicitConstructorCall postPrologueConstructorCall;
+	private ExceptionHandlingFlowContext constructorContext;
+
+	public AbstractVariableDeclaration [] protoArguments; // for compact constructors; we don't have a back pointer to declaring class.
+
+	static class PrologueInfo {
+		private FlowInfo prologueFlowInfo;
+		private int eccIndex;
+
+		PrologueInfo(FlowInfo prologueFlowInfo, int eccIndex) {
+			this.prologueFlowInfo = prologueFlowInfo;
+			this.eccIndex = eccIndex;
+		}
+	}
+
+	private PrologueInfo prologueInfo;
 
 public ConstructorDeclaration(CompilationResult compilationResult){
 	super(compilationResult);
 }
-/**
- * The flowInfo corresponds to non-static field initialization infos. It may be unreachable (155423), but still the explicit constructor call must be
- * analyzed as reachable, since it will be generated in the end.
- */
-public void analyseCode(ClassScope classScope, InitializationFlowContext initializerFlowContext, FlowInfo flowInfo, int initialReachMode) {
-	if (this.ignoreFurtherInvestigation)
+
+private int prologueLocalSlotSize; // extra slots to offset initializer scope by to prevent aliasing with constructor locals.
+
+FlowInfo getPrologueFlowInfo() {
+	if (this.prologueInfo == null) // may be null when `this.ignoreFurtherInvestigation` is true; epilogue analysis will be skipped too.
+		return null;
+	/* Field initialization analysis should not see constructor locals! Compute the index of the
+	   first constructor parameter in flow data and discard that and all subsequent locals.
+	*/
+	TypeDeclaration typeDeclaration = this.scope.enclosingClassScope().referenceContext;
+	int limit = typeDeclaration.maxFieldCount + this.scope.firstLocalIndex;
+	return this.prologueInfo.prologueFlowInfo.unconditionalCopy().discardNonFieldInitializations(limit);
+}
+
+private void complainOnUnusedPrivateConstructor() {
+	MethodBinding constructorBinding = this.binding;
+	if (constructorBinding == null || constructorBinding.isUsed())
 		return;
-
-	int nonStaticFieldInfoReachMode = flowInfo.reachMode();
-	flowInfo.setReachMode(initialReachMode);
-
-	checkUnused: {
-		MethodBinding constructorBinding;
-		if ((constructorBinding = this.binding) == null) break checkUnused;
-		if ((this.bits & ASTNode.IsDefaultConstructor) != 0) break checkUnused;
-		if (constructorBinding.isUsed()) break checkUnused;
-		if (constructorBinding.isPrivate()) {
-			if ((this.binding.declaringClass.tagBits & TagBits.HasNonPrivateConstructor) == 0)
-				break checkUnused; // tolerate as known pattern to block instantiation
-		} else if (!constructorBinding.isOrEnclosedByPrivateType()) {
-			break checkUnused;
- 		}
-		// https://bugs.eclipse.org/bugs/show_bug.cgi?id=270446, When the AST built is an abridged version
-		// we don't have all tree nodes we would otherwise expect. (see ASTParser.setFocalPosition)
-		if (this.constructorCall == null)
-			break checkUnused;
-		// https://bugs.eclipse.org/bugs/show_bug.cgi?id=264991, Don't complain about this
-		// constructor being unused if the base class doesn't have a no-arg constructor.
-		// See that a seemingly unused constructor that chains to another constructor with a
-		// this(...) can be flagged as being unused without hesitation.
-		// https://bugs.eclipse.org/bugs/show_bug.cgi?id=265142
-		if (this.constructorCall.accessMode != ExplicitConstructorCall.This) {
-			ReferenceBinding superClass = constructorBinding.declaringClass.superclass();
-			if (superClass == null)
-				break checkUnused;
-			// see if there is a no-arg super constructor
-			MethodBinding methodBinding = superClass.getExactConstructor(Binding.NO_PARAMETERS);
-			if (methodBinding == null)
-				break checkUnused;
-			if (!methodBinding.canBeSeenBy(SuperReference.implicitSuperConstructorCall(), this.scope))
-				break checkUnused;
-			ReferenceBinding declaringClass = constructorBinding.declaringClass;
-			if (constructorBinding.isPublic() && constructorBinding.parameters.length == 0 &&
-					declaringClass.isStatic() &&
-					declaringClass.findSuperTypeOriginatingFrom(TypeIds.T_JavaIoExternalizable, false) != null)
-				break checkUnused;
-			// otherwise default super constructor exists, so go ahead and complain unused.
-		}
-		// complain unused
-		if ((this.bits & ASTNode.IsImplicit) == 0)
-			this.scope.problemReporter().unusedPrivateConstructor(this);
+	if ((this.bits & ASTNode.IsDefaultConstructor) != 0)
+		return;
+	if (constructorBinding.isPrivate()) {
+		if ((this.binding.declaringClass.tagBits & TagBits.HasNonPrivateConstructor) == 0)
+			return; // tolerate as known pattern to block instantiation
+	} else if (!constructorBinding.isOrEnclosedByPrivateType()) {
+		return;
 	}
-
-	// check constructor recursion, once all constructor got resolved
-	if (isRecursive(null /*lazy initialized visited list*/)) {
-		this.scope.problemReporter().recursiveConstructorInvocation(this.constructorCall);
+	// https://bugs.eclipse.org/bugs/show_bug.cgi?id=270446, When the AST built is an abridged version
+	// we don't have all tree nodes we would otherwise expect. (see ASTParser.setFocalPosition)
+	if (this.constructorCall == null)
+		return;
+	// https://bugs.eclipse.org/bugs/show_bug.cgi?id=264991, Don't complain about this
+	// constructor being unused if the base class doesn't have a no-arg constructor.
+	// See that a seemingly unused constructor that chains to another constructor with a
+	// this(...) can be flagged as being unused without hesitation.
+	// https://bugs.eclipse.org/bugs/show_bug.cgi?id=265142
+	if (this.constructorCall.accessMode != ExplicitConstructorCall.This) {
+		ReferenceBinding superClass = constructorBinding.declaringClass.superclass();
+		if (superClass == null)
+			return;
+		// see if there is a no-arg super constructor
+		MethodBinding methodBinding = superClass.getExactConstructor(Binding.NO_PARAMETERS);
+		if (methodBinding == null)
+			return;
+		if (!methodBinding.canBeSeenBy(SuperReference.implicitSuperConstructorCall(), this.scope))
+			return;
+		ReferenceBinding declaringClass = constructorBinding.declaringClass;
+		if (constructorBinding.isPublic() && constructorBinding.parameters.length == 0 && declaringClass.isStatic()
+				&& declaringClass.findSuperTypeOriginatingFrom(TypeIds.T_JavaIoExternalizable, false) != null)
+			return;
+		// otherwise default super constructor exists, so go ahead and complain unused.
 	}
-	// https://bugs.eclipse.org/bugs/show_bug.cgi?id=385780
-	if (this.typeParameters != null  &&
-			!this.scope.referenceCompilationUnit().compilationResult.hasSyntaxError) {
+	this.scope.problemReporter().unusedPrivateConstructor(this);
+}
+private void complainOnUnusedTypeVariables() {
+	if (this.typeParameters != null  && !this.scope.referenceCompilationUnit().compilationResult.hasSyntaxError) {
 		for (TypeParameter typeParameter : this.typeParameters) {
 			if ((typeParameter.binding.modifiers & ExtraCompilerModifiers.AccLocallyUsed) == 0) {
 				this.scope.problemReporter().unusedTypeParameter(typeParameter);
 			}
 		}
 	}
+}
+
+enum ConstructorFlowAnalysisMode {
+
+	/** Analyse entire body in one go: used for Java 24- as the ONLY phase. Or the ONLY phase of a Java 25+ constructor that chains to an alternate via this(...)
+	 *  In this mode, instance fields have ALREADY been flow analyzed and therefore `flowInfo` passed into `analyzeCode()` holds instance fields initialization info.
+	 */
+	FULL_ANALYSIS,
+
+	/** Analyse up to chaining constructor invocation (although JEP 513 defines prologue to not include the call itself)
+	 *  Evaluation of the arguments of the chaining constructor invocation is in early construction context/prologue.
+	 *  Phase 1 of 2 for Java 25+ for a super(...) chaining constructor. Mode invoked BEFORE fields are analyzed.
+	 */
+	PROLOGUE_ANALYSIS,
+
+	/** Skip the prologue and analyse only the statements after the explicit constructor call
+	 *  Phase 2 of 2 for Java 25+ for a super(...) chaining constructor
+	 *  In this mode, instance fields have ALREADY been flow analyzed and therefore `flowInfo` passed into `analyzeCode()` holds instance fields initialization info.
+	 */
+	EPILOGUE_ANALYSIS
+}
+
+public void analyseCode(ClassScope classScope, InitializationFlowContext initializerFlowContext, FlowInfo flowInfo, int classReachMode, ConstructorFlowAnalysisMode mode) {
+
+	// FlowInfo produced during PROLOGUE_ANALYSIS will be held in the field prologueInfo for use during EPILOGUE_ANALYSIS
+	// prologueInfo is gathered *before* any field initializers, see its use in TypeDeclaration.internalAnalyseCode()
+
+	if (this.ignoreFurtherInvestigation || this.statements == null)
+		return;
+
 	try {
-		ExceptionHandlingFlowContext constructorContext =
-			new ExceptionHandlingFlowContext(
-				initializerFlowContext.parent,
-				this,
-				this.binding.thrownExceptions,
-				initializerFlowContext,
-				this.scope,
-				FlowInfo.DEAD_END);
+		CompilerOptions compilerOptions = this.scope.compilerOptions();
+		boolean enableSyntacticNullAnalysisForFields = compilerOptions.enableSyntacticNullAnalysisForFields;
+		int epilogReachMode, complaintLevel = Statement.NOT_COMPLAINED; // Clean start even if we barked inside field initializer that being a lexically disjoint region
+		int cursor = 0;
+
+		if (mode == PROLOGUE_ANALYSIS || mode == FULL_ANALYSIS) {
+			this.constructorContext =
+				new ExceptionHandlingFlowContext(
+					initializerFlowContext.parent,
+					this,
+					this.binding.thrownExceptions,
+					initializerFlowContext,
+					this.scope,
+					FlowInfo.DEAD_END);
+
+			if (mode == PROLOGUE_ANALYSIS)              // flowInfo corresponds to TypeDeclaration
+				epilogReachMode = FlowInfo.REACHABLE;   // Just to silence the compiler. We are going to halt analysis with prologue.
+			else                                        // flowInfo corresponds to instance fields flow analysis output.
+				epilogReachMode = flowInfo.reachMode(); // epilogue is reachable, if last instance field was reachable.
+
+			this.scope.enterEarlyConstructionContext();
+			// nullity, owning and mark as assigned
+			analyseArguments(this.scope, flowInfo, initializerFlowContext, arguments(true), this.binding);
+			complaintLevel = (classReachMode & FlowInfo.UNREACHABLE) == 0 ? Statement.NOT_COMPLAINED : Statement.COMPLAINED_FAKE_REACHABLE;
+			flowInfo.setReachMode(classReachMode);
+		} else {
+			/* Passed in flowInfo corresponds to instance fields flow analysis output.
+			   Fuse it with prologue flow info to arrive at flow info for epilogue analysis.
+			*/
+			if ((this.prologueInfo.prologueFlowInfo.reachMode() & FlowInfo.UNREACHABLE) != 0) {
+				epilogReachMode = this.prologueInfo.prologueFlowInfo.reachMode(); // epilogue is unreachable if prologue completes abruptly!
+				complaintLevel = Statement.COMPLAINED_FAKE_REACHABLE; // Having already complained about ECC being unreachable, also don't complain about epilogue.
+			} else {
+				epilogReachMode = flowInfo.reachMode(); // epilogue is reachable, if last instance field was reachable.
+			}
+
+			flowInfo = this.prologueInfo.prologueFlowInfo.addInitializationsFrom(flowInfo); // compose flow info input for epilogue analysis.
+			flowInfo.setReachMode(epilogReachMode);
+			cursor = ++this.prologueInfo.eccIndex;
+		}
+
+		for (int length = this.statements.length; cursor < length; cursor++) { // cursor positioned at epilogue or at this.statements[0] depending on analysis mode.
+			Statement statement = this.statements[cursor];
+			if ((complaintLevel = statement.complainIfUnreachable(flowInfo, this.scope, complaintLevel, true)) < Statement.COMPLAINED_UNREACHABLE) {
+				flowInfo = statement.analyseCode(this.scope, this.constructorContext, flowInfo);
+			}
+			if (enableSyntacticNullAnalysisForFields) {
+				this.constructorContext.expireNullCheckedFieldInfo();
+			}
+			if (compilerOptions.analyseResourceLeaks) {
+				FakedTrackingVariable.cleanUpUnassigned(this.scope, statement, flowInfo, false);
+			}
+			if (statement == this.constructorCall) {
+				if (mode == PROLOGUE_ANALYSIS) {
+					this.prologueInfo = new PrologueInfo(flowInfo.copy(), cursor);
+					return;
+				}
+				if (this.constructorCall.accessMode == ExplicitConstructorCall.This)
+					markFieldsAsInitializedAfterThisCall(this.constructorCall, flowInfo);
+				flowInfo.setReachMode(epilogReachMode);
+			}
+		}
+
+
+		if ((flowInfo.tagBits & FlowInfo.UNREACHABLE_OR_DEAD) == 0) { // don't fall through the constructor!
+			this.bits |= ASTNode.NeedFreeReturn;
+		}
+
+		if (this.isCompactConstructor()) {
+			for (FieldBinding field : this.binding.declaringClass.fields()) {
+				if (!field.isStatic()) {
+					flowInfo.markAsDefinitelyAssigned(field);
+				}
+			}
+		}
+
+		// check missing blank final field initializations (plus @NonNull)
+		if (this.constructorCall != null && this.constructorCall.accessMode != ExplicitConstructorCall.This) {
+			flowInfo = flowInfo.mergedWith(this.constructorContext.initsOnReturn);
+			doFieldReachAnalysis(flowInfo, this.binding.declaringClass.fields());
+		}
+
 		initializerFlowContext.checkInitializerExceptions(
-			this.scope,
-			constructorContext,
-			flowInfo);
+				this.scope,
+				this.constructorContext,
+				flowInfo);
 
 		// anonymous constructor can gain extra thrown exceptions from unhandled ones
 		if (this.binding.declaringClass.isAnonymousType()) {
-			List computedExceptions = constructorContext.extendedExceptions;
-			if (computedExceptions != null){
+			List computedExceptions = this.constructorContext.extendedExceptions;
+			if (computedExceptions != null) {
 				int size;
-				if ((size = computedExceptions.size()) > 0){
+				if ((size = computedExceptions.size()) > 0) {
 					ReferenceBinding[] actuallyThrownExceptions;
 					computedExceptions.toArray(actuallyThrownExceptions = new ReferenceBinding[size]);
 					this.binding.thrownExceptions = actuallyThrownExceptions;
@@ -151,72 +275,43 @@ public void analyseCode(ClassScope classScope, InitializationFlowContext initial
 			}
 		}
 
-		// nullity, owning and mark as assigned
-		analyseArguments(classScope.environment(), flowInfo, initializerFlowContext, this.arguments, this.binding);
-
-		// propagate to constructor call
-		if (this.constructorCall != null) {
-			// if calling 'this(...)', then flag all non-static fields as definitely
-			// set since they are supposed to be set inside other local constructor
-			if (this.constructorCall.accessMode == ExplicitConstructorCall.This) {
-				FieldBinding[] fields = this.binding.declaringClass.fields();
-				for (FieldBinding field : fields) {
-					if (!field.isStatic()) {
-						flowInfo.markAsDefinitelyAssigned(field);
-					}
-				}
-			}
-			if (useConstrucorCall())
-				flowInfo = this.constructorCall.analyseCode(this.scope, constructorContext, flowInfo);
+		// Complain about unused { constructors, type variables, parameters, catch blocks } etc
+		complainOnUnusedPrivateConstructor();
+		if (isRecursive(null /*lazy initialized visited list*/)) { // check constructor recursion, now that all constructors got resolved
+			this.scope.problemReporter().recursiveConstructorInvocation(this.constructorCall);
 		}
-
-		// reuse the reachMode from non static field info
-		flowInfo.setReachMode(nonStaticFieldInfoReachMode);
-
-		// propagate to statements
-		if (this.statements != null) {
-			CompilerOptions compilerOptions = this.scope.compilerOptions();
-			boolean enableSyntacticNullAnalysisForFields = compilerOptions.enableSyntacticNullAnalysisForFields;
-			int complaintLevel = (nonStaticFieldInfoReachMode & FlowInfo.UNREACHABLE) == 0 ? Statement.NOT_COMPLAINED : Statement.COMPLAINED_FAKE_REACHABLE;
-			for (Statement stat : this.statements) {
-				if ((complaintLevel = stat.complainIfUnreachable(flowInfo, this.scope, complaintLevel, true)) < Statement.COMPLAINED_UNREACHABLE) {
-					flowInfo = stat.analyseCode(this.scope, constructorContext, flowInfo);
-				}
-				if (enableSyntacticNullAnalysisForFields) {
-					constructorContext.expireNullCheckedFieldInfo();
-				}
-				if (compilerOptions.analyseResourceLeaks) {
-					FakedTrackingVariable.cleanUpUnassigned(this.scope, stat, flowInfo, false);
-				}
-			}
-		}
-		// check for missing returning path
-		if ((flowInfo.tagBits & FlowInfo.UNREACHABLE_OR_DEAD) == 0) {
-			this.bits |= ASTNode.NeedFreeReturn;
-		}
-
-		// reuse the initial reach mode for diagnosing missing blank finals
-		// no, we should use the updated reach mode for diagnosing uninitialized blank finals.
-		// see https://bugs.eclipse.org/bugs/show_bug.cgi?id=235781
-		// flowInfo.setReachMode(initialReachMode);
-
-		// check missing blank final field initializations (plus @NonNull)
-		if ((this.constructorCall != null)
-			&& (this.constructorCall.accessMode != ExplicitConstructorCall.This)) {
-			flowInfo = flowInfo.mergedWith(constructorContext.initsOnReturn);
-			FieldBinding[] fields = this.binding.declaringClass.fields();
-			checkAndGenerateFieldAssignment(initializerFlowContext, flowInfo, fields);
-			doFieldReachAnalysis(flowInfo, fields);
-		}
-		// check unreachable catch blocks
-		constructorContext.complainIfUnusedExceptionHandlers(this);
-		// check unused parameters
+		complainOnUnusedTypeVariables();
+		this.constructorContext.complainIfUnusedExceptionHandlers(this);
 		this.scope.checkUnusedParameters(this.binding);
 		this.scope.checkUnclosedCloseables(flowInfo, null, null/*don't report against a specific location*/, null);
+		this.constructorContext = null;
 	} catch (AbortMethod e) {
 		this.ignoreFurtherInvestigation = true;
 	}
 }
+
+private void markFieldsAsInitializedAfterThisCall(ExplicitConstructorCall call, FlowInfo flowInfo) {
+
+	/* We are chaining to `this(...)': Flag all non-static fields as definitely assigned
+       since they are supposed to be set inside the alternate constructor. Which also means
+       any final fields that are already assigned in the current prologue will result in
+       duplicate initialization.
+	*/
+	FieldBinding[] fields = this.binding.declaringClass.fields();
+	for (FieldBinding field : fields) {
+		if (!field.isStatic()) {
+			if (field.isBlankFinal() && flowInfo.isPotentiallyAssigned(field))
+				this.scope.problemReporter().duplicateInitializationOfBlankFinalField(field, call);
+			flowInfo.markAsDefinitelyAssigned(field);
+		}
+	}
+}
+
+@Override
+public AbstractVariableDeclaration[] arguments(boolean includedElided) {
+	return includedElided && this.isCompactConstructor() ? this.protoArguments : super.arguments(includedElided);
+}
+
 protected void doFieldReachAnalysis(FlowInfo flowInfo, FieldBinding[] fields) {
 	for (FieldBinding field : fields) {
 		if (!field.isStatic() && !flowInfo.isDefinitelyAssigned(field)) {
@@ -238,19 +333,16 @@ protected void doFieldReachAnalysis(FlowInfo flowInfo, FieldBinding[] fields) {
 		}
 	}
 }
-
-protected void checkAndGenerateFieldAssignment(FlowContext flowContext, FlowInfo flowInfo, FieldBinding[] fields) {
-	return;
-}
 boolean isValueProvidedUsingAnnotation(FieldDeclaration fieldDecl) {
 	// a member field annotated with @Inject is considered to be initialized by the injector
 	if (fieldDecl.annotations != null) {
 		int length = fieldDecl.annotations.length;
 		for (int i = 0; i < length; i++) {
 			Annotation annotation = fieldDecl.annotations[i];
-			if (annotation.resolvedType.id == TypeIds.T_JavaxInjectInject) {
+			int annotId = annotation.resolvedType.id;
+			if (annotId == TypeIds.T_JavaxInjectInject || annotId == TypeIds.T_JakartaInjectInject) {
 				return true; // no concept of "optional"
-			} else if (annotation.resolvedType.id == TypeIds.T_ComGoogleInjectInject) {
+			} else if (annotId == TypeIds.T_ComGoogleInjectInject) {
 				MemberValuePair[] memberValuePairs = annotation.memberValuePairs();
 				if (memberValuePairs == Annotation.NoValuePairs)
 					return true;
@@ -259,7 +351,7 @@ boolean isValueProvidedUsingAnnotation(FieldDeclaration fieldDecl) {
 					if (CharOperation.equals(memberValuePair.name, TypeConstants.OPTIONAL))
 						return memberValuePair.value instanceof FalseLiteral;
 				}
-			} else if (annotation.resolvedType.id == TypeIds.T_OrgSpringframeworkBeansFactoryAnnotationAutowired) {
+			} else if (annotId == TypeIds.T_OrgSpringframeworkBeansFactoryAnnotationAutowired) {
 				MemberValuePair[] memberValuePairs = annotation.memberValuePairs();
 				if (memberValuePairs == Annotation.NoValuePairs)
 					return true;
@@ -273,12 +365,6 @@ boolean isValueProvidedUsingAnnotation(FieldDeclaration fieldDecl) {
 	return false;
 }
 
-/**
- * Bytecode generation for a constructor
- *
- * @param classScope org.eclipse.jdt.internal.compiler.lookup.ClassScope
- * @param classFile org.eclipse.jdt.internal.compiler.codegen.ClassFile
- */
 @Override
 public void generateCode(ClassScope classScope, ClassFile classFile) {
 	int problemResetPC = 0;
@@ -346,29 +432,25 @@ public void generateCode(ClassScope classScope, ClassFile classFile) {
 }
 
 public void generateSyntheticFieldInitializationsIfNecessary(MethodScope methodScope, CodeStream codeStream, ReferenceBinding declaringClass) {
-	if (!declaringClass.isNestedType()) return;
-
-	if (declaringClass.isInPreconstructorContext()) return;
-
-	NestedTypeBinding nestedType = (NestedTypeBinding) declaringClass;
-
-	SyntheticArgumentBinding[] syntheticArgs = nestedType.syntheticEnclosingInstances();
-	if (syntheticArgs != null) {
-		for (SyntheticArgumentBinding syntheticArg : syntheticArgs) {
-			if (syntheticArg.matchingField != null) {
-				codeStream.aload_0();
-				codeStream.load(syntheticArg);
-				codeStream.fieldAccess(Opcodes.OPC_putfield, syntheticArg.matchingField, null /* default declaringClass */);
+	if (declaringClass instanceof NestedTypeBinding nestedType) {
+		SyntheticArgumentBinding[] syntheticArgs = nestedType.syntheticEnclosingInstances();
+		if (syntheticArgs != null) {
+			for (SyntheticArgumentBinding syntheticArg : syntheticArgs) {
+				if (syntheticArg.matchingField != null) {
+					codeStream.aload_0();
+					codeStream.load(syntheticArg);
+					codeStream.fieldAccess(Opcodes.OPC_putfield, syntheticArg.matchingField, null /* default declaringClass */);
+				}
 			}
 		}
-	}
-	syntheticArgs = nestedType.syntheticOuterLocalVariables();
-	if (syntheticArgs != null) {
-		for (SyntheticArgumentBinding syntheticArg : syntheticArgs) {
-			if (syntheticArg.matchingField != null) {
-				codeStream.aload_0();
-				codeStream.load(syntheticArg);
-				codeStream.fieldAccess(Opcodes.OPC_putfield, syntheticArg.matchingField, null /* default declaringClass */);
+		syntheticArgs = nestedType.syntheticOuterLocalVariables();
+		if (syntheticArgs != null) {
+			for (SyntheticArgumentBinding syntheticArg : syntheticArgs) {
+				if (syntheticArg.matchingField != null) {
+					codeStream.aload_0();
+					codeStream.load(syntheticArg);
+					codeStream.fieldAccess(Opcodes.OPC_putfield, syntheticArg.matchingField, null /* default declaringClass */);
+				}
 			}
 		}
 	}
@@ -403,13 +485,11 @@ private void internalGenerateCode(ClassScope classScope, ClassFile classFile) {
 			this.scope.computeLocalVariablePositions(1 + enumOffset,  codeStream);
 		}
 
-		if (this.arguments != null) {
-			for (Argument argument : this.arguments) {
-				// arguments initialization for local variable debug attributes
-				LocalVariableBinding argBinding;
-				codeStream.addVisibleLocalVariable(argBinding = argument.binding);
-				argBinding.recordInitializationStartPC(0);
-				switch(argBinding.type.id) {
+		for (LocalVariableBinding local : this.scope.locals) {
+			if (local != null && local.isParameter()) {
+				codeStream.addVisibleLocalVariable(local);
+				local.recordInitializationStartPC(0);
+				switch(local.type.id) {
 					case TypeIds.T_long :
 					case TypeIds.T_double :
 						argSlotSize += 2;
@@ -422,45 +502,29 @@ private void internalGenerateCode(ClassScope classScope, ClassFile classFile) {
 		}
 
 		MethodScope initializerScope = declaringType.initializerScope;
-		initializerScope.computeLocalVariablePositions(argSlotSize, codeStream); // offset by the argument size (since not linked to method scope)
+		initializerScope.computeLocalVariablePositions(argSlotSize + this.prologueLocalSlotSize, codeStream); // offset by the argument size (since not linked to method scope)
 
 		codeStream.pushPatternAccessTrapScope(this.scope);
 		boolean needFieldInitializations = this.constructorCall == null || this.constructorCall.accessMode != ExplicitConstructorCall.This;
 
-		// post 1.4 target level, synthetic initializations occur prior to explicit constructor call
-		boolean preInitSyntheticFields = this.scope.compilerOptions().targetJDK >= ClassFileConstants.JDK1_4;
-
-		if (needFieldInitializations && preInitSyntheticFields){
+		// Synthetic initializations occur prior to explicit constructor call
+		if (needFieldInitializations){
 			generateSyntheticFieldInitializationsIfNecessary(this.scope, codeStream, declaringClass);
 			codeStream.recordPositionsFrom(0, this.bodyStart > 0 ? this.bodyStart : this.sourceStart);
 		}
-		// generate constructor call
-		if (useConstrucorCall()) {
-			this.constructorCall.generateCode(this.scope, codeStream);
-		}
-		// generate field initialization - only if not invoking another constructor call of the same class
-		if (needFieldInitializations) {
-			if (!preInitSyntheticFields){
-				generateSyntheticFieldInitializationsIfNecessary(this.scope, codeStream, declaringClass);
-			}
-			// generate user field initialization
-			if (declaringType.fields != null) {
-				for (FieldDeclaration field : declaringType.fields) {
-					FieldDeclaration fieldDecl;
-					if (!(fieldDecl = field).isStatic()) {
-						fieldDecl.generateCode(initializerScope, codeStream);
-					}
-				}
-			}
-		}
+
+		this.scope.enterEarlyConstructionContext();
+
 		// generate statements
 		if (this.statements != null) {
 			for (Statement statement : this.statements) {
-				codeStream.stmtInPreConContext = statement.inPreConstructorContext;
 				statement.generateCode(this.scope, codeStream);
-				codeStream.stmtInPreConContext = false;
 				if (!this.compilationResult.hasErrors() && (codeStream.stackDepth != 0 || codeStream.operandStack.size() != 0)) {
 					this.scope.problemReporter().operandStackSizeInappropriate(this);
+				}
+				if (this.constructorCall == statement && this.constructorCall.accessMode != ExplicitConstructorCall.This) {
+					if ((this.constructorCall.bits & IsReachable) != 0)
+						generateFieldInitializations(declaringType, codeStream, initializerScope); // The single bit in the field can only say it is reachable in *some* universe
 				}
 			}
 		}
@@ -469,6 +533,16 @@ private void internalGenerateCode(ClassScope classScope, ClassFile classFile) {
 			throw new AbortMethod(this.scope.referenceCompilationUnit().compilationResult, null);
 		}
 		if ((this.bits & ASTNode.NeedFreeReturn) != 0) {
+			if (this.isCompactConstructor()) {
+				// Note: the body of a compact constructor may not contain a return statement and so will need an injected return
+				for (RecordComponent rc : classScope.referenceContext.recordComponents) {
+					LocalVariableBinding parameter = this.scope.findVariable(rc.name);
+					FieldBinding field = classScope.referenceContext.binding.getField(rc.name, true).original();
+					codeStream.aload_0();
+					codeStream.load(parameter);
+					codeStream.fieldAccess(Opcodes.OPC_putfield, field, classScope.referenceContext.binding);
+				}
+			}
 			codeStream.return_();
 		}
 		// See https://github.com/eclipse-jdt/eclipse.jdt.core/issues/1796#issuecomment-1933458054
@@ -491,44 +565,13 @@ private void internalGenerateCode(ClassScope classScope, ClassFile classFile) {
 	}
 	classFile.completeMethodInfo(this.binding, methodAttributeOffset, attributeNumber);
 }
-private boolean useConstrucorCall() {
-	return this.constructorCall != null
-			&& (this.postPrologueConstructorCall == null || this.postPrologueConstructorCall.firstStatement);
-}
-
-@Override
-protected AnnotationBinding[][] getPropagatedRecordComponentAnnotations() {
-
-	if ((this.bits & (ASTNode.IsCanonicalConstructor | ASTNode.IsImplicit)) == 0)
-		return null;
-	if (this.binding == null)
-		return null;
-	AnnotationBinding[][] paramAnnotations = null;
-	ReferenceBinding declaringClass = this.binding.declaringClass;
-	if (declaringClass instanceof SourceTypeBinding) {
-		assert declaringClass.isRecord();
-		RecordComponentBinding[] rcbs = ((SourceTypeBinding) declaringClass).components();
-		for (int i = 0, length = rcbs.length; i < length; i++) {
-			RecordComponentBinding rcb = rcbs[i];
-			RecordComponent recordComponent = rcb.sourceRecordComponent();
-			long rcMask = TagBits.AnnotationForParameter | TagBits.AnnotationForTypeUse;
-			List<AnnotationBinding> relevantAnnotationBindings = new ArrayList<>();
-			Annotation[] relevantAnnotations = ASTNode.getRelevantAnnotations(recordComponent.annotations, rcMask, relevantAnnotationBindings);
-			if (relevantAnnotations != null) {
-				if (paramAnnotations == null) {
-					paramAnnotations = new AnnotationBinding[length][];
-					for (int j=0; j<i; j++) {
-						paramAnnotations[j] = Binding.NO_ANNOTATIONS;
-					}
-				}
-				this.binding.tagBits |= TagBits.HasParameterAnnotations;
-				paramAnnotations[i] = relevantAnnotationBindings.toArray(new AnnotationBinding[0]);
-			} else if (paramAnnotations != null) {
-				paramAnnotations[i] = Binding.NO_ANNOTATIONS;
-			}
+private void generateFieldInitializations(TypeDeclaration declaringType, CodeStream codeStream, MethodScope initializerScope) {
+	if (declaringType.fields != null) {
+		for (FieldDeclaration field : declaringType.fields) {
+			if (!field.isStatic())
+				field.generateCode(initializerScope, codeStream);
 		}
 	}
-	return paramAnnotations;
 }
 
 @Override
@@ -546,9 +589,18 @@ public boolean isConstructor() {
 	return true;
 }
 
+public boolean invokesSuper() {
+	return this.constructorCall != null && this.constructorCall.accessMode != ExplicitConstructorCall.This;
+}
+
 @Override
 public boolean isCanonicalConstructor() {
 	return (this.bits & ASTNode.IsCanonicalConstructor) != 0;
+}
+
+@Override
+public boolean isCompactConstructor() {
+	return (this.modifiers & ExtraCompilerModifiers.AccCompactConstructor) != 0;
 }
 
 @Override
@@ -593,23 +645,17 @@ public boolean isRecursive(ArrayList visited) {
 
 @Override
 public void parseStatements(Parser parser, CompilationUnitDeclaration unit) {
-	//fill up the constructor body with its statements
-	if (((this.bits & ASTNode.IsDefaultConstructor) != 0) && this.constructorCall == null){
-		this.constructorCall = SuperReference.implicitSuperConstructorCall();
-		this.constructorCall.sourceStart = this.sourceStart;
-		this.constructorCall.sourceEnd = this.sourceEnd;
-		return;
-	}
+	// fill up the constructor body with its statements
+    if (((this.bits & ASTNode.IsDefaultConstructor) != 0) && this.statements == null) {
+    	chainUpwards();
+        return;
+    }
 	parser.parse(this, unit, false);
 }
 
 @Override
 public StringBuilder printBody(int indent, StringBuilder output) {
 	output.append(" {"); //$NON-NLS-1$
-	if (useConstrucorCall()) {
-		output.append('\n');
-		this.constructorCall.printStatement(indent, output);
-	}
 	if (this.statements != null) {
 		for (Statement statement : this.statements) {
 			output.append('\n');
@@ -626,7 +672,6 @@ public void resolveJavadoc() {
 	if (this.binding == null || this.javadoc != null) {
 		super.resolveJavadoc();
 	} else if ((this.bits & ASTNode.IsDefaultConstructor) == 0 ) {
-		if((this.bits & ASTNode.IsImplicit) != 0 ) return;
 		if (this.binding.declaringClass != null && !this.binding.declaringClass.isLocalType()) {
 			// Set javadoc visibility
 			int javadocVisibility = this.binding.modifiers & ExtraCompilerModifiers.AccVisibilityMASK;
@@ -644,6 +689,50 @@ public void resolveJavadoc() {
 	}
 }
 
+@Override
+public void resolve(ClassScope upperScope) {
+
+	if (this.binding != null && this.binding.isCanonicalConstructor()) {
+		RecordComponentBinding[] rcbs = upperScope.referenceContext.binding.components();
+		boolean lastComponentVarargs = rcbs.length > 0 && rcbs[rcbs.length - 1].sourceRecordComponent().isVarArgs();
+		if (this.binding.isVarargs() != lastComponentVarargs)
+			upperScope.problemReporter().erasureIncompatibilityInCanonicalConstructor(this.arguments[this.arguments.length - 1].type);
+		for (int i = 0; i < rcbs.length; ++i) {
+			TypeBinding mpt = this.binding.parameters[i];
+			TypeBinding rct = rcbs[i].type;
+			if (TypeBinding.notEquals(mpt, rct))
+				upperScope.problemReporter().erasureIncompatibilityInCanonicalConstructor(this.arguments[i].type);
+		}
+
+		if (!this.binding.isAsVisible(this.binding.declaringClass))
+			this.scope.problemReporter().canonicalConstructorVisibilityReduced(this);
+		if (this.typeParameters != null && this.typeParameters.length > 0)
+			this.scope.problemReporter().canonicalConstructorShouldNotBeGeneric(this);
+		if (this.binding.thrownExceptions != null && this.binding.thrownExceptions.length > 0)
+			this.scope.problemReporter().canonicalConstructorHasThrowsClause(this);
+		if (!this.isCompactConstructor()) {
+			for (int i = 0; i < rcbs.length; i++)
+				if (!CharOperation.equals(this.arguments[i].name, rcbs[i].name))
+					this.scope.problemReporter().mismatchedParameterNameInCanonicalConstructor(rcbs[i], this.arguments[i]);
+		}
+	}
+	super.resolve(upperScope);
+}
+
+private void normalizeConstructor() {
+	// We know `this.constructorCall != null && (this.statements == null || this.statements.length == 0 || this.constructorCall != this.statements[0])`
+	for (int i = 1, length = this.statements != null ? this.statements.length : 0; i < length; i++) {
+		if (this.constructorCall == this.statements[i])
+			return; // Already normalized. We have a constructor with a prologue with the chaining constructor invocation past the prologue.
+	}
+	// We are likely here with a constructor that is synthesized by a tool such as Lombok that still uses bifurcated body (see https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5349)
+	Statement [] oldBody = this.statements;
+	int oldLength = oldBody != null ? oldBody.length : 0;
+	this.statements = new Statement[oldLength + 1];
+	this.statements[0] = this.constructorCall;
+	if (oldLength > 0)
+		System.arraycopy(oldBody, 0, this.statements, 1, oldLength);
+}
 /*
  * Type checking for constructor, just another method, except for special check
  * for recursive constructor invocations.
@@ -658,106 +747,66 @@ public void resolveStatements() {
 	if (this.binding != null && !this.binding.isPrivate()) {
 		sourceType.tagBits |= TagBits.HasNonPrivateConstructor;
 	}
-	// if null ==> an error has occurs at parsing time ....
-	if (this.constructorCall != null) {
-		if (sourceType.id == TypeIds.T_JavaLangObject
-				&& this.constructorCall.accessMode != ExplicitConstructorCall.This) {
-			// cannot use super() in java.lang.Object
-			if (this.constructorCall.accessMode == ExplicitConstructorCall.Super) {
-				this.scope.problemReporter().cannotUseSuperInJavaLangObject(this.constructorCall);
-			}
-			this.constructorCall = null;
-		} else if (sourceType.isRecord() &&
-				!(this instanceof CompactConstructorDeclaration) && // compact constr should be marked as canonical?
-				(this.binding != null && !this.binding.isCanonicalConstructor()) &&
-				this.constructorCall.accessMode != ExplicitConstructorCall.This) {
-			this.scope.problemReporter().recordMissingExplicitConstructorCallInNonCanonicalConstructor(this);
-			this.constructorCall = null;
-		} else {
-			partitionConstructorStatements();
-			if (useConstrucorCall())
-				this.constructorCall.resolve(this.scope);
-		}
-	}
 	if ((this.modifiers & ExtraCompilerModifiers.AccSemicolonBody) != 0) {
 		this.scope.problemReporter().methodNeedBody(this);
 	}
+	if (this.constructorCall != null)
+		if (this.statements == null || this.statements.length == 0 || this.constructorCall != this.statements[0])
+			normalizeConstructor(); // https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5489
+	this.scope.enterEarlyConstructionContext();
 	super.resolveStatements();
-}
-
-private void partitionConstructorStatements() {
-
-
-	if (!(JavaFeature.STATEMENTS_BEFORE_SUPER.isSupported(
-			this.scope.compilerOptions().sourceLevel,
-			this.scope.compilerOptions().enablePreviewFeatures)))
-		return;
-
-	if (!this.constructorCall.isImplicitSuper()) {
-		this.postPrologueConstructorCall = this.constructorCall;
-		this.postPrologueConstructorCall.firstStatement = true;
-		return;
-	}
-
-	if (this.statements == null)
-		return;
-
-	int postPrologueExplicitConstructorIndex = -1;
-	for (int i = 0, len = this.statements.length; i < len; ++i) {
-		Statement stmt = this.statements[i];
-		if (stmt instanceof ExplicitConstructorCall explicitContructorCall) {
-			this.postPrologueConstructorCall = explicitContructorCall;
-			this.postPrologueConstructorCall.firstStatement = false;
-			this.scope.problemReporter().validateJavaFeatureSupport(JavaFeature.STATEMENTS_BEFORE_SUPER,
-					this.postPrologueConstructorCall.sourceStart,
-					this.postPrologueConstructorCall.sourceEnd);
-			this.constructorCall = this.postPrologueConstructorCall; //ignore implicitsuper
-			postPrologueExplicitConstructorIndex = i;
-			break;
-		}
-	}
-
-	markPreConstructorContext(this.statements, postPrologueExplicitConstructorIndex);
-}
-
-/**
- * TODO: Update the link with the latest always until it becomes standard
- * https://cr.openjdk.org/~gbierman/jep447/jep447-20230927/specs/statements-before-super-jls.html#jls-8.8.7.1
- * Sec 8.8.7.1
- * An expression occurs in the pre-construction context of a class C if both of the following are true:
- * The innermost method declaration, field declaration, constructor declaration, instance initializer,
- * or static initializer which encloses the expression is a constructor c of class C; and
- * The expression appears in the prologue or is enclosed in the explicit constructor invocation of the
- * constructor c.
- * @param stmts list of statements in the constructor
- * @param prologueLength index in statements upto and including the constructor call
- */
-private void markPreConstructorContext(Statement[] stmts, int prologueLength) {
-
-	class MarkAllExpressionsPreConVisitor extends GenericAstVisitor {
-
-		@Override
-		protected boolean visitNode(ASTNode node) {
-			if (node instanceof Statement stmt) {
-				stmt.inPreConstructorContext = true;
+	this.scope.leaveEarlyConstructionContext(); // code completion may work with diet mode constructors! These don't have ecc to issue leave!
+	if (sourceType.id == TypeIds.T_JavaLangObject) {
+		if (this.constructorCall != null && this.constructorCall.accessMode != ExplicitConstructorCall.This) {
+			if (this.constructorCall.accessMode == ExplicitConstructorCall.Super)
+				this.scope.problemReporter().cannotUseSuperInJavaLangObject(this.constructorCall);
+			for (int i = 0, length = this.statements != null ? this.statements.length : 0; i < length; i++) { // we can come here with purged body.
+				if (this.statements[i] == this.constructorCall) {
+					this.statements[i] = new EmptyStatement(this.constructorCall.sourceStart, this.constructorCall.sourceEnd);
+					break;
+				}
 			}
-			return true;
+			this.constructorCall = null;
 		}
-		@Override
-		public boolean visit(TypeDeclaration typeDeclaration, BlockScope skope) {
-			typeDeclaration.inPreConstructorContext = true;
-			return false;
-		}
-		@Override
-		public boolean visit(LambdaExpression lambda, BlockScope skope) {
-			lambda.inPreConstructorContext = true;
-			return true;
-		}
-	}
-	for (int i = 0; i <= prologueLength; ++i) {
-		stmts[i].traverse(new MarkAllExpressionsPreConVisitor(), this.scope);
 	}
 }
+
+public final void chainUpwards() {
+	buildBody(ASTNode.NO_STATEMENTS, 0, 0, null);
+}
+
+public final void buildBody(ASTNode [] astStack, int astPtr, int length, /* @Nullable */CompilerOptions options) {
+
+	for (int i = 0; i < length; i++) {
+		Statement statement = (Statement) astStack[astPtr + i];
+	    if (statement instanceof ExplicitConstructorCall ecc) {
+	    	if (i == 0 || (options != null && JavaFeature.FLEXIBLE_CONSTRUCTOR_BODIES.isSupported(options))) {
+	    		System.arraycopy(astStack, astPtr, this.statements = new Statement[length], 0, length);
+	    		this.constructorCall = ecc;
+	    		return;
+	    	}
+	    }
+	}
+
+	boolean superCallPrecedes = true; // for JEP 401, super call is added to the tail end of the constructor
+
+	this.statements = new Statement[length + 1];
+
+	this.constructorCall = SuperReference.implicitSuperConstructorCall();
+	this.constructorCall.sourceEnd = this.sourceEnd;
+	this.constructorCall.sourceStart = this.sourceStart;
+
+	if (superCallPrecedes) {
+		this.statements[0] = this.constructorCall;
+		if (length > 0)
+			System.arraycopy(astStack, astPtr, this.statements, 1, length);
+	} else {
+		this.statements[length] = this.constructorCall;
+		if (length > 0)
+			System.arraycopy(astStack, astPtr, this.statements, 0, length);
+	}
+}
+
 @Override
 public void traverse(ASTVisitor visitor, ClassScope classScope) {
 	if (visitor.visit(this, classScope)) {
@@ -785,8 +834,6 @@ public void traverse(ASTVisitor visitor, ClassScope classScope) {
 			for (int i = 0; i < thrownExceptionsLength; i++)
 				this.thrownExceptions[i].traverse(visitor, this.scope);
 		}
-		if (useConstrucorCall())
-			this.constructorCall.traverse(visitor, this.scope);
 		if (this.statements != null) {
 			int statementsLength = this.statements.length;
 			for (int i = 0; i < statementsLength; i++)
@@ -798,5 +845,23 @@ public void traverse(ASTVisitor visitor, ClassScope classScope) {
 @Override
 public TypeParameter[] typeParameters() {
     return this.typeParameters;
+}
+
+public void computePrologueLocalsSize() {
+   this.prologueLocalSlotSize = 0;
+   for (LocalVariableBinding local : this.scope.locals) {
+       if (local == null || local.isParameter()) // accounted for elsewhere in argSlotSize
+           continue;
+       switch(local.type.id) {
+           case TypeIds.T_long :
+           case TypeIds.T_double :
+               this.prologueLocalSlotSize += 2;
+               break;
+           default :
+               this.prologueLocalSlotSize++;
+               break;
+       }
+   }
+   // we can ignore subscopes because super()/this() has to be in constructor's main scope
 }
 }

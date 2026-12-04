@@ -15,14 +15,13 @@ package org.eclipse.jdt.core.tests.compiler.regression;
 import java.io.File;
 import java.io.IOException;
 import java.util.Map;
-
+import junit.framework.Test;
 import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.core.tests.compiler.regression.AbstractRegressionTest.JavacTestOptions.JavacHasABug;
 import org.eclipse.jdt.core.tests.util.Util;
 import org.eclipse.jdt.internal.compiler.batch.FileSystem;
 import org.eclipse.jdt.internal.compiler.env.INameEnvironment;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
-
-import junit.framework.Test;
 
 public class RecordPatternTest extends AbstractRegressionTest9 {
 
@@ -30,7 +29,7 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 	static {
 //		TESTS_NUMBERS = new int [] { 40 };
 //		TESTS_RANGE = new int[] { 1, -1 };
-//		TESTS_NAMES = new String[] { "testRecPatExhaust018" };
+//		TESTS_NAMES = new String[] { "testIssue5621" };
 	}
 	private String extraLibPath;
 	public static Class<?> testClass() {
@@ -42,6 +41,11 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 	public RecordPatternTest(String testName){
 		super(testName);
 	}
+
+	// NOTE: getCompilerOptions() below pins compliance/source/target to 21 for this whole class,
+	// so the exhaustiveness diagnostics never spell out the missing case patterns here (that part
+	// of the message requires compliance 27). See SwitchPatternTest for those.
+
 	// Enables the tests to run individually
 	protected Map<String, String> getCompilerOptions(boolean preview) {
 		Map<String, String> defaultOptions = super.getCompilerOptions();
@@ -301,12 +305,12 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 				"1. ERROR in X.java (at line 3)\n" +
 				"	if (r instanceof Rectangle(ColoredPoint(Point(String o1, String o2), Color c),\n" +
 				"	                                              ^^^^^^^^^\n" +
-				"Record component with type int is not compatible with type java.lang.String\n" +
+				"Record component with type int is not compatible with type String\n" +
 				"----------\n" +
 				"2. ERROR in X.java (at line 3)\n" +
 				"	if (r instanceof Rectangle(ColoredPoint(Point(String o1, String o2), Color c),\n" +
 				"	                                                         ^^^^^^^^^\n" +
-				"Record component with type int is not compatible with type java.lang.String\n" +
+				"Record component with type int is not compatible with type String\n" +
 				"----------\n");
 	}
 	// Test that pattern types that don't match record component's types are reported
@@ -364,12 +368,6 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 				},
 				"----------\n" +
 				"1. ERROR in X.java (at line 7)\n" +
-				"	case Rectangle(ColoredPoint(Point(int x, int y), Color c),\n" +
-				"				ColoredPoint(Point(int x1, int y1), Color c1)) -> {\n" +
-				"	     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
-				"The switch statement cannot have more than one unconditional pattern\n" +
-				"----------\n" +
-				"2. ERROR in X.java (at line 7)\n" +
 				"	case Rectangle(ColoredPoint(Point(int x, int y), Color c),\n" +
 				"				ColoredPoint(Point(int x1, int y1), Color c1)) -> {\n" +
 				"	     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
@@ -1566,7 +1564,7 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 				+ "public class X {\n"
 				+ "  static void printGenericBoxString1(Box<Object> objectBox) {\n"
 				+ "    if (objectBox instanceof Box<String>(String s)) {\n"
-				+ "      System.out.println(s); // this one should report an unsafe cast error\n"
+				+ "      System.out.println(s);\n"
 				+ "    }\n"
 				+ "  }\n"
 				+ "  public static void main(String[] args) {}\n"
@@ -1576,8 +1574,8 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 				"----------\n" +
 				"1. ERROR in X.java (at line 4)\n" +
 				"	if (objectBox instanceof Box<String>(String s)) {\n" +
-				"	    ^^^^^^^^^\n" +
-				"Type Box<Object> cannot be safely cast to Box<String>\n" +
+				"	    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
+				"Incompatible conditional operand types Box<Object> and Box<String>\n" +
 				"----------\n");
 	}
 	public void test48() {
@@ -1715,8 +1713,8 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 				"----------\n" +
 				"1. ERROR in X.java (at line 4)\n" +
 				"	case Rectangle(int x, int y) r -> 1;\n" +
-				"	                             ^\n" +
-				"Syntax error on token \"r\", delete this token\n" +
+				"	                           ^\n" +
+				"Syntax error on token \")\", -> expected after this token\n" +
 				"----------\n");
 	}
 	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/2004
@@ -1966,7 +1964,7 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 				"1. ERROR in X.java (at line 7)\n" +
 				"	if (p instanceof R(String a)) {\n" +
 				"	                   ^^^^^^^^\n" +
-				"Record component with type capture#2-of ? extends I is not compatible with type java.lang.String\n" +
+				"Record component with type capture#2-of ? extends I is not compatible with type String\n" +
 				"----------\n");
 	}
 	public void testRecordPatternTypeInference_010() {
@@ -2016,8 +2014,8 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 				"----------\n" +
 				"1. ERROR in X.java (at line 10)\n" +
 				"	if (p instanceof R<>(String a)) {\n" +
-				"	    ^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
-				"Incompatible conditional operand types R<capture#1-of ? extends I> and R\n" +
+				"	                 ^\n" +
+				"Incorrect number of arguments for type R<T>; it cannot be parameterized with arguments <>\n" +
 				"----------\n");
 	}
 	public void testIssue900_1() {
@@ -2513,7 +2511,7 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"2. ERROR in X.java (at line 6)\n" +
 			"	case Record<String>(Object o, StringBuilder s) -> {break;}\n" +
 			"	                              ^^^^^^^^^^^^^^^\n" +
-			"Record component with type String is not compatible with type java.lang.StringBuilder\n" +
+			"Record component with type String is not compatible with type StringBuilder\n" +
 			"----------\n");
 	}
 	public void testIssue1224_5() {
@@ -2677,7 +2675,7 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 12)\n" +
 			"	return switch (box) {     // Not Exhaustive!\n" +
 			"	               ^^^\n" +
-			"An enhanced switch statement should be exhaustive; a default label expected\n" +
+			"A switch expression should have a default case\n" +
 			"----------\n");
 	}
 	public void testRecPatExhaust003() {
@@ -2761,7 +2759,7 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 16)\n" +
 			"	return switch (box) {     // Not Exhaustive!\n" +
 			"	               ^^^\n" +
-			"An enhanced switch statement should be exhaustive; a default label expected\n" +
+			"A switch expression should have a default case\n" +
 			"----------\n");
 	}
 	public void testRecPatExhaust005() {
@@ -2824,7 +2822,7 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 11)\n" +
 			"	return switch (box) {     // Not Exhaustive!\n" +
 			"	               ^^^\n" +
-			"An enhanced switch statement should be exhaustive; a default label expected\n" +
+			"A switch expression should have a default case\n" +
 			"----------\n");
 	}
 	public void testRecPatExhaust007() {
@@ -2857,7 +2855,7 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 12)\n" +
 			"	return switch (p) {     // Not Exhaustive!\n" +
 			"	               ^\n" +
-			"An enhanced switch statement should be exhaustive; a default label expected\n" +
+			"A switch expression should have a default case\n" +
 			"----------\n");
 	}
 	public void testRecPatExhaust008() {
@@ -2891,7 +2889,7 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 12)\n" +
 			"	return switch (p) {     // Not Exhaustive!\n" +
 			"	               ^\n" +
-			"An enhanced switch statement should be exhaustive; a default label expected\n" +
+			"A switch expression should have a default case\n" +
 			"----------\n");
 	}
 	public void testRecPatExhaust009() {
@@ -2969,7 +2967,7 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 12)\n" +
 			"	return switch (r) {\n" +
 			"	               ^\n" +
-			"An enhanced switch statement should be exhaustive; a default label expected\n" +
+			"A switch expression should have a default case\n" +
 			"----------\n");
 	}
 	// implicit permitted - class
@@ -3002,7 +3000,7 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 12)\n" +
 			"	return switch (r) {\n" +
 			"	               ^\n" +
-			"An enhanced switch statement should be exhaustive; a default label expected\n" +
+			"A switch expression should have a default case\n" +
 			"----------\n");
 	}
 	// implicit permitted - class - the class C missing
@@ -3036,7 +3034,7 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 12)\n" +
 			"	return switch (r) {\n" +
 			"	               ^\n" +
-			"An enhanced switch statement should be exhaustive; a default label expected\n" +
+			"A switch expression should have a default case\n" +
 			"----------\n");
 	}
 	public void testRecPatExhaust014() {
@@ -3069,7 +3067,7 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 11)\n" +
 			"	return switch (r) {\n" +
 			"	               ^\n" +
-			"An enhanced switch statement should be exhaustive; a default label expected\n" +
+			"A switch expression should have a default case\n" +
 			"----------\n");
 	}
 	public void testRecPatExhaust015() {
@@ -3185,7 +3183,7 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 12)\n" +
 			"	return switch (r) {\n" +
 			"	               ^\n" +
-			"An enhanced switch statement should be exhaustive; a default label expected\n" +
+			"A switch expression should have a default case\n" +
 			"----------\n");
 	}
 	public void testRecordPatternTypeInference_012() {
@@ -4409,7 +4407,7 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 				"2. ERROR in X.java (at line 10)\n" +
 				"	if (o instanceof R2(Short d)) {\n" +
 				"	                    ^^^^^^^\n" +
-				"Record component with type short is not compatible with type java.lang.Short\n" +
+				"Record component with type short is not compatible with type Short\n" +
 				"----------\n" +
 				"3. ERROR in X.java (at line 13)\n" +
 				"	if (o instanceof R2(int d)) {\n" +
@@ -4422,7 +4420,9 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 	public void testIssue1999() {
 		Map<String, String> options = getCompilerOptions();
 		options.put(CompilerOptions.OPTION_ReportUnnecessaryTypeCheck, CompilerOptions.ERROR);
-		runNegativeTest(new String[] {
+		runNegativeTest(
+				true,
+				new String[] {
 				"X.java",
 				"""
 				interface I {
@@ -4454,13 +4454,15 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 				}
 				"""
 				},
+				null,
+				options,
 				"----------\n" +
 				"1. ERROR in X.java (at line 18)\n" +
 				"	if (a instanceof A) {} // warn here\n" +
 				"	    ^^^^^^^^^^^^^^\n" +
 				"The expression of type A is already an instance of type A\n" +
 				"----------\n",
-				null, true, options);
+				JavacTestOptions.Excuse.EclipseWarningConfiguredAsError);
 	}
 	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/2007
 	public void testIssue2007() {
@@ -4689,5 +4691,474 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 				"	                                      ^^\n" +
 				"Syntax error on tokens, delete these tokens\n" +
 				"----------\n");
+	}
+
+	public void testIssue3066() {
+		runNegativeTest(new String[] {
+				"X.java",
+				"""
+				public record X<T>(int x) {
+					public static void main(String[] args) {
+						Object o = new Object();
+						switch (o) {
+						case X<String>(int x):
+						default:
+						}
+					}
+				}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in X.java (at line 5)
+				case X<String>(int x):
+				     ^^^^^^^^^^^^^^^^
+			Type Object cannot be safely cast to X<String>
+			----------
+			""");
+	}
+
+	public void testIssue3066_notApplicable() {
+		runNegativeTest(new String[] {
+				"X.java",
+				"""
+				public record X(int x) {
+					public static void main(String[] args) {
+						java.io.Serializable o = "";
+						switch (o) {
+						case X(int x):
+						default:
+						}
+					}
+				}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in X.java (at line 5)
+				case X(int x):
+				     ^^^^^^^^
+			Type mismatch: cannot convert from Serializable to X
+			----------
+			""");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3173
+	// [21][Enhanced Switch] False error about allegedly non-exhaustive switch
+	public void testIssue3173() {
+		runConformTest(new String[] {
+				"RecordPatternDemo.java",
+				"""
+				public class RecordPatternDemo {
+				    public static void main(String[] args) {
+				        record Box<T>(T contents) { }
+
+				        Box<Box<String>> doubleBoxed = new Box<>(new Box<>("Contents"));
+				        String unboxed = switch (doubleBoxed) {
+				            case Box(Box(String s)) -> s;
+				        };
+
+				        System.out.println(unboxed);
+				    }
+				}
+				"""
+				},
+				"Contents");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3173
+	// [21][Enhanced Switch] False error about allegedly non-exhaustive switch
+	public void testIssue3173_2() {
+		runConformTest(new String[] {
+				"RecordPatternDemo.java",
+				"""
+				public class RecordPatternDemo {
+				    public static void main(String[] args) {
+				        record Box<T>(T contents) { }
+
+				        Box<Box<String>> doubleBoxed = new Box<>(new Box<>("Contents"));
+				        String unboxed = switch (doubleBoxed) {
+				            case Box(Box(String s)) -> s;
+				            default -> "default";
+				        };
+
+				        System.out.println(unboxed);
+				    }
+				}
+				"""
+				},
+				"Contents");
+	}
+	public void testJEP440Example() {
+		runNegativeTest(new String[] {
+				"X.java",
+				"""
+				class A {
+				}
+
+				class B extends A {
+				}
+
+				sealed interface I permits C, D {
+				}
+
+				final class C implements I {
+				}
+
+				final class D implements I {
+				}
+
+				record Pair<T>(T x, T y) {
+				}
+
+				public class X {
+					static Pair<A> p1;
+					static Pair<I> p2;
+
+					public static void main(String[] args) {
+						// As of Java 21
+						switch (p1) {                 // Error!
+						    case Pair<A>(A a, B b) -> System.out.println();
+						    case Pair<A>(B b, A a) -> System.out.println();
+						}
+
+						switch (p2) {
+						    case Pair<I>(I i, C c) -> System.out.println();
+						    case Pair<I>(I i, D d) -> System.out.println();
+						}
+
+						switch (p2) {
+						    case Pair<I>(C c, I i) -> System.out.println();
+						    case Pair<I>(D d, C c) -> System.out.println();
+						    case Pair<I>(D d1, D d2) -> System.out.println();
+						}
+
+						switch (p2) {                        // Error!
+					    	case Pair<I>(C fst, D snd) -> System.out.println();
+					    	case Pair<I>(D fst, C snd) -> System.out.println();
+					    	case Pair<I>(I fst, C snd) -> System.out.println();
+						}
+					}
+				}
+				"""
+			},
+			"----------\n" +
+			"1. ERROR in X.java (at line 25)\n" +
+			"	switch (p1) {                 // Error!\n" +
+			"	        ^^\n" +
+			"An enhanced switch statement should be exhaustive; a default label expected\n" +
+			"----------\n" +
+			"2. ERROR in X.java (at line 41)\n" +
+			"	switch (p2) {                        // Error!\n" +
+			"	        ^^\n" +
+			"An enhanced switch statement should be exhaustive; a default label expected\n" +
+			"----------\n");
+	}
+
+	public void testRecordCoverage() {
+		runConformTest(new String[] {
+				"X.java",
+				"""
+				sealed interface I permits A, B, C {
+				}
+
+				final class A implements I {
+				}
+
+				final class B implements I {
+				}
+
+				record C(int j) implements I {
+				} // Implicitly final
+
+				record Box(I i) {
+				}
+
+				public class X {
+					int testExhaustiveRecordPatterns(Box b) {
+						return switch (b) { // Exhaustive!
+						case Box(A aa) -> 0;
+						case Box(B bb) -> 1;
+						case Box(C cc) -> 2;
+						};
+					}
+
+					record IPair(I i, I j) {
+					}
+
+					int testExhaustiveRecordPatterns(IPair p) {
+						return switch (p) { // Exhaustive!
+							case IPair(A a1, A a2) -> 0;
+							case IPair(A a1, B b2) -> 1;
+							case IPair(A a1, C c3) -> 2;
+
+							case IPair(B b1, A b2) -> 3;
+							case IPair(B b1, B b2) -> 4;
+							case IPair(B b1, C b2) -> 5;
+
+
+							case IPair(C c1, A c2) -> 6;
+							case IPair(C c1, B c2) -> 7;
+							case IPair(C c1, C c2) -> 8;
+						};
+					}
+					public static void main(String [] args) {
+						X x = new X();
+						System.out.print(x.testExhaustiveRecordPatterns(new Box(new A())));
+						System.out.print(x.testExhaustiveRecordPatterns(new Box(new B())));
+						System.out.print(x.testExhaustiveRecordPatterns(new Box(new C(42))));
+						System.out.print(x.testExhaustiveRecordPatterns(new IPair(new A(), new A())));
+						System.out.print(x.testExhaustiveRecordPatterns(new IPair(new A(), new B())));
+						System.out.print(x.testExhaustiveRecordPatterns(new IPair(new A(), new C(42))));
+						System.out.print(x.testExhaustiveRecordPatterns(new IPair(new B(), new A())));
+						System.out.print(x.testExhaustiveRecordPatterns(new IPair(new B(), new B())));
+						System.out.print(x.testExhaustiveRecordPatterns(new IPair(new B(), new C(42))));
+						System.out.print(x.testExhaustiveRecordPatterns(new IPair(new C(42), new A())));
+						System.out.print(x.testExhaustiveRecordPatterns(new IPair(new C(42), new B())));
+						System.out.print(x.testExhaustiveRecordPatterns(new IPair(new C(42), new C(42))));
+					}
+				}
+				"""
+			},
+			"012012345678");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4065
+	// [Null][Record] Invalid "dead code" warning for record pattern with null-guard on component
+	public void testIssue4065() {
+		runConformTest(new String[] {
+				"InvalidDeadCodeWarning.java",
+				"""
+				public class InvalidDeadCodeWarning {
+
+				    public static void main(String[] args) {
+				        try {
+				            new InvalidDeadCodeWarning(new MyRecord(null));
+				        } catch (IllegalArgumentException e) {
+				            System.out.println(e);
+				        }
+
+				        try {
+				            new InvalidDeadCodeWarning(new MyRecord("  "));
+				        } catch (IllegalArgumentException e) {
+				            System.out.println(e);
+				        }
+
+				        try {
+				            new InvalidDeadCodeWarning(null);
+				        } catch (IllegalArgumentException e) {
+				            System.out.println(e);
+				        }
+				    }
+
+
+				    record MyRecord(String value) {
+				    }
+
+				    final MyRecord myRecord;
+
+				    InvalidDeadCodeWarning(MyRecord myRecord) {
+				        this.myRecord = switch (myRecord) {
+				            case MyRecord(var value) when value == null -> throw new IllegalArgumentException("myRecord contained null value"); // "Dead code" warning
+				            case MyRecord(var value) when value.isBlank() -> throw new IllegalArgumentException("myRecord contained blank value '" + value + "'");
+				            case null -> throw new IllegalArgumentException("myRecord was null");
+				            default -> myRecord;
+				        };
+				    }
+				}
+				"""
+			},
+			"java.lang.IllegalArgumentException: myRecord contained null value\n" +
+			"java.lang.IllegalArgumentException: myRecord contained blank value '  '\n" +
+			"java.lang.IllegalArgumentException: myRecord was null");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4163
+	// [LVTI/var] ECJ accepts illegal array dimensions on type pattern declarations with var type
+	public void testIssue4163() {
+		runNegativeTest(new String[] {
+				"X.java",
+				"""
+				record R (String s) {
+
+				}
+
+				public class X  {
+					public static void main(String[] args) {
+						Object o = new R("Hello");
+						if (o instanceof R(var [][][] s)) {  // you can use any number of [] pairs actually!
+							System.out.println("R");
+						}
+					}
+				}
+				"""
+			},
+			"----------\n" +
+			"1. ERROR in X.java (at line 8)\n" +
+			"	if (o instanceof R(var [][][] s)) {  // you can use any number of [] pairs actually!\n" +
+			"	                   ^^^^^^^^^^\n" +
+			"'var' is not allowed as an element type of an array\n" +
+			"----------\n");
+	}
+
+	public void testGH4002() {
+		runConformTest(new String[] {
+				"Example.java",
+				"""
+				import java.util.List;
+
+				public class Example {
+
+				    private static boolean matches(ComponentType<?> type, ComponentType.RegularComponentType<?> eventType) {
+				        return switch (type) {
+				            case ComponentType.RegularComponentType<?> regular -> switch (regular) {
+				                case ComponentType.ClassType(var clazz) -> switch (eventType) {
+				                    case ComponentType.ClassType(var eventClazz) -> clazz == eventClazz;
+				                };
+				            };
+				            /* Workaround:
+				            case ComponentType.Wildcard<?> wildcard -> switch (eventType) {
+				                case ComponentType.ClassType(var eventClazz) -> wildcard.bound().isAssignableFrom(eventClazz);
+				            };
+				            /**/
+				            case ComponentType.Wildcard(var bound) -> switch (eventType) {
+				                case ComponentType.ClassType(var eventClazz) -> bound.isAssignableFrom(eventClazz);
+				            };
+				            /**/
+				            default -> false;
+				        };
+				    }
+
+				    sealed interface ComponentType<T> {
+
+				        sealed interface RegularComponentType<T> extends ComponentType<T> {
+				        }
+
+				        record ClassType<T>(Class<T> clazz) implements RegularComponentType<T> {
+				        }
+
+				        // "implements ComponentType<T>" works, javac (JDK 21 & JDK 24) accepts both
+				        record Wildcard<T>(Class<T> bound) implements ComponentType<List<? extends T>> {
+				        }
+
+				    }
+
+				}
+				"""
+		});
+	}
+	public void testRecordTypeInfer_4643_001() {
+		runConformTest(new String[] { "X.java", """
+			public class X {
+
+				private static void foo() {
+					record Box<T>(T t) {}
+
+					Box<Box<String>> bo = new Box<>(new Box<>("str"));
+					if (bo instanceof Box(Box(var sString))) {
+						System.out.println(sString.length());
+					}
+				}
+
+				public static void main(String[] args) {
+					foo();
+				}
+			}
+			""" }, "3");
+	}
+	public void testRecordTypeInfer_4643_002() {
+		runNegativeTest(new String[] {
+				"X.java",
+				"""
+					public class X {
+
+						private static void foo() {
+							  record Box<T>(T t) {}
+							  Box<Box<Integer>> bo = new Box<>(new Box<>(1));
+							  if (bo instanceof Box(Box(String sString))) {}
+							}
+						public static void main(String[] args) {
+							foo();
+						}
+					}
+				"""
+			},
+			"----------\n" +
+			"1. ERROR in X.java (at line 6)\n" +
+			"	if (bo instanceof Box(Box(String sString))) {}\n" +
+			"	                          ^^^^^^^^^^^^^^\n" +
+			"Record component with type Integer is not compatible with type String\n" +
+			"----------\n");
+	}
+	public void testJDK8383563() {
+		Runner runner = new Runner();
+		runner.testFiles = new String[] { "PairBox.java",
+			"""
+			interface PairI<A, B> {}
+			record PairBox<A, B>(A a, B b) implements PairI<A, B> {
+				int selfSuperInference(PairI<A, B> p) {
+					if (p instanceof PairBox(var a, var b)) {
+						A aa = a;
+						B bb = b;
+						return 1;
+					}
+					return -1;
+				}
+			}
+			"""};
+		runner.javacTestOptions = JavacHasABug.JavacBug8383563;
+		runner.runConformTest();
+	}
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5631
+	// MatchException on switch when destructuring a record element with a null parameter
+	public void testIssue5631() {
+		runConformTest(new String[] { "X.java", """
+			public class X {
+				sealed interface Result<T> permits Failure, Success {
+				}
+
+				record Failure<T>(String message) implements Result<T> {
+				}
+
+				record Success<T>(T data) implements Result<T> {
+				}
+
+				public static void main(String[] args) {
+					Result<?> result = new Success<>(null); // Works fine if given a non-null parameter
+
+					System.out.println(switch (result) {
+					case Failure<?>(var message) -> {
+						yield "Failure";
+					}
+					// case Success<?> data -> {  // This version works
+					case Success<?>(var data) -> { // This one fails with "Exception in thread "main" java.lang.MatchException at Test.main(Test.java:20)"
+						yield "Success";
+					}
+					});
+				}
+			}
+			""" }, "Success");
+	}
+	public void testIssue5621() {
+		runConformTest(new String[] { 
+			"X.java",
+			"""
+			public class X {
+				record R<T>(T value) {}
+
+				static int foo(Object o) {
+					if (o instanceof R(var v)) {
+						return 0;
+					}
+					return -1;
+				}
+
+				public static void main(String[] args) {
+					System.out.println(foo(new R<>(new X())));
+				}
+			}
+			"""
+			},
+			"0");
 	}
 }

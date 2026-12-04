@@ -20,24 +20,24 @@ import static org.eclipse.jdt.internal.core.JavaModelManager.trace;
 
 import java.io.File;
 import java.net.URL;
-import java.util.*;
-
-import org.eclipse.core.resources.IBuildConfiguration;
-import org.eclipse.core.resources.IContainer;
-import org.eclipse.core.resources.IFile;
-import org.eclipse.core.resources.IFolder;
-import org.eclipse.core.resources.IMarker;
-import org.eclipse.core.resources.IMarkerDelta;
-import org.eclipse.core.resources.IProject;
-import org.eclipse.core.resources.IResource;
-import org.eclipse.core.resources.IResourceChangeEvent;
-import org.eclipse.core.resources.IResourceDelta;
-import org.eclipse.core.resources.IResourceDeltaVisitor;
-import org.eclipse.core.resources.IWorkspace;
-import org.eclipse.core.resources.IWorkspaceRoot;
-import org.eclipse.core.resources.IWorkspaceRunnable;
-import org.eclipse.core.resources.ResourcesPlugin;
-import org.eclipse.core.runtime.*;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.eclipse.core.resources.*;
+import org.eclipse.core.runtime.CoreException;
+import org.eclipse.core.runtime.ILog;
+import org.eclipse.core.runtime.IPath;
+import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.core.runtime.ISafeRunnable;
+import org.eclipse.core.runtime.OperationCanceledException;
+import org.eclipse.core.runtime.Path;
+import org.eclipse.core.runtime.PerformanceStats;
+import org.eclipse.core.runtime.SafeRunner;
 import org.eclipse.jdt.core.*;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.SourceElementParser;
@@ -49,6 +49,7 @@ import org.eclipse.jdt.internal.core.hierarchy.TypeHierarchy;
 import org.eclipse.jdt.internal.core.search.AbstractSearchScope;
 import org.eclipse.jdt.internal.core.search.JavaWorkspaceScope;
 import org.eclipse.jdt.internal.core.search.indexing.IndexManager;
+import org.eclipse.jdt.internal.core.search.indexing.DerivedSourceSearchParticipantRegistry;
 import org.eclipse.jdt.internal.core.util.Util;
 
 /**
@@ -226,7 +227,7 @@ public class DeltaProcessor {
 	 * Used for detecting external JAR changes
 	 */
 	public static long getTimeStamp(File file) {
-		return file.lastModified() + file.length();
+		return file.lastModified() + Long.hashCode(file.length()) * 31;
 	}
 
 	/*
@@ -1903,7 +1904,7 @@ public class DeltaProcessor {
 		while (this.currentElement != null) {
 			IPath currentElementPath = null;
 			if (this.currentElement instanceof IPackageFragmentRoot) {
-				currentElementPath = ((IPackageFragmentRoot)this.currentElement).getPath();
+				currentElementPath = this.currentElement.getPath();
 			} else {
 				IResource currentElementResource = this.currentElement.resource();
 				if (currentElementResource != null) {
@@ -2022,8 +2023,10 @@ public class DeltaProcessor {
 	 * Registers the given delta with this delta processor.
 	 */
 	public void registerJavaModelDelta(IJavaElementDelta delta) {
-		if (JavaModelManager.isReadOnly()) {
-			throw new IllegalStateException("Its not allow to modify JavaModel during ReadOnly action. delta=" + delta); //$NON-NLS-1$
+		if (VERBOSE && JavaModelManager.isReadOnly()) {
+			ILog.get().warn("JavaModel change during read only operation", new IllegalStateException( //$NON-NLS-1$
+					"JavaModel modified during 'read only' operation. Consider to report this warning to https://github.com/eclipse-jdt/eclipse.jdt.core/issues. delta=" //$NON-NLS-1$
+							+ delta));
 		}
 		this.javaModelDeltas.add(delta);
 	}
@@ -2097,6 +2100,8 @@ public class DeltaProcessor {
 				if (isAffectedBy(delta) // avoid populating for SYNC or MARKER deltas
 						|| elementsToRefresh != null) {
 					try {
+						// whether the change may matter to the sources that are resolved to index them
+						boolean javaChange = true;
 						try {
 							stopDeltas();
 							checkProjectsAndClasspathChanges(delta);
@@ -2144,9 +2149,16 @@ public class DeltaProcessor {
 							if (translatedDelta != null) {
 								registerJavaModelDelta(translatedDelta);
 							}
+							// no Java delta, e.g. for what a builder writes in an output folder, unless the Java model
+							// could not be opened to tell
+							javaChange = translatedDelta != null || !this.manager.getJavaModel().isOpen();
 						} finally {
 							this.sourceElementParserCache = null; // don't hold onto parser longer than necessary
 							startDeltas();
+							if (javaChange) {
+								// e.g. a project closed, which no request to index follows
+								JavaModelManager.sourceEnvironmentChanged();
+							}
 						}
 						notifyAndFire(null);
 					} finally {
@@ -2797,6 +2809,9 @@ public class DeltaProcessor {
 									if (org.eclipse.jdt.internal.core.util.Util.isJavaLikeFileName(name)) {
 										Openable cu = (Openable)pkg.getCompilationUnit(name);
 										updateIndex(cu, child);
+									} else if (org.eclipse.jdt.internal.core.util.Util.isJavaDerivedFileName(name)
+										&& DerivedSourceSearchParticipantRegistry.hasParticipant(DerivedSourceSearchParticipantRegistry.getFileExtension(name))) {
+										updateDerivedSourceIndex((IFile) resource, child, indexManager);
 									}
 								} else if (org.eclipse.jdt.internal.compiler.util.Util.isClassFileName(name)) {
 									Openable classFile = (Openable)pkg.getClassFile(name);
@@ -2862,6 +2877,42 @@ public class DeltaProcessor {
 						this.manager.secondaryTypesRemoving(file, true);
 						break;
 				}
+		}
+	}
+	/**
+	 * Updates the search index for a derived source file (e.g. .kt, .kts) whose extension
+	 * is registered via the {@code org.eclipse.jdt.core.derivedSourceSearchParticipant} extension point.
+	 * <p>
+	 * Derived source files are indexed through their registered {@link org.eclipse.jdt.core.search.DerivedSourceSearchParticipant DerivedSourceSearchParticipant},
+	 * which is responsible for parsing the file and producing index entries (type declarations,
+	 * references, etc.) that enable cross-language search, type hierarchy, and call hierarchy.
+	 * <p>
+	 * The indexing logic mirrors
+	 * {@link #updateIndex(Openable, IResourceDelta) updateIndex} for compilation units:
+	 * <ul>
+	 *   <li>ADDED — schedule the file for indexing via its search participant</li>
+	 *   <li>CHANGED — re-index only if the file content or encoding actually changed
+	 *       (falls through to ADDED)</li>
+	 *   <li>REMOVED — remove the file's entries from the index</li>
+	 * </ul>
+	 *
+	 * @param file the derived source file that changed
+	 * @param delta the resource delta describing the change
+	 * @param indexManager the index manager to schedule indexing operations on
+	 */
+	private void updateDerivedSourceIndex(IFile file, IResourceDelta delta, IndexManager indexManager) {
+		switch (delta.getKind()) {
+			case IResourceDelta.CHANGED :
+				int flags = delta.getFlags();
+				if ((flags & IResourceDelta.CONTENT) == 0 && (flags & IResourceDelta.ENCODING) == 0)
+					break;
+				// $FALL-THROUGH$
+			case IResourceDelta.ADDED :
+				indexManager.addDerivedSource(file, file.getProject().getFullPath());
+				break;
+			case IResourceDelta.REMOVED :
+				indexManager.remove(Util.relativePath(file.getFullPath(), 1/*remove project segment*/), file.getProject().getFullPath());
+				break;
 		}
 	}
 	/*

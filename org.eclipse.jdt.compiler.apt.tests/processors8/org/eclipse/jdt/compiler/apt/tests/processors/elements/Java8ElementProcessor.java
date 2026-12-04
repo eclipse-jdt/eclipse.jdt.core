@@ -27,23 +27,13 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import javax.annotation.processing.Filer;
 import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedAnnotationTypes;
 import javax.annotation.processing.SupportedSourceVersion;
 import javax.lang.model.AnnotatedConstruct;
 import javax.lang.model.SourceVersion;
-import javax.lang.model.element.AnnotationMirror;
-import javax.lang.model.element.AnnotationValue;
-import javax.lang.model.element.Element;
-import javax.lang.model.element.ElementKind;
-import javax.lang.model.element.ExecutableElement;
-import javax.lang.model.element.Modifier;
-import javax.lang.model.element.PackageElement;
-import javax.lang.model.element.TypeElement;
-import javax.lang.model.element.TypeParameterElement;
-import javax.lang.model.element.VariableElement;
+import javax.lang.model.element.*;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
@@ -52,18 +42,7 @@ import javax.lang.model.type.NullType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
-
-import org.eclipse.jdt.compiler.apt.tests.annotations.Foo;
-import org.eclipse.jdt.compiler.apt.tests.annotations.FooContainer;
-import org.eclipse.jdt.compiler.apt.tests.annotations.FooNonContainer;
-import org.eclipse.jdt.compiler.apt.tests.annotations.Goo;
-import org.eclipse.jdt.compiler.apt.tests.annotations.GooNonContainer;
-import org.eclipse.jdt.compiler.apt.tests.annotations.IFoo;
-import org.eclipse.jdt.compiler.apt.tests.annotations.IFooContainer;
-import org.eclipse.jdt.compiler.apt.tests.annotations.TFoo;
-import org.eclipse.jdt.compiler.apt.tests.annotations.TFooContainer;
-import org.eclipse.jdt.compiler.apt.tests.annotations.Type;
-import org.eclipse.jdt.compiler.apt.tests.annotations.Type$1;
+import org.eclipse.jdt.compiler.apt.tests.annotations.*;
 import org.eclipse.jdt.compiler.apt.tests.processors.base.BaseProcessor;
 
 /**
@@ -79,7 +58,7 @@ import org.eclipse.jdt.compiler.apt.tests.processors.base.BaseProcessor;
 	                       "org.eclipse.jdt.compiler.apt.tests.annotations.IFoo", "org.eclipse.jdt.compiler.apt.tests.annotations.IFooContainer",
 	                       "org.eclipse.jdt.compiler.apt.tests.annotations.Goo", "org.eclipse.jdt.compiler.apt.tests.annotations.GooNonContainer",
 	                       "org.eclipse.jdt.compiler.apt.tests.annotations.FooNonContainer", "targets.filer8.PackageAnnot",
-	                       "java.lang.Deprecated"})
+	                       "java.lang.Deprecated", "org.eclipse.jdt.compiler.apt.tests.annotations.GenClass"})
 
 @SupportedSourceVersion(SourceVersion.RELEASE_8)
 public class Java8ElementProcessor extends BaseProcessor {
@@ -182,6 +161,7 @@ public class Java8ElementProcessor extends BaseProcessor {
 		testBug526288();
 		testEnumConstArguments();
 		testBug544288();
+		testGH4617();
 	}
 
 	public void testLambdaSpecifics() {
@@ -1090,6 +1070,34 @@ public class Java8ElementProcessor extends BaseProcessor {
 		TypeMirror asType = field.asType();
 		Element asElement = _typeUtils.asElement(asType);
 		verifyAnnotations(asElement, new String[]{"@Deprecated()"});
+	}
+	public void testGH4617() {
+		TypeElement type = _elementUtils.getTypeElement("targets.GH4617.ParentClass");
+		List<? extends Element> enclosedElements = type.getEnclosedElements();
+		List<ExecutableElement> methodsIn = ElementFilter.methodsIn(enclosedElements);
+		assertEquals("Incorrect number of methods", 3, methodsIn.size());
+		StringBuilder builder = new StringBuilder();
+		for (ExecutableElement executableElement : methodsIn) {
+			builder.append(executableElement.getSimpleName().toString()).append(',');
+		}
+		assertEquals("Incorrect order received", "gamma,alpha,beta,", builder.toString());
+	}
+	public void testGH1752() {
+		TypeElement type = _elementUtils.getTypeElement("targets.GH1752.GH1752SubClass");
+		List<? extends Element> allMembers = _elementUtils.getAllMembers(type);
+		ExecutableElement m1 = null;
+		ExecutableElement m3 = null;
+		for (Element element : allMembers) {
+			if (element.getSimpleName().toString().equals("m1")) {
+				m1 = (ExecutableElement) element;
+			}
+			if (element.getSimpleName().toString().equals("m3")) {
+				m3 = (ExecutableElement) element;
+				break;
+			}
+		}
+		assertNotNull("Method m1 should not be null", m1);
+		assertNull("Method m3 should be null", m3);
 	}
 	private void createPackageBinary() throws IOException {
 		String path = packageName.replace('.', '/');

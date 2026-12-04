@@ -14,8 +14,7 @@
 package org.eclipse.jdt.internal.compiler.parser;
 
 import java.util.Set;
-
-import org.eclipse.jdt.core.compiler.*;
+import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.ast.ASTNode;
 import org.eclipse.jdt.internal.compiler.ast.Block;
 import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
@@ -26,7 +25,7 @@ import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
 
-public class RecoveredInitializer extends RecoveredField implements TerminalTokens {
+public class RecoveredInitializer extends RecoveredField {
 
 	public RecoveredType[] localTypes;
 	public int localTypeCount;

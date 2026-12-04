@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2024 IBM Corporation and others.
+ * Copyright (c) 2000, 2025 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -15,19 +15,15 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.parser;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.function.Predicate;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.*;
 
+import java.util.ArrayList;
+import java.util.List;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.core.compiler.InvalidInputException;
 import org.eclipse.jdt.internal.compiler.CompilationResult;
 import org.eclipse.jdt.internal.compiler.DefaultErrorHandlingPolicies;
 import org.eclipse.jdt.internal.compiler.ast.Statement;
-import org.eclipse.jdt.internal.compiler.ast.TextBlock;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.impl.JavaFeature;
@@ -36,14 +32,15 @@ import org.eclipse.jdt.internal.compiler.problem.ProblemReporter;
 import org.eclipse.jdt.internal.compiler.util.CharDeduplication;
 import org.eclipse.jdt.internal.compiler.util.Util;
 
+
 /**
  * IMPORTANT NOTE: Internal Scanner implementation. It is mirrored in
  * org.eclipse.jdt.core.compiler public package where it is API.
  * The mirror implementation is using the backward compatible ITerminalSymbols constant
- * definitions (stable with 2.0), whereas the internal implementation uses TerminalTokens
+ * definitions (stable with 2.0), whereas the internal implementation uses TerminalToken
  * which constant values reflect the latest parser generation state.
  */
-public class Scanner implements TerminalTokens {
+public class Scanner {
 
 	//public int newIdentCount = 0;
 
@@ -93,6 +90,7 @@ public class Scanner implements TerminalTokens {
 	public final static int COMMENT_ARRAYS_SIZE = 30;
 	public int[] commentStops = new int[COMMENT_ARRAYS_SIZE];
 	public int[] commentStarts = new int[COMMENT_ARRAYS_SIZE];
+	public boolean[] commentIsMarkdown = new boolean[COMMENT_ARRAYS_SIZE];
 	public int[] commentTagStarts = new int[COMMENT_ARRAYS_SIZE];
 	public int commentPtr = -1; // no comment test with commentPtr value -1
 	public int lastCommentLinePosition = -1;
@@ -117,15 +115,13 @@ public class Scanner implements TerminalTokens {
 	public boolean wasAcr = false;
 
 	public boolean fakeInModule = false;
-	public int caseStartPosition = -1;
 	boolean inCondition = false;
-	/* package */ int yieldColons = -1;
 	boolean breakPreviewAllowed = false;
 	/**
 	 * The current context of the scanner w.r.t restricted keywords
 	 */
 	enum ScanContext {
-		EXPECTING_KEYWORD, EXPECTING_IDENTIFIER, AFTER_REQUIRES, INACTIVE
+		EXPECTING_KEYWORD, EXPECTING_IDENTIFIER, AFTER_REQUIRES, AFTER_IMPORT, INACTIVE
 	}
 	protected ScanContext scanContext = null;
 	protected boolean insideModuleInfo = false;
@@ -151,9 +147,16 @@ public class Scanner implements TerminalTokens {
 	private static final int[] EMPTY_LINE_ENDS = Util.EMPTY_INT_ARRAY;
 
 	public static final String INVALID_BINARY = "Invalid_Binary_Literal"; //$NON-NLS-1$
+
+	/** @deprecated - problem no longer generated in 1.8+ code */
+	@Deprecated(forRemoval = true)
 	public static final String BINARY_LITERAL_NOT_BELOW_17 = "Binary_Literal_Not_Below_17"; //$NON-NLS-1$
+
 	public static final String ILLEGAL_HEXA_LITERAL = "Illegal_Hexa_Literal"; //$NON-NLS-1$
 	public static final String INVALID_UNDERSCORE = "Invalid_Underscore"; //$NON-NLS-1$
+
+	/** @deprecated - problem no longer generated in 1.8+ code */
+	@Deprecated(forRemoval = true)
 	public static final String UNDERSCORES_IN_LITERALS_NOT_BELOW_17 = "Underscores_In_Literals_Not_Below_17"; //$NON-NLS-1$
 
 	// support for detecting non-externalized string literals
@@ -186,15 +189,15 @@ public class Scanner implements TerminalTokens {
 	 * As this look back is intended for resolving ambiguities and conflicts, it ignores whitespace and comments.
 	 *
 	 * @see #resetLookBack() Reset the look back and clear all stored tokens
-	 * @see #addTokenToLookBack(int) Add a token to the look back, removing the oldest entry
+	 * @see #addTokenToLookBack(TerminalToken) Add a token to the look back, removing the oldest entry
 	 */
-	int lookBack[] = new int[2]; // fall back to spring forward.
-	protected int nextToken = TokenNameNotAToken; // allows for one token push back, only the most recent token can be reliably ungotten.
+	TerminalToken lookBack[] = new TerminalToken[2]; // fall back to spring forward.
+	protected TerminalToken nextToken = TerminalToken.TokenNameNotAToken; // allows for one token push back, only the most recent token can be reliably ungotten.
 	private VanguardScanner vanguardScanner;
 	private VanguardParser vanguardParser;
 	ConflictedParser activeParser = null;
 	private boolean consumingEllipsisAnnotations = false;
-	protected boolean multiCaseLabelComma = false;
+	public boolean scanningSwitchLabel = false;
 
 	public static final int RoundBracket = 0;
 	public static final int SquareBracket = 1;
@@ -207,16 +210,13 @@ public class Scanner implements TerminalTokens {
 	public static final int HIGH_SURROGATE_MAX_VALUE = 0xDBFF;
 	public static final int LOW_SURROGATE_MAX_VALUE = 0xDFFF;
 
-	// text block support - 13
-	protected int textBlockOffset = -1;
-
-	//Java 15 - first _ keyword appears
-	Map<String, Integer> _Keywords = null;
+	// Text block support - Java 15
+	private StringBuilder normalizedTextBlock = new StringBuilder();
 
 	private final CharDeduplication deduplication = CharDeduplication.getThreadLocalInstance();
 
 public Scanner() {
-	this(false /*comment*/, false /*whitespace*/, false /*nls*/, ClassFileConstants.JDK1_3 /*sourceLevel*/, null/*taskTag*/, null/*taskPriorities*/, true /*taskCaseSensitive*/);
+	this(false /*comment*/, false /*whitespace*/, false /*nls*/, CompilerOptions.getFirstSupportedJdkLevel() /*sourceLevel*/, null/*taskTag*/, null/*taskPriorities*/, true /*taskCaseSensitive*/);
 }
 
 public Scanner(
@@ -240,8 +240,7 @@ public Scanner(
 	this.complianceLevel = complianceLevel;
 	this.checkNonExternalizedStringLiterals = checkNonExternalizedStringLiterals;
 	this.previewEnabled = isPreviewEnabled;
-	this.caseStartPosition = -1;
-	this.multiCaseLabelComma = false;
+	this.scanningSwitchLabel = false;
 	if (taskTags != null) {
 		int taskTagsLength = taskTags.length;
 		int length = taskTagsLength;
@@ -461,19 +460,43 @@ public void checkTaskTag(int commentStart, int commentEnd) throws InvalidInputEx
 public char[] getCurrentIdentifierSource() {
 	//return the token REAL source (aka unicodes are precomputed)
 	if (this.withoutUnicodePtr != 0) {
-		//0 is used as a fast test flag so the real first char is in position 1
-		char[] result = new char[this.withoutUnicodePtr];
-		System.arraycopy(
-			this.withoutUnicodeBuffer,
-			1,
-			result,
-			0,
-			this.withoutUnicodePtr);
-		return result;
+//		//0 is used as a fast test flag so the real first char is in position 1
+		return getIdentifierIgnoringIgnorable(this.withoutUnicodeBuffer, 1, this.withoutUnicodePtr);
 	}
 	int length = this.currentPosition - this.startPosition;
 	if (length == this.eofPosition) return this.source;
-	return this.deduplication.sharedCopyOfRange(this.source, this.startPosition, this.currentPosition);
+	return getIdentifierIgnoringIgnorable(this.source, this.startPosition, this.currentPosition - this.startPosition);
+}
+public char[] getIdentifierIgnoringIgnorable(char[] originalSource, int start, int length) {
+
+	if (length <= 0) return CharOperation.NO_CHAR;
+
+	int ignorableCount = 0;
+	int end = start + length;
+	for (int i = start; i < end; i++) {
+		if (Character.isIdentifierIgnorable(originalSource[i])) {
+			ignorableCount++;
+		}
+	}
+
+	// If nothing to remove, return a shared copy of the original
+	if (ignorableCount == 0) {
+		return this.deduplication.sharedCopyOfRange(originalSource, start, end);
+	}
+
+	int newLength = length - ignorableCount;
+	if (newLength <= 0) return CharOperation.NO_CHAR;
+
+	char[] compacted = new char[newLength];
+	int newEnd = 0;
+	for (int i = start; i < end; i++) {
+		char c = originalSource[i];
+		if (!Character.isIdentifierIgnorable(c)) {
+			compacted[newEnd++] = c;
+		}
+	}
+	// Return a deduplicated/shared copy of the compacted result
+	return this.deduplication.sharedCopyOfRange(compacted, 0, newEnd);
 }
 
 public int getCurrentTokenEndPosition(){
@@ -481,6 +504,9 @@ public int getCurrentTokenEndPosition(){
 }
 public char[] getCurrentTokenSource() {
 	// Return the token REAL source (aka unicodes are precomputed)
+
+	if (this.lookBack[1] == TokenNameTextBlock)
+		return getCurrentTextBlock();
 
 	char[] result;
 	if (this.withoutUnicodePtr != 0)
@@ -504,6 +530,8 @@ public char[] getCurrentTokenSource() {
 }
 public final String getCurrentTokenString() {
 	// Return current token as a string
+	if (this.lookBack[1] == TokenNameTextBlock)
+		return new String(getCurrentTextBlock());
 
 	if (this.withoutUnicodePtr != 0) {
 		// 0 is used as a fast test flag so the real first char is in position 1
@@ -517,32 +545,12 @@ public final String getCurrentTokenString() {
 		this.startPosition,
 		this.currentPosition - this.startPosition);
 }
-public char[] getCurrentTokenInRange(int start, int end) {
-	char[] result;
-	if (this.withoutUnicodePtr != 0) {
-		if (this.textBlockOffset > 0) {
-			System.arraycopy(this.withoutUnicodeBuffer, this.textBlockOffset + 1,
-			result = new char[this.withoutUnicodePtr - this.textBlockOffset], 0, this.withoutUnicodePtr - this.textBlockOffset);
-		} else {
-			// 0 is used as a fast test flag so the real first char is in position 1
-			System.arraycopy(this.withoutUnicodeBuffer, 2,
-			//2 is 1 (real start) + 1 (to jump over the ")
-			result = new char[this.withoutUnicodePtr - 2], 0, this.withoutUnicodePtr - 2);
-		}
-	} else {
-		int length;
-		System.arraycopy(
-			this.source,
-			this.startPosition + 1,
-			result = new char[length = end - start + 1],
-			0,
-			length);
-	}
-	return result;
-}
 public char[] getCurrentTokenSourceString() {
 	//return the token REAL source (aka unicodes are precomputed).
 	//REMOVE the two " that are at the beginning and the end.
+
+	if (this.lookBack[1] == TokenNameTextBlock)
+		return getCurrentTextBlock();
 
 	char[] result;
 	if (this.withoutUnicodePtr != 0)
@@ -561,25 +569,80 @@ public char[] getCurrentTokenSourceString() {
 	}
 	return result;
 }
-protected final boolean scanForTextBlockBeginning() {
+protected boolean atTextBlockDelimiter(boolean checkingEnd) {
+	int savedCurrentPosition = this.currentPosition;
+	int savedWithoutUnicodePtr = this.withoutUnicodePtr;
+	boolean validDelimiter = false;
 	try {
-		// Don't change the position and current character unless we are certain
-		// to be dealing with a text block. For producing all errors like before
-		// in case of a valid """ but missing \r or \n, just return false and not
-		// throw any error.
+		if (getNextChar() == '\"' && getNextChar() == '\"') {
+			if (checkingEnd) {
+				validDelimiter = true;
+			} else {
+				int c;
+				while (ScannerHelper.isWhitespace((char) (c = getNextChar()))) {
+					if (c == '\n') {
+						validDelimiter = true;
+						break;
+					}
+				}
+			}
+		}
+	} catch (IndexOutOfBoundsException e) {
+		validDelimiter = false;
+	} finally {
+		if (!validDelimiter) { // roll back all side effects.
+			this.currentPosition = savedCurrentPosition;
+			this.unicodeAsBackSlash = false;
+			this.withoutUnicodePtr = savedWithoutUnicodePtr;
+			this.currentCharacter = '"';
+		}
+	}
+	return validDelimiter;
+}
+private final boolean atTextBlockStart() {
+	return atTextBlockDelimiter(false);
+}
+
+private final boolean atTextBlockEnd() {
+	return atTextBlockDelimiter(true);
+}
+protected final boolean lineBeginsWithMarkdown() throws InvalidInputException {
+	try {
 		int temp = this.currentPosition;
-		if ((this.source[temp++] == '\"' && this.source[temp++] == '\"')) {
+		int count = 0;
+		// The scanner is already at \r, look for matching \n
+		if (this.currentCharacter == '\r') {
+			char c = this.source[temp];
+			if (c == '\\') {
+				if (this.source[temp+1] == 'u') {
+					getNextUnicodeChar();
+					if (this.currentCharacter == '\n') {
+						pushUnicodeLineSeparator();
+					}
+					temp = this.currentPosition;
+				}
+			} else if (c == '\n') {
+				temp++;
+			}
+		}
+		while(true) {
 			char c = this.source[temp++];
-			while (ScannerHelper.isWhitespace(c)) {
-				switch (c) {
-					case 10 : /* \ u000a: LINE FEED               */
-						this.currentCharacter = c;
+			switch(c) {
+				case '/':
+					if (++count > 2) {
 						this.currentPosition = temp;
 						return true;
-					default:
-						break;
-				}
-				c = this.source[temp++];
+					}
+					break;
+				case '\n' :
+					return false;
+				default:
+					if (ScannerHelper.isWhitespace(c)) {
+						if (count == 0)
+							break;
+					} else {
+						return false;
+					}
 			}
 		}
 	} catch(IndexOutOfBoundsException e) {
@@ -587,32 +650,13 @@ protected final boolean scanForTextBlockBeginning() {
 	}
 	return false;
 }
-protected final boolean scanForTextBlockClose() throws InvalidInputException {
-	try {
-		if (this.source[this.currentPosition] == '\"' && this.source[this.currentPosition + 1] == '\"') {
-			return true;
-		}
-	} catch(IndexOutOfBoundsException e) {
-		//let it return false;
-	}
-	return false;
-}
 public char[] getCurrentTextBlock() {
-	char[][] lines = getCurrentTextBlockAsLines();
-	int indent = TextBlock.getTextBlockIndent(lines);
-	return TextBlock.formatTextBlock(lines, indent);
-}
-protected char[][] getCurrentTextBlockAsLines() {
-	char[] all;
-	if (this.withoutUnicodePtr != 0) {
-		all = CharOperation.subarray(this.withoutUnicodeBuffer, this.textBlockOffset + 1, this.withoutUnicodePtr + 1 );
-	} else {
-		all = CharOperation.subarray(this.source, this.startPosition + this.textBlockOffset, this.currentPosition - 3);
-		if (all == null) {
-			all = new char[0];
-		}
+	String normalizedBlock = this.normalizedTextBlock.toString();
+	try {
+		return normalizedBlock.stripIndent().translateEscapes().toCharArray();
+	} catch (Exception e) {
+		return normalizedBlock.toCharArray(); // errors are reported already, just return original.
 	}
-	return TextBlock.convertTextBlockToLines(all);
 }
 public final String getCurrentStringLiteral() {
 	//return the token REAL source (aka unicodes are precomputed).
@@ -844,21 +888,15 @@ private final void consumeDigits(int radix) throws InvalidInputException {
 }
 /*
  * This method consumes digits as well as underscores if underscores are located between digits
- * @throws InvalidInputException if underscores are not located between digits or if underscores are used in source < 1.7
+ * @throws InvalidInputException if underscores are not located between digits
  */
 private final void consumeDigits(int radix, boolean expectingDigitFirst) throws InvalidInputException {
 	final int USING_UNDERSCORE = 1;
 	final int INVALID_POSITION = 2;
 	switch(consumeDigits0(radix, USING_UNDERSCORE, INVALID_POSITION, expectingDigitFirst)) {
 		case USING_UNDERSCORE :
-			if (this.sourceLevel < ClassFileConstants.JDK1_7) {
-				throw invalidUnderscoresInLiterals();
-			}
 			break;
 		case INVALID_POSITION :
-			if (this.sourceLevel < ClassFileConstants.JDK1_7) {
-				throw invalidUnderscoresInLiterals();
-			}
 			throw invalidUnderscore();
 	}
 }
@@ -987,11 +1025,6 @@ public boolean getNextCharAsJavaIdentifierPartWithBoundCheck() {
 		char c = this.currentCharacter;
 		boolean isJavaIdentifierPart = false;
 		if (c >= HIGH_SURROGATE_MIN_VALUE && c <= HIGH_SURROGATE_MAX_VALUE) {
-			if (this.complianceLevel < ClassFileConstants.JDK1_5) {
-				this.currentPosition = pos;
-				this.withoutUnicodePtr = temp2;
-				return false;
-			}
 			// Unicode 4 detection
 			char low = (char) getNextCharWithBoundChecks();
 			if (low < LOW_SURROGATE_MIN_VALUE || low > LOW_SURROGATE_MAX_VALUE) {
@@ -1057,11 +1090,6 @@ public boolean getNextCharAsJavaIdentifierPart() {
 		char c = this.currentCharacter;
 		boolean isJavaIdentifierPart = false;
 		if (c >= HIGH_SURROGATE_MIN_VALUE && c <= HIGH_SURROGATE_MAX_VALUE) {
-			if (this.complianceLevel < ClassFileConstants.JDK1_5) {
-				this.currentPosition = pos;
-				this.withoutUnicodePtr = temp2;
-				return false;
-			}
 			// Unicode 4 detection
 			char low = (char) getNextChar();
 			if (low < LOW_SURROGATE_MIN_VALUE || low > LOW_SURROGATE_MAX_VALUE) {
@@ -1107,7 +1135,7 @@ public boolean getNextCharAsJavaIdentifierPart() {
  * This is used to optimize the case where the scanner is used to scan a single identifier.
  * In this case, the AIOOBE is slower to handle than a bound check
  */
-public int scanIdentifier() throws InvalidInputException {
+public TerminalToken scanIdentifier() throws InvalidInputException {
 	int whiteStart = 0;
 	while (true) { //loop for jumping over comments
 		this.withoutUnicodePtr = 0;
@@ -1184,9 +1212,6 @@ public int scanIdentifier() throws InvalidInputException {
 		}
 		boolean isJavaIdStart;
 		if (c >= HIGH_SURROGATE_MIN_VALUE && c <= HIGH_SURROGATE_MAX_VALUE) {
-			if (this.complianceLevel < ClassFileConstants.JDK1_5) {
-				throw invalidUnicodeEscape();
-			}
 			// Unicode 4 detection
 			char low = (char) getNextCharWithBoundChecks();
 			if (low < LOW_SURROGATE_MIN_VALUE || low > LOW_SURROGATE_MAX_VALUE) {
@@ -1195,9 +1220,6 @@ public int scanIdentifier() throws InvalidInputException {
 			}
 			isJavaIdStart = ScannerHelper.isJavaIdentifierStart(this.complianceLevel, c, low);
 		} else if (c >= LOW_SURROGATE_MIN_VALUE && c <= LOW_SURROGATE_MAX_VALUE) {
-			if (this.complianceLevel < ClassFileConstants.JDK1_5) {
-				throw invalidUnicodeEscape();
-			}
 			throw invalidHighSurrogate();
 		} else {
 			// optimized case already checked
@@ -1208,21 +1230,17 @@ public int scanIdentifier() throws InvalidInputException {
 		return TokenNameERROR;
 	}
 }
-public void ungetToken(int unambiguousToken) {
+public void ungetToken(TerminalToken unambiguousToken) {
 	if (this.nextToken != TokenNameNotAToken) {
 		throw new ArrayIndexOutOfBoundsException("Single cell array overflow"); //$NON-NLS-1$
 	}
 	this.nextToken = unambiguousToken;
 }
-protected void updateCase(int token) {
-	if (token == TokenNamecase) {
-		this.caseStartPosition = this.startPosition;
-	}
-}
-public int getNextToken() throws InvalidInputException {
 
-	int token;
-	if (this.nextToken != TokenNameNotAToken) {
+public TerminalToken getNextToken() throws InvalidInputException {
+
+	TerminalToken token;
+	if (this.nextToken != TerminalToken.TokenNameNotAToken) {
 		token = this.nextToken;
 		this.nextToken = TokenNameNotAToken;
 		return token; // presumed to be unambiguous.
@@ -1231,7 +1249,6 @@ public int getNextToken() throws InvalidInputException {
 		this.scanContext = isInModuleDeclaration() ? ScanContext.EXPECTING_KEYWORD : ScanContext.INACTIVE;
 	}
 	token = getNextToken0();
-	updateCase(token);
 	if (areRestrictedModuleKeywordsActive()) {
 		if (isRestrictedKeyword(token))
 			token = disambiguatedRestrictedKeyword(token);
@@ -1240,7 +1257,6 @@ public int getNextToken() throws InvalidInputException {
 	if (this.activeParser == null) { // anybody interested in the grammatical structure of the program should have registered.
 		if (token != TokenNameWHITESPACE) {
 			addTokenToLookBack(token);
-			this.multiCaseLabelComma = false;
 		}
 		return token;
 	}
@@ -1249,13 +1265,22 @@ public int getNextToken() throws InvalidInputException {
 	} else if (token == TokenNameELLIPSIS) {
 		this.consumingEllipsisAnnotations = false;
 	} else if (mayBeAtCasePattern(token)) {
-		token = disambiguateCasePattern(token, this);
+		token = disambiguateCasePattern(token);
 	}
 	addTokenToLookBack(token);
-	this.multiCaseLabelComma = false;
 	return token;
 }
-protected int getNextToken0() throws InvalidInputException {
+protected int findCommentType() {
+	int test = getNextChar('/', '*');
+	if (test == 0) { //line comment or markdown
+		if (JavaFeature.MARKDOWN_COMMENTS.isSupported(this.complianceLevel, this.previewEnabled)
+						&& getNextChar('/')) {
+			return 2;
+		}
+	}
+	return test;
+}
+protected TerminalToken getNextToken0() throws InvalidInputException {
 	this.wasAcr = false;
 	if (this.diet) {
 		jumpOverMethodBody();
@@ -1497,7 +1522,6 @@ protected int getNextToken0() throws InvalidInputException {
 				case ':' :
 					if (getNextChar(':'))
 						return TokenNameCOLON_COLON;
-					++this.yieldColons;
 					return TokenNameCOLON;
 				case '\'' :
 					return processSingleQuotes(checkIfUnicode);
@@ -1505,7 +1529,7 @@ protected int getNextToken0() throws InvalidInputException {
 					return scanForStringLiteral();
 				case '/' :
 					if (!this.skipComments) {
-						int test = getNextChar('/', '*');
+						int test = findCommentType();
 						if (test == 0) { //line comment
 							this.lastCommentLinePosition = this.currentPosition;
 							try { //get the next char
@@ -1588,8 +1612,7 @@ protected int getNextToken0() throws InvalidInputException {
 								}
 							}
 							break;
-						}
-						if (test > 0) { //traditional and javadoc comment
+						} else if (test == 1) { //traditional and javadoc comment
 							try { //get the next char
 								boolean isJavadoc = false, star = false;
 								boolean isUnicode = false;
@@ -1670,6 +1693,112 @@ protected int getNextToken0() throws InvalidInputException {
 									previous = this.currentPosition;
 									if (((this.currentCharacter = this.source[this.currentPosition++]) == '\\')
 										&& (this.source[this.currentPosition] == 'u')) {
+										//-------------unicode treatement ------------
+										getNextUnicodeChar();
+										isUnicode = true;
+									} else {
+										isUnicode = false;
+									}
+									//handle the \\u case manually into comment
+									if (this.currentCharacter == '\\') {
+										if (this.source[this.currentPosition] == '\\')
+											this.currentPosition++;
+									} //jump over the \\
+								}
+								TerminalToken token = isJavadoc ? TokenNameCOMMENT_JAVADOC : TokenNameCOMMENT_BLOCK;
+								recordComment(token);
+								this.commentTagStarts[this.commentPtr] = firstTag;
+								if (this.taskTags != null) checkTaskTag(this.startPosition, this.currentPosition);
+								if (this.tokenizeComments) {
+									/*
+									if (isJavadoc)
+										return TokenNameCOMMENT_JAVADOC;
+									return TokenNameCOMMENT_BLOCK;
+									*/
+									return token;
+								}
+							} catch (IndexOutOfBoundsException e) {
+								this.currentPosition--;
+								throw unterminatedComment();
+							}
+							break;
+						} else if (test == 2) { // markdown commments
+							// this block is mostly copied from the block (test == 1)
+							try {
+								boolean isUnicode = false;
+								int previous;
+								// consume next character
+								this.unicodeAsBackSlash = false;
+								if (((this.currentCharacter = this.source[this.currentPosition++]) == '\\')
+									&& (this.source[this.currentPosition] == 'u')) {
+									getNextUnicodeChar();
+									isUnicode = true;
+								} else {
+									isUnicode = false;
+									if (this.withoutUnicodePtr != 0) {
+										unicodeStore();
+									}
+								}
+
+								if ((this.currentCharacter == '\r') || (this.currentCharacter == '\n')) {
+									if (this.recordLineSeparator) {
+										if (isUnicode) {
+											pushUnicodeLineSeparator();
+										} else {
+											pushLineSeparator();
+										}
+									}
+									if (!lineBeginsWithMarkdown()) {
+										this.currentPosition--;
+									}
+								}
+								isUnicode = false;
+								previous = this.currentPosition;
+								if ((this.currentPosition < this.eofPosition && (this.currentCharacter = this.source[this.currentPosition++]) == '\\')
+									&& (this.source[this.currentPosition] == 'u')) {
+									//-------------unicode traitement ------------
+									getNextUnicodeChar();
+									isUnicode = true;
+								} else {
+									isUnicode = false;
+								}
+								//handle the \\u case manually into comment
+								if (this.currentCharacter == '\\') {
+									if (this.source[this.currentPosition] == '\\')
+										this.currentPosition++; //jump over the \\
+								}
+								//loop as long as lines start with ///
+								int firstTag = 0;
+								while(true) {
+									if (this.currentPosition == this.eofPosition) {
+										break;
+									}
+									if ((this.currentCharacter == '\r') || (this.currentCharacter == '\n')) {
+										if (this.recordLineSeparator) {
+											if (isUnicode) {
+												pushUnicodeLineSeparator();
+											} else {
+												pushLineSeparator();
+											}
+										}
+										if (!lineBeginsWithMarkdown()) {
+											break;
+										}
+									}
+									switch (this.currentCharacter) {
+										case '*':
+											break;
+										case '[':
+										case '@':
+											if (firstTag == 0 && this.isFirstTag()) {
+												firstTag = previous;
+											}
+											break;
+									}
+									//get next char
+									previous = this.currentPosition;
+									if (((this.currentCharacter = this.source[this.currentPosition++]) == '\\')
+										&& (this.source[this.currentPosition] == 'u')) {
 										//-------------unicode traitement ------------
 										getNextUnicodeChar();
 										isUnicode = true;
@@ -1682,16 +1811,11 @@ protected int getNextToken0() throws InvalidInputException {
 											this.currentPosition++;
 									} //jump over the \\
 								}
-								int token = isJavadoc ? TokenNameCOMMENT_JAVADOC : TokenNameCOMMENT_BLOCK;
+								TerminalToken token = TokenNameCOMMENT_MARKDOWN;
 								recordComment(token);
 								this.commentTagStarts[this.commentPtr] = firstTag;
 								if (this.taskTags != null) checkTaskTag(this.startPosition, this.currentPosition);
 								if (this.tokenizeComments) {
-									/*
-									if (isJavadoc)
-										return TokenNameCOMMENT_JAVADOC;
-									return TokenNameCOMMENT_BLOCK;
-									*/
 									return token;
 								}
 							} catch (IndexOutOfBoundsException e) {
@@ -1722,9 +1846,6 @@ protected int getNextToken0() throws InvalidInputException {
 					}
 					boolean isJavaIdStart;
 					if (c >= HIGH_SURROGATE_MIN_VALUE && c <= HIGH_SURROGATE_MAX_VALUE) {
-						if (this.complianceLevel < ClassFileConstants.JDK1_5) {
-							throw invalidUnicodeEscape();
-						}
 						// Unicode 4 detection
 						char low = (char) getNextChar();
 						if (low < LOW_SURROGATE_MIN_VALUE || low > LOW_SURROGATE_MAX_VALUE) {
@@ -1734,9 +1855,6 @@ protected int getNextToken0() throws InvalidInputException {
 						isJavaIdStart = ScannerHelper.isJavaIdentifierStart(this.complianceLevel, c, low);
 					}
 					else if (c >= LOW_SURROGATE_MIN_VALUE && c <= LOW_SURROGATE_MAX_VALUE) {
-						if (this.complianceLevel < ClassFileConstants.JDK1_5) {
-							throw invalidUnicodeEscape();
-						}
 						throw invalidHighSurrogate();
 					} else {
 						// optimized case already checked
@@ -1761,7 +1879,7 @@ protected int getNextToken0() throws InvalidInputException {
 	}
 	return TokenNameEOF;
 }
-protected int processSingleQuotes(boolean checkIfUnicode) throws InvalidInputException{
+protected TerminalToken processSingleQuotes(boolean checkIfUnicode) throws InvalidInputException{
 	{
 		int test;
 		if ((test = getNextChar('\n', '\r')) == 0) {
@@ -1845,52 +1963,16 @@ protected int processSingleQuotes(boolean checkIfUnicode) throws InvalidInputExc
 	throw invalidCharacter();
 }
 
-public sealed interface IStringTemplateComponent permits TextFragment, EmbeddedExpression {
-	// marker
-}
-
-public record TextFragment(int start, int end, char [] text) implements IStringTemplateComponent {
-
-}
-public record EmbeddedExpression (int start, int end) implements IStringTemplateComponent {
-
-}
-List<IStringTemplateComponent> templateComponents = null;
-void addStringTemplateComponent(IStringTemplateComponent stc) {
-	if (this.templateComponents == null) {
-		this.templateComponents = new ArrayList<>();
-	}
-	this.templateComponents.add(stc);
-}
-List<IStringTemplateComponent> getCurrentTemplateComponents() {
-	return this.templateComponents;
-}
-void clearStringTemplateComponents() {
-	this.templateComponents = null;
-}
-
-
-protected int scanForStringLiteral() throws InvalidInputException {
+protected TerminalToken scanForStringLiteral() throws InvalidInputException {
 	boolean isTextBlock = false;
 
 	// consume next character
 	this.unicodeAsBackSlash = false;
-	if (this.jumpingOverEmbeddedExpression == 0) {
-		clearStringTemplateComponents();
-	}
 	boolean isUnicode = false;
-	// take backup and restore later, to ensure that the getCurrentTokenStartPosition() returns the correct value later.
-	// The startPosition is likely modified when scanning for embedded expressions.
-	int startBkup = this.startPosition;
-	isTextBlock = scanForTextBlockBeginning();
+	isTextBlock = atTextBlockStart();
 	if (isTextBlock) {
-		int token = scanForTextBlock();
-		this.startPosition = startBkup;
-		return token;
+		return scanForTextBlock();
 	} else {
-		this.textBlockOffset = -1; // Make sure that the previous values set by any preceding text block is reset.
-		int textFragmentStart = this.currentPosition;
-		int lastCharPos = this.currentPosition;
 		try {
 			// consume next character
 			this.unicodeAsBackSlash = false;
@@ -1938,8 +2020,9 @@ protected int scanForStringLiteral() throws InvalidInputException {
 					}
 					throw invalidCharInString();
 				}
-				inner: if (this.currentCharacter == '\\') {
+				if (this.currentCharacter == '\\') {
 					if (this.unicodeAsBackSlash) {
+						this.withoutUnicodePtr--;
 						// consume next character
 						this.unicodeAsBackSlash = false;
 						if (((this.currentCharacter = this.source[this.currentPosition++]) == '\\') && (this.source[this.currentPosition] == 'u')) {
@@ -1953,20 +2036,15 @@ protected int scanForStringLiteral() throws InvalidInputException {
 						if (this.withoutUnicodePtr == 0) {
 							unicodeInitializeBuffer(this.currentPosition - this.startPosition);
 						}
+						this.withoutUnicodePtr --;
 						this.currentCharacter = this.source[this.currentPosition++];
 					}
-
-					if (this.currentCharacter == '{') {
-						textFragmentStart = getAndStoreStringFragment(textFragmentStart, lastCharPos);
-						break inner;
-					}
-					this.withoutUnicodePtr--;
+					// we need to compute the escape character in a separate buffer
 					scanEscapeCharacter();
 					if (this.withoutUnicodePtr != 0) {
 						unicodeStore();
 					}
 				}
-				lastCharPos = this.currentPosition;
 				// consume next character
 				this.unicodeAsBackSlash = false;
 				if (((this.currentCharacter = this.source[this.currentPosition++]) == '\\')
@@ -2001,165 +2079,79 @@ protected int scanForStringLiteral() throws InvalidInputException {
 			}
 			throw e; // rethrow
 		}
-		if (this.templateComponents != null) {
-			// mark the ending of the last fragment in the string template (before the closing quote)
-            if (this.jumpingOverEmbeddedExpression == 0) {
-			    int textFragmentEnd = this.currentPosition - 2;
-			    addStringTemplateComponent(new TextFragment(textFragmentStart, textFragmentEnd, getCurrentTokenInRange(textFragmentStart - this.startPosition, textFragmentEnd - this.startPosition)));
-            }
-            this.startPosition = startBkup;
-			return TokenNameStringTemplate;
-		}
 		return TokenNameStringLiteral;
 	}
 }
 
-protected int scanForTextBlock() throws InvalidInputException {
+protected TerminalToken scanForTextBlock() throws InvalidInputException {
+	int doubleQuotes = 0;
 	int lastQuotePos = 0;
+	boolean sawCR = false;
+
+	this.normalizedTextBlock.setLength(0); // normalized, unicode processed, escape sequences validated but unprocessed contents
+	if (this.recordLineSeparator)
+		pushLineSeparator(); // we are at the \n post the opening """
+	int rawStart = this.currentPosition - this.startPosition;
 	try {
-		this.textBlockOffset = this.currentPosition - this.startPosition;
-		int textFragmentStart = this.startPosition;
-		int lastCharPos = this.currentPosition;
-		while (this.currentPosition <= this.eofPosition) {
-			if (this.currentCharacter == '"') {
-				lastQuotePos = this.currentPosition;
-				// look for text block delimiter
-				if (scanForTextBlockClose()) {
-					if (this.templateComponents != null) {
-						// mark the ending of the last fragment in the string template (before the closing quote)
-			            if (this.jumpingOverEmbeddedExpression == 0) {
-						    addStringTemplateComponent(new TextFragment(textFragmentStart, this.currentPosition + 1,
-						    		getCurrentTokenInRange(textFragmentStart - this.startPosition, this.currentPosition - this.startPosition - 2)));
-			            }
-			            this.currentPosition += 2; // move it past the triple quote
-						return TokenNameTextBlockTemplate;
-					}
-					this.currentPosition += 2; // move it past the triple quote
-					return TerminalTokens.TokenNameTextBlock;
-				}
-				if (this.withoutUnicodePtr != 0) {
-					unicodeStore();
-				}
-			} else {
-				if ((this.currentCharacter == '\r') || (this.currentCharacter == '\n')) {
-					if (this.recordLineSeparator) {
-						pushLineSeparator();
-					}
-				}
-			}
-			outer: if (this.currentCharacter == '\\') {
-				switch(this.source[this.currentPosition]) {
-					case 'n' :
-					case 'r' :
-					case 'f' :
-					case 's' :
-					case 't' :
-						break outer;
-					case '\n' :
-					case '\r' :
-						this.currentCharacter = this.source[this.currentPosition++];
-						if (this.recordLineSeparator) {
-							pushLineSeparator();
-						}
-						this.currentCharacter = '\\';
-						break;
-					case '\"' :
-						this.currentPosition++;
-						this.currentCharacter = this.source[this.currentPosition++];
-						continue;
-					case '\\' :
-						if (!this.unicodeAsBackSlash) {
-							if (this.withoutUnicodePtr != 0) {
-								unicodeStore();
-							}
-							this.currentPosition++;
-							break;
-						}
-						//$FALL-THROUGH$
-					default :
-						if (this.unicodeAsBackSlash) {
-							this.withoutUnicodePtr--;
-							// consume next character
-							if (this.currentPosition >= this.eofPosition) {
-								break;
-							}
-							this.unicodeAsBackSlash = false;
-							if (((this.currentCharacter = this.source[this.currentPosition++]) == '\\')
-									&& (this.source[this.currentPosition] == 'u')) {
-								getNextUnicodeChar();
-								this.withoutUnicodePtr--;
-							}
-						} else {
-							if (this.withoutUnicodePtr == 0) {
-								unicodeInitializeBuffer(this.currentPosition - this.startPosition);
-							}
-							this.withoutUnicodePtr --;
-							this.currentCharacter = this.source[this.currentPosition++];
-						}
-						if (this.currentCharacter == '{') {
-							textFragmentStart = getAndStoreStringFragment(textFragmentStart, lastCharPos);
-							this.textBlockOffset = 1;
-							// We break, because, the matching } has already been unicodeStored
-							break;
-						}
-						int oldPos = this.currentPosition - 1;
-						scanEscapeCharacter();
-						if (ScannerHelper.isWhitespace(this.currentCharacter)) {
-							if (this.withoutUnicodePtr == 0) {
-								unicodeInitializeBuffer(this.currentPosition - this.startPosition);
-							}
-							unicodeStore('\\');
-							this.currentPosition = oldPos;
-							this.currentCharacter = this.source[this.currentPosition];
-							break outer;
-						}
-						if (this.withoutUnicodePtr != 0) {
-							unicodeStore();
-						}
-				}
-			}
-			lastCharPos = this.currentPosition;
+		while (true) {
 			// consume next character
 			this.unicodeAsBackSlash = false;
 			if (((this.currentCharacter = this.source[this.currentPosition++]) == '\\')
 					&& (this.source[this.currentPosition] == 'u')) {
 				getNextUnicodeChar();
-			} else {
-				if (this.currentCharacter == '"'/* || skipWhitespace*/)
-					continue;
-				if (this.withoutUnicodePtr != 0) {
-					unicodeStore();
-				}
+			}
+			switch (this.currentCharacter) {
+				case '\r':
+					if (this.recordLineSeparator)
+						pushLineSeparator();
+					this.normalizedTextBlock.append('\n');
+					sawCR = true;
+					doubleQuotes = 0;
+					break;
+				case '\n':
+					if (this.recordLineSeparator)
+						pushLineSeparator();
+					if (!sawCR) {
+						this.normalizedTextBlock.append('\n');
+					}
+					sawCR = false;
+					doubleQuotes = 0;
+					break;
+				case '"' :
+					this.normalizedTextBlock.append(this.currentCharacter);
+					lastQuotePos = this.currentPosition;
+					if (++doubleQuotes == 3) {
+						this.normalizedTextBlock.setLength(this.normalizedTextBlock.length() - 3);
+						return TerminalToken.TokenNameTextBlock;
+					}
+					sawCR = false;
+					break;
+				case '\\':
+					this.normalizedTextBlock.append(this.currentCharacter);
+					int thenPosition = this.currentPosition;
+					this.currentCharacter = this.source[this.currentPosition++];
+					if (this.currentCharacter == '\r' || this.currentCharacter == '\n') {
+						if (this.recordLineSeparator)
+							pushLineSeparator();
+					} else {
+						scanEscapeCharacter();
+					}
+					for (int i = thenPosition; i < this.currentPosition; i++)
+						this.normalizedTextBlock.append(this.source[i]);
+					sawCR = false;
+					doubleQuotes = 0;
+					break;
+				default:
+					this.normalizedTextBlock.append(this.currentCharacter);
+					sawCR = false;
+					doubleQuotes = 0;
+					break;
 			}
 		}
-		if (lastQuotePos > 0)
-			this.currentPosition = lastQuotePos;
-		this.currentPosition = (lastQuotePos > 0) ? lastQuotePos : this.startPosition + this.textBlockOffset;
-		throw unterminatedTextBlock();
 	} catch (IndexOutOfBoundsException e) {
-		this.currentPosition = (lastQuotePos > 0) ? lastQuotePos : this.startPosition + this.textBlockOffset;
+		this.currentPosition = (lastQuotePos > 0) ? lastQuotePos : this.startPosition + rawStart;
 		throw unterminatedTextBlock();
 	}
-}
-
-private int getAndStoreStringFragment(int lastFragmentStart, int textFragmentEnd) throws InvalidInputException {
-	if (this.jumpingOverEmbeddedExpression == 0) {
-		addStringTemplateComponent(new TextFragment(lastFragmentStart, textFragmentEnd - 1, getCurrentTokenInRange(lastFragmentStart - this.startPosition, textFragmentEnd - this.startPosition)));
-		int eeStart = this.currentPosition;
-		jumpOverEmbeddedExpression();
-		// verify that we are at } or handle error
-		int eeEnd;
-		if (this.currentCharacter == '}' && this.source[this.currentPosition - 1] == '}') {
-			eeEnd = this.currentPosition - 1;
-		} else {
-			eeEnd = this.currentPosition - 6;
-		}
-		addStringTemplateComponent(new EmbeddedExpression(eeStart, eeEnd));
-		lastFragmentStart = this.currentPosition;
-	} else {
-		jumpOverEmbeddedExpression();
-	}
-	return lastFragmentStart;
 }
 public void getNextUnicodeChar()
 	throws InvalidInputException {
@@ -2232,20 +2224,6 @@ protected boolean isFirstTag() {
 	return true;
 }
 public final void jumpOverMethodBody() {
-	jumpOverBody();
-}
-
-private int jumpingOverEmbeddedExpression = 0;
-
-public final void jumpOverEmbeddedExpression() {
-	this.jumpingOverEmbeddedExpression++;
-	jumpOverBody();
-	this.jumpingOverEmbeddedExpression--;
-}
-
-// jump over the body of methods, embedded expressions, blocks etc, taking care to handle
-// comments, strings, text blocks etc which may have braces in them
-public final void jumpOverBody() {
 
 	this.wasAcr = false;
 	int found = 1;
@@ -2320,16 +2298,113 @@ public final void jumpOverBody() {
 						break NextToken;
 					}
 				case '"' :
+					boolean isTextBlock = false;
+					int firstClosingBrace = 0;
 					try {
-						scanForStringLiteral();
-					} catch (InvalidInputException ex) {
-						// ignore
+						try { // consume next character
+							isTextBlock = atTextBlockStart();
+							if (!isTextBlock) {
+								this.unicodeAsBackSlash = false;
+								if (((this.currentCharacter = this.source[this.currentPosition++]) == '\\')
+										&& (this.source[this.currentPosition] == 'u')) {
+									getNextUnicodeChar();
+								} else {
+									if (this.withoutUnicodePtr != 0) {
+										unicodeStore();
+									}
+								}
+							}
+						} catch (InvalidInputException ex) {
+								// ignore
+						}
+
+						Inner: while (this.currentPosition <= this.eofPosition) {
+							if (isTextBlock) {
+								switch (this.currentCharacter) {
+									case '"':
+										// look for text block delimiter
+										if (atTextBlockEnd()) {
+											this.currentCharacter = this.source[this.currentPosition];
+											isTextBlock = false;
+											break Inner;
+										}
+										break;
+									case '}':
+										if (firstClosingBrace == 0)
+											firstClosingBrace = this.currentPosition;
+										break;
+									case '\r' :
+										if (this.source[this.currentPosition] == '\n')
+											this.currentPosition++;
+										//$FALL-THROUGH$
+									case '\n' :
+										pushLineSeparator();
+										//$FALL-THROUGH$
+									default:
+										if (this.currentCharacter == '\\' && this.source[this.currentPosition] == '"') {
+											this.currentPosition++;
+										}
+										this.currentCharacter = this.source[this.currentPosition++];
+										continue Inner;
+								}
+							} else if (this.currentCharacter == '"') {
+								break Inner;
+							}
+							if (this.currentCharacter == '\r'){
+								if (this.source[this.currentPosition] == '\n') this.currentPosition++;
+								break NextToken; // the string cannot go further that the line
+							}
+							if (this.currentCharacter == '\n'){
+								break; // the string cannot go further that the line
+							}
+							if (this.currentCharacter == '\\') {
+								try {
+									if (this.unicodeAsBackSlash) {
+										// consume next character
+										this.unicodeAsBackSlash = false;
+										if (((this.currentCharacter = this.source[this.currentPosition++]) == '\\') && (this.source[this.currentPosition] == 'u')) {
+											getNextUnicodeChar();
+										} else {
+											if (this.withoutUnicodePtr != 0) {
+												unicodeStore();
+											}
+										}
+									} else {
+										this.currentCharacter = this.source[this.currentPosition++];
+									}
+									scanEscapeCharacter();
+								} catch (InvalidInputException ex) {
+									// ignore
+								}
+							}
+							try { // consume next character
+								this.unicodeAsBackSlash = false;
+								if (((this.currentCharacter = this.source[this.currentPosition++]) == '\\')
+										&& (this.source[this.currentPosition] == 'u')) {
+									getNextUnicodeChar();
+								} else {
+									if (this.withoutUnicodePtr != 0) {
+										unicodeStore();
+									}
+								}
+							} catch (InvalidInputException ex) {
+								// ignore
+							}
+						}
+					} catch (IndexOutOfBoundsException e) {
+						if(isTextBlock) {
+							// Pull it back to the first closing brace after the beginning
+							// of the unclosed text block and let recovery take over.
+							if (firstClosingBrace > 0) {
+								this.currentPosition = firstClosingBrace - 1;
+							}
+						}
 					}
 					break NextToken;
 				case '/' :
 					{
-						int test;
-						if ((test = getNextChar('/', '*')) == 0) { //line comment
+						int test = findCommentType();
+						if (test == 0) { //line comment
 							try {
 								this.lastCommentLinePosition = this.currentPosition;
 								//get the next char
@@ -2406,8 +2481,7 @@ public final void jumpOverBody() {
 								}
 							}
 							break NextToken;
-						}
-						if (test > 0) { //traditional and javadoc comment
+						} else if (test == 1) { //traditional and javadoc comment
 							boolean isJavadoc = false;
 							try { //get the next char
 								boolean star = false;
@@ -2505,6 +2579,102 @@ public final void jumpOverBody() {
 								return;
 							}
 							break NextToken;
+						} else if (test == 2) { // markdown commments
+							// this block is mostly copied from the block (test == 1)
+							try {
+								boolean isUnicode = false;
+								int previous;
+								// consume next character
+								this.unicodeAsBackSlash = false;
+								if (((this.currentCharacter = this.source[this.currentPosition++]) == '\\')
+										&& (this.source[this.currentPosition] == 'u')) {
+									getNextUnicodeChar();
+									isUnicode = true;
+								} else {
+									isUnicode = false;
+									if (this.withoutUnicodePtr != 0) {
+										unicodeStore();
+									}
+								}
+
+								if ((this.currentCharacter == '\r') || (this.currentCharacter == '\n')) {
+									if (this.recordLineSeparator) {
+										if (isUnicode) {
+											pushUnicodeLineSeparator();
+										} else {
+											pushLineSeparator();
+										}
+									}
+									if (!lineBeginsWithMarkdown()) {
+										this.currentPosition--;
+									}
+								}
+								isUnicode = false;
+								previous = this.currentPosition;
+								if (((this.currentCharacter = this.source[this.currentPosition++]) == '\\')
+										&& (this.source[this.currentPosition] == 'u')) {
+									//-------------unicode traitement ------------
+									getNextUnicodeChar();
+									isUnicode = true;
+								} else {
+									isUnicode = false;
+								}
+								//handle the \\u case manually into comment
+								if (this.currentCharacter == '\\') {
+									if (this.source[this.currentPosition] == '\\')
+										this.currentPosition++; //jump over the \\
+								}
+								//loop as long as lines start with ///
+								int firstTag = 0;
+								while(true) {
+									if (this.currentPosition > this.eofPosition) {
+										throw unterminatedComment();
+									}
+									if ((this.currentCharacter == '\r') || (this.currentCharacter == '\n')) {
+										if (this.recordLineSeparator) {
+											if (isUnicode) {
+												pushUnicodeLineSeparator();
+											} else {
+												pushLineSeparator();
+											}
+										}
+										if (!lineBeginsWithMarkdown()) {
+											this.currentPosition--;
+											break;
+										}
+									}
+									switch (this.currentCharacter) {
+										case '*':
+											break;
+										case '[':
+										case '@':
+											if (firstTag == 0 && this.isFirstTag()) {
+												firstTag = previous;
+											}
+											break;
+									}
+									//get next char
+									previous = this.currentPosition;
+									if (((this.currentCharacter = this.source[this.currentPosition++]) == '\\')
+											&& (this.source[this.currentPosition] == 'u')) {
+										//-------------unicode traitement ------------
+										getNextUnicodeChar();
+										isUnicode = true;
+									} else {
+										isUnicode = false;
+									}
+									//handle the \\u case manually into comment
+									if (this.currentCharacter == '\\') {
+										if (this.source[this.currentPosition] == '\\')
+											this.currentPosition++;
+									} //jump over the \\
+								}
+								recordComment(TokenNameCOMMENT_MARKDOWN);
+								this.commentTagStarts[this.commentPtr] = firstTag;
+							} catch (IndexOutOfBoundsException e) {
+								return;
+							}
+							break NextToken;
 						}
 						break NextToken;
 					}
@@ -2525,9 +2695,6 @@ public final void jumpOverBody() {
 						}
 						boolean isJavaIdStart;
 						if (c >= HIGH_SURROGATE_MIN_VALUE && c <= HIGH_SURROGATE_MAX_VALUE) {
-							if (this.complianceLevel < ClassFileConstants.JDK1_5) {
-								throw invalidUnicodeEscape();
-							}
 							// Unicode 4 detection
 							char low = (char) getNextChar();
 							if (low < LOW_SURROGATE_MIN_VALUE || low > LOW_SURROGATE_MAX_VALUE) {
@@ -2578,10 +2745,15 @@ public boolean isInModuleDeclaration() {
 protected boolean areRestrictedModuleKeywordsActive() {
 	return this.scanContext != null && this.scanContext != ScanContext.INACTIVE;
 }
-void updateScanContext(int token) {
+void updateScanContext(TerminalToken token) {
+	if (this.scanContext == ScanContext.AFTER_IMPORT && !isInModuleDeclaration()) {
+		this.scanContext = ScanContext.INACTIVE; // end temporary use of scanContext to disambiguate module imports
+		return;
+	}
+
 	switch (token) {
-		case TerminalTokens.TokenNameSEMICOLON:	// next could be a KEYWORD
-		case TerminalTokens.TokenNameRBRACE:
+		case TokenNameSEMICOLON:	// next could be a KEYWORD
+		case TokenNameRBRACE:
 		case TokenNameRPAREN:
 			this.scanContext = ScanContext.EXPECTING_KEYWORD;
 			break;
@@ -2600,16 +2772,18 @@ void updateScanContext(int token) {
 		case TokenNamewith:
 		case TokenNametransitive:
 		case TokenNameDOT:
-		case TokenNameimport:
 		case TokenNameAT:
 		case TokenNameAT308:
 		case TokenNameCOMMA:
 			this.scanContext = ScanContext.EXPECTING_IDENTIFIER;
 			break;
+		case TokenNameimport:
+			this.scanContext = ScanContext.AFTER_IMPORT;
+			break;
 		case TokenNameIdentifier:
 			this.scanContext = ScanContext.EXPECTING_KEYWORD;
 			break;
-		case TerminalTokens.TokenNameLBRACE:
+		case TokenNameLBRACE:
 			this.scanContext = ScanContext.EXPECTING_KEYWORD;
 			break;
 		default: // anything else is unexpected and should not alter the context
@@ -2794,10 +2968,11 @@ public final void pushUnicodeLineSeparator() {
 	}
 }
 
-public void recordComment(int token) {
+public void recordComment(TerminalToken token) {
 	// compute position
 	int commentStart = this.startPosition;
 	int stopPosition = this.currentPosition;
+	boolean isMarkdown = false;
 	switch (token) {
 		case TokenNameCOMMENT_LINE:
 			// both positions are negative
@@ -2808,18 +2983,22 @@ public void recordComment(int token) {
 			// only end position is negative
 			stopPosition = -this.currentPosition;
 			break;
+		case TokenNameCOMMENT_MARKDOWN:
+			isMarkdown = true;
+			break;
+		default:
+			break;
 	}
 
 	// a new comment is recorded
 	int length = this.commentStops.length;
 	if (++this.commentPtr >=  length) {
 		int newLength = length + COMMENT_ARRAYS_SIZE*10;
-		System.arraycopy(this.commentStops, 0, this.commentStops = new int[newLength], 0, length);
-		System.arraycopy(this.commentStarts, 0, this.commentStarts = new int[newLength], 0, length);
-		System.arraycopy(this.commentTagStarts, 0, this.commentTagStarts = new int[newLength], 0, length);
+		growCommentInfoArrays(length, newLength);
 	}
 	this.commentStops[this.commentPtr] = stopPosition;
 	this.commentStarts[this.commentPtr] = commentStart;
+	this.commentIsMarkdown[this.commentPtr] = isMarkdown;
 }
 
 /**
@@ -2861,7 +3040,7 @@ public void resetTo(int begin, int end, boolean isModuleInfo, ScanContext contex
 	this.consumingEllipsisAnnotations = false;
 	this.insideModuleInfo = isModuleInfo;
 	this.scanContext = context == null ? getScanContext(begin) : context;
-	this.multiCaseLabelComma = false;
+	this.scanningSwitchLabel = false;
 }
 /**
  * @see #lookBack
@@ -2872,14 +3051,23 @@ final void resetLookBack() {
 /**
  * @see #lookBack
  */
-final void addTokenToLookBack(int newToken) {
-	// ignore whitespace and comments
+final void addTokenToLookBack(TerminalToken newToken) {
 	switch (newToken) {
 		case TokenNameWHITESPACE:
 		case TokenNameCOMMENT_LINE:
 		case TokenNameCOMMENT_BLOCK:
 		case TokenNameCOMMENT_JAVADOC:
 			return;
+		default:
+			break;
+	}
+	if (newToken == TokenNamecase)
+		this.scanningSwitchLabel = true;
+	else if (newToken == TokenNameCaseArrow)
+		this.scanningSwitchLabel = false;
+	else if (this.scanningSwitchLabel && this.lookBack[1] == TokenNameCOLON) {
+		if (this.activeParser == null || this.activeParser.automatonWillShift(TokenNamecase))
+			this.scanningSwitchLabel = false;
 	}
 	this.lookBack[0] = this.lookBack[1];
 	this.lookBack[1] = newToken;
@@ -2920,12 +3108,6 @@ protected final void scanEscapeCharacter() throws InvalidInputException {
 		case '\'' :
 			this.currentCharacter = '\'';
 			break;
-		case '{' :
-			if (JavaFeature.STRING_TEMPLATES.isSupported(this.sourceLevel, this.previewEnabled)) {
-				this.currentCharacter = '{';
-				break;
-			}
-			throw invalidEscape();
 		case 's' :
 			if (this.sourceLevel < ClassFileConstants.JDK15) {
 				throw invalidEscape();
@@ -2976,7 +3158,7 @@ protected final void scanEscapeCharacter() throws InvalidInputException {
 	}
 }
 
-public int scanIdentifierOrKeywordWithBoundCheck() {
+public TerminalToken scanIdentifierOrKeywordWithBoundCheck() {
 	//test keywords
 
 	//first dispatch on the first char.
@@ -3038,7 +3220,7 @@ public int scanIdentifierOrKeywordWithBoundCheck() {
 
 	return internalScanIdentifierOrKeyword(index, length, data);
 }
-public int scanIdentifierOrKeyword() {
+public TerminalToken scanIdentifierOrKeyword() {
 	//test keywords
 
 	//first dispatch on the first char.
@@ -3109,7 +3291,7 @@ public int scanIdentifierOrKeyword() {
 
 	return internalScanIdentifierOrKeyword(index, length, data);
 }
-private int internalScanIdentifierOrKeyword(int index, int length, char[] data) {
+private TerminalToken internalScanIdentifierOrKeyword(int index, int length, char[] data) {
 	switch (data[index]) {
 		case 'a' :
 			switch(length) {
@@ -3131,13 +3313,8 @@ private int internalScanIdentifierOrKeyword(int index, int length, char[] data) 
 						&& (data[++index] == 'e')
 						&& (data[++index] == 'r')
 						&& (data[++index] == 't')) {
-							if (this.sourceLevel >= ClassFileConstants.JDK1_4) {
-								this.containsAssertKeyword = true;
-								return TokenNameassert;
-							} else {
-								this.useAssertAsAnIndentifier = true;
-								return TokenNameIdentifier;
-							}
+							this.containsAssertKeyword = true;
+							return TokenNameassert;
 						} else {
 							return TokenNameIdentifier;
 						}
@@ -3263,12 +3440,7 @@ private int internalScanIdentifierOrKeyword(int index, int length, char[] data) 
 					} else if ((data[index] == 'n')
 							&& (data[++index] == 'u')
 							&& (data[++index] == 'm')) {
-						if (this.sourceLevel >= ClassFileConstants.JDK1_5) {
-							return TokenNameenum;
-						} else {
-							this.useEnumAsAnIndentifier = true;
-							return TokenNameIdentifier;
-						}
+						return TokenNameenum;
 					}
 					return TokenNameIdentifier;
 				case 7 :
@@ -3360,10 +3532,14 @@ private int internalScanIdentifierOrKeyword(int index, int length, char[] data) 
 						&& (data[++index] == 'p')
 						&& (data[++index] == 'o')
 						&& (data[++index] == 'r')
-						&& (data[++index] == 't'))
+						&& (data[++index] == 't')) {
+						// initialize scanContext, because we need disambiguation when the next token is 'module':
+						if (this.scanContext == null || this.scanContext == ScanContext.INACTIVE)
+							this.scanContext = ScanContext.EXPECTING_IDENTIFIER;
 						return TokenNameimport;
-					else
+					} else {
 						return TokenNameIdentifier;
+					}
 				case 9 :
 					if ((data[++index] == 'n')
 						&& (data[++index] == 't')
@@ -3420,7 +3596,7 @@ private int internalScanIdentifierOrKeyword(int index, int length, char[] data) 
 		case 'm': //module
 			switch (length) {
 				case 6 :
-					if (areRestrictedModuleKeywordsActive()
+					if ((areRestrictedModuleKeywordsActive()) // JEP 467: import module
 						&& (data[++index] == 'o')
 						&& (data[++index] == 'd')
 						&& (data[++index] == 'u')
@@ -3438,10 +3614,28 @@ private int internalScanIdentifierOrKeyword(int index, int length, char[] data) 
 				case 3 :
 					if ((data[++index] == 'e') && (data[++index] == 'w'))
 						return TokenNamenew;
-					else {
-						int token = checkFor_KeyWord(index - 1, length, data);
-						return token != TokenNameNotAToken ? token : TokenNameIdentifier;
-					}
+					else if (data == this.source && (data.length >= index + 10) // "non-sealed".length();  not handling unicode as of now in non-sealed
+							&& (data[index] == 'o')
+							&& (data[++index] == 'n')
+							&& (data[++index] == '-')
+							&& (data[++index] == 's')
+							&& (data[++index] == 'e')
+							&& (data[++index] == 'a')
+							&& (data[++index] == 'l')
+							&& (data[++index] == 'e')
+							&& (data[++index] == 'd')
+							&& !ScannerHelper.isJavaIdentifierPart(data[++index])) {
+								this.currentPosition += 7;
+								TerminalToken t = disambiguatesRestrictedIdentifierWithLookAhead(TokenNamenon_sealed);
+								if (t == TokenNamenon_sealed) {
+									return TokenNamenon_sealed;
+								} else {
+									this.currentPosition -= 7;
+									return TokenNameIdentifier;
+								}
+
+					} else
+						return TokenNameIdentifier;
 				case 4 :
 					if ((data[++index] == 'u') && (data[++index] == 'l') && (data[++index] == 'l'))
 						return TokenNamenull;
@@ -3514,9 +3708,9 @@ private int internalScanIdentifierOrKeyword(int index, int length, char[] data) 
 								&& (data[++index] == 'i')
 								&& (data[++index] == 't')
 								&& (data[++index] == 's')) {
-							return disambiguatedRestrictedIdentifierpermits(TokenNameRestrictedIdentifierpermits);
+								return disambiguatesRestrictedIdentifierWithLookAhead(TokenNameRestrictedIdentifierpermits);
 							} else
-							return TokenNameIdentifier;
+								return TokenNameIdentifier;
 					}
 				case 8 :
 					if (areRestrictedModuleKeywordsActive()
@@ -3560,7 +3754,7 @@ private int internalScanIdentifierOrKeyword(int index, int length, char[] data) 
 							&& (data[++index] == 'o')
 							&& (data[++index] == 'r')
 							&& (data[++index] == 'd'))
-								return disambiguatedRestrictedIdentifierrecord(TokenNameRestrictedIdentifierrecord);
+								return disambiguateRecord();
 					}
 					return TokenNameIdentifier;
 				case 8:
@@ -3616,7 +3810,7 @@ private int internalScanIdentifierOrKeyword(int index, int length, char[] data) 
 							&& (data[++index] == 'l')
 							&& (data[++index] == 'e')
 							&& (data[++index] == 'd')) {
-								return disambiguatedRestrictedIdentifiersealed(TokenNameRestrictedIdentifiersealed);
+								return disambiguatesRestrictedIdentifierWithLookAhead(TokenNameRestrictedIdentifiersealed);
 						} else
 							return TokenNameIdentifier;
 				case 8 :
@@ -3762,7 +3956,7 @@ private int internalScanIdentifierOrKeyword(int index, int length, char[] data) 
 					else if ((data[++index] == 'h')
 							&& (data[++index] == 'e')
 							&& (data[++index] == 'n'))
-							return disambiguatedRestrictedIdentifierWhen(TokenNameRestrictedIdentifierWhen);
+							return disambiguateWhen();
 					else
 						return TokenNameIdentifier;
 				case 5 :
@@ -3788,7 +3982,7 @@ private int internalScanIdentifierOrKeyword(int index, int length, char[] data) 
 						&& (data[++index] == 'e')
 						&& (data[++index] == 'l')
 						&& (data[++index] == 'd'))
-						return disambiguatedRestrictedIdentifierYield(TokenNameRestrictedIdentifierYield);
+						return disambiguateYield();
 					//$FALL-THROUGH$
 				default :
 					return TokenNameIdentifier;
@@ -3799,26 +3993,7 @@ private int internalScanIdentifierOrKeyword(int index, int length, char[] data) 
 	}
 }
 
-
-private int checkFor_KeyWord(int index, int length, char[] data) {
-	if (this._Keywords == null) {
-		this._Keywords = new HashMap<>(0);
-		if (JavaFeature.RECORDS.isSupported(this.complianceLevel, this.previewEnabled)) {
-			this._Keywords.put("non-sealed", TerminalTokens.TokenNamenon_sealed); //$NON-NLS-1$
-		}
-	}
-	for (String key : this._Keywords.keySet()) {
-		if (CharOperation.prefixEquals(key.toCharArray(), data, true /* isCaseSensitive */, index)) {
-			this.currentPosition = this.currentPosition - length + key.length();
-			if (this.currentPosition < this.eofPosition)
-				this.currentCharacter = data[this.currentPosition];
-			return this._Keywords.get(key);
-		}
-	}
-	return TokenNameNotAToken;
-}
-
-public int scanNumber(boolean dotPrefix) throws InvalidInputException {
+public TerminalToken scanNumber(boolean dotPrefix) throws InvalidInputException {
 
 	//when entering this method the currentCharacter is the first
 	//digit of the number. It may be preceeded by a '.' when
@@ -3843,9 +4018,6 @@ public int scanNumber(boolean dotPrefix) throws InvalidInputException {
 				consumeDigits(16, true);
 				end = this.currentPosition;
 				if (hasNoDigitsBeforeDot && end == start) {
-					if (this.sourceLevel < ClassFileConstants.JDK1_5) {
-						throw illegalHexaLiteral();
-					}
 					throw invalidHexa();
 				}
 
@@ -3873,9 +4045,6 @@ public int scanNumber(boolean dotPrefix) throws InvalidInputException {
 						}
 					}
 					if (!ScannerHelper.isDigit(this.currentCharacter)) {
-						if (this.sourceLevel < ClassFileConstants.JDK1_5) {
-							throw illegalHexaLiteral();
-						}
 						if (this.currentCharacter == '_') {
 							// wrongly place '_'
 							consumeDigits(10);
@@ -3885,38 +4054,20 @@ public int scanNumber(boolean dotPrefix) throws InvalidInputException {
 					}
 					consumeDigits(10);
 					if (getNextChar('f', 'F') >= 0) {
-						if (this.sourceLevel < ClassFileConstants.JDK1_5) {
-							throw illegalHexaLiteral();
-						}
 						return TokenNameFloatingPointLiteral;
 					}
 					if (getNextChar('d', 'D') >= 0) {
-						if (this.sourceLevel < ClassFileConstants.JDK1_5) {
-							throw illegalHexaLiteral();
-						}
 						return TokenNameDoubleLiteral;
 					}
 					if (getNextChar('l', 'L') >= 0) {
-						if (this.sourceLevel < ClassFileConstants.JDK1_5) {
-							throw illegalHexaLiteral();
-						}
 						throw invalidHexa();
-					}
-					if (this.sourceLevel < ClassFileConstants.JDK1_5) {
-						throw illegalHexaLiteral();
 					}
 					return TokenNameDoubleLiteral;
 				} else {
-					if (this.sourceLevel < ClassFileConstants.JDK1_5) {
-						throw illegalHexaLiteral();
-					}
 					throw invalidHexa();
 				}
 			} else if (getNextChar('p', 'P') >= 0) { // consume next character
 				if (end == start) { // Has no digits before exponent
-					if (this.sourceLevel < ClassFileConstants.JDK1_5) {
-						throw illegalHexaLiteral();
-					}
 					throw invalidHexa();
 				}
 				this.unicodeAsBackSlash = false;
@@ -3942,9 +4093,6 @@ public int scanNumber(boolean dotPrefix) throws InvalidInputException {
 					}
 				}
 				if (!ScannerHelper.isDigit(this.currentCharacter)) {
-					if (this.sourceLevel < ClassFileConstants.JDK1_5) {
-						throw illegalHexaLiteral();
-					}
 					if (this.currentCharacter == '_') {
 						// wrongly place '_'
 						consumeDigits(10);
@@ -3954,25 +4102,13 @@ public int scanNumber(boolean dotPrefix) throws InvalidInputException {
 				}
 				consumeDigits(10);
 				if (getNextChar('f', 'F') >= 0) {
-					if (this.sourceLevel < ClassFileConstants.JDK1_5) {
-						throw illegalHexaLiteral();
-					}
 					return TokenNameFloatingPointLiteral;
 				}
 				if (getNextChar('d', 'D') >= 0) {
-					if (this.sourceLevel < ClassFileConstants.JDK1_5) {
-						throw illegalHexaLiteral();
-					}
 					return TokenNameDoubleLiteral;
 				}
 				if (getNextChar('l', 'L') >= 0) {
-					if (this.sourceLevel < ClassFileConstants.JDK1_5) {
-						throw illegalHexaLiteral();
-					}
 					throw invalidHexa();
-				}
-				if (this.sourceLevel < ClassFileConstants.JDK1_5) {
-					throw illegalHexaLiteral();
 				}
 				return TokenNameDoubleLiteral;
 			} else {
@@ -3985,19 +4121,10 @@ public int scanNumber(boolean dotPrefix) throws InvalidInputException {
 			consumeDigits(2, true);
 			int end = this.currentPosition;
 			if (end == start) {
-				if (this.sourceLevel < ClassFileConstants.JDK1_7) {
-					throw invalidBinaryLiteral();
-				}
 				throw invalidBinary();
 			}
 			if (getNextChar('l', 'L') >= 0) {
-				if (this.sourceLevel < ClassFileConstants.JDK1_7) {
-					throw invalidBinaryLiteral();
-				}
 				return TokenNameLongLiteral;
-			}
-			if (this.sourceLevel < ClassFileConstants.JDK1_7) {
-				throw invalidBinaryLiteral();
 			}
 			return TokenNameIntegerLiteral;
 		}
@@ -4152,7 +4279,6 @@ public final void setSource(char[] sourceString){
 	this.containsAssertKeyword = false;
 	this.linePtr = -1;
 	this.scanContext = null;
-	this.yieldColons = -1;
 	this.insideModuleInfo = false;
 }
 /*
@@ -4203,7 +4329,7 @@ public String toString() {
 	if (middleLength > -1) {
 		buffer.append(this.source, this.startPosition, middleLength);
 	}
-	if (this.nextToken != TerminalTokens.TokenNameNotAToken) {
+	if (this.nextToken != TerminalToken.TokenNameNotAToken) {
 		buffer.append("<-- Ends here [in pipeline " + toStringAction(this.nextToken) + "]\n===============================\n"); //$NON-NLS-1$ //$NON-NLS-2$
 	} else {
 		buffer.append("<-- Ends here\n===============================\n"); //$NON-NLS-1$
@@ -4213,7 +4339,7 @@ public String toString() {
 
 	return buffer.toString();
 }
-public String toStringAction(int act) {
+public String toStringAction(TerminalToken act) {
 	switch (act) {
 		case TokenNameIdentifier :
 			return "Identifier(" + new String(getCurrentTokenSource()) + ")"; //$NON-NLS-1$ //$NON-NLS-2$
@@ -4478,84 +4604,84 @@ public void unicodeStore(char character) {
 	this.withoutUnicodeBuffer[pos] = character;
 }
 
-public static boolean isIdentifier(int token) {
-	return token == TerminalTokens.TokenNameIdentifier;
+public static boolean isIdentifier(TerminalToken token) {
+	return token == TerminalToken.TokenNameIdentifier;
 }
 
-public static boolean isLiteral(int token) {
+public static boolean isLiteral(TerminalToken token) {
 	switch(token) {
-		case TerminalTokens.TokenNameIntegerLiteral:
-		case TerminalTokens.TokenNameLongLiteral:
-		case TerminalTokens.TokenNameFloatingPointLiteral:
-		case TerminalTokens.TokenNameDoubleLiteral:
-		case TerminalTokens.TokenNameStringLiteral:
-		case TerminalTokens.TokenNameTextBlock:
-		case TerminalTokens.TokenNameCharacterLiteral:
+		case TokenNameIntegerLiteral:
+		case TokenNameLongLiteral:
+		case TokenNameFloatingPointLiteral:
+		case TokenNameDoubleLiteral:
+		case TokenNameStringLiteral:
+		case TokenNameTextBlock:
+		case TokenNameCharacterLiteral:
 			return true;
 		default:
 			return false;
 	}
 }
 
-public static boolean isKeyword(int token) {
+public static boolean isKeyword(TerminalToken token) {
 	switch(token) {
-		case TerminalTokens.TokenNameabstract:
-		case TerminalTokens.TokenNameassert:
-		case TerminalTokens.TokenNamebyte:
-		case TerminalTokens.TokenNamebreak:
-		case TerminalTokens.TokenNameboolean:
-		case TerminalTokens.TokenNamecase:
-		case TerminalTokens.TokenNamechar:
-		case TerminalTokens.TokenNamecatch:
-		case TerminalTokens.TokenNameclass:
-		case TerminalTokens.TokenNamecontinue:
-		case TerminalTokens.TokenNamedo:
-		case TerminalTokens.TokenNamedouble:
-		case TerminalTokens.TokenNamedefault:
-		case TerminalTokens.TokenNameelse:
-		case TerminalTokens.TokenNameextends:
-		case TerminalTokens.TokenNamefor:
-		case TerminalTokens.TokenNamefinal:
-		case TerminalTokens.TokenNamefloat:
-		case TerminalTokens.TokenNamefalse:
-		case TerminalTokens.TokenNamefinally:
-		case TerminalTokens.TokenNameif:
-		case TerminalTokens.TokenNameint:
-		case TerminalTokens.TokenNameimport:
-		case TerminalTokens.TokenNameinterface:
-		case TerminalTokens.TokenNameimplements:
-		case TerminalTokens.TokenNameinstanceof:
-		case TerminalTokens.TokenNamelong:
-		case TerminalTokens.TokenNamenew:
-		case TerminalTokens.TokenNamenon_sealed:
-		case TerminalTokens.TokenNamenull:
-		case TerminalTokens.TokenNamenative:
-		case TerminalTokens.TokenNamepublic:
-		case TerminalTokens.TokenNamepackage:
-		case TerminalTokens.TokenNameprivate:
-		case TerminalTokens.TokenNameprotected:
-		case TerminalTokens.TokenNamereturn:
-		case TerminalTokens.TokenNameshort:
-		case TerminalTokens.TokenNamesuper:
-		case TerminalTokens.TokenNamestatic:
-		case TerminalTokens.TokenNameswitch:
-		case TerminalTokens.TokenNamestrictfp:
-		case TerminalTokens.TokenNamesynchronized:
-		case TerminalTokens.TokenNametry:
-		case TerminalTokens.TokenNamethis:
-		case TerminalTokens.TokenNametrue:
-		case TerminalTokens.TokenNamethrow:
-		case TerminalTokens.TokenNamethrows:
-		case TerminalTokens.TokenNametransient:
-		case TerminalTokens.TokenNamevoid:
-		case TerminalTokens.TokenNamevolatile:
-		case TerminalTokens.TokenNamewhile:
+		case TokenNameabstract:
+		case TokenNameassert:
+		case TokenNamebyte:
+		case TokenNamebreak:
+		case TokenNameboolean:
+		case TokenNamecase:
+		case TokenNamechar:
+		case TokenNamecatch:
+		case TokenNameclass:
+		case TokenNamecontinue:
+		case TokenNamedo:
+		case TokenNamedouble:
+		case TokenNamedefault:
+		case TokenNameelse:
+		case TokenNameextends:
+		case TokenNamefor:
+		case TokenNamefinal:
+		case TokenNamefloat:
+		case TokenNamefalse:
+		case TokenNamefinally:
+		case TokenNameif:
+		case TokenNameint:
+		case TokenNameimport:
+		case TokenNameinterface:
+		case TokenNameimplements:
+		case TokenNameinstanceof:
+		case TokenNamelong:
+		case TokenNamenew:
+		case TokenNamenull:
+		case TokenNamenative:
+		case TokenNamepublic:
+		case TokenNamepackage:
+		case TokenNameprivate:
+		case TokenNameprotected:
+		case TokenNamereturn:
+		case TokenNameshort:
+		case TokenNamesuper:
+		case TokenNamestatic:
+		case TokenNameswitch:
+		case TokenNamestrictfp:
+		case TokenNamesynchronized:
+		case TokenNametry:
+		case TokenNamethis:
+		case TokenNametrue:
+		case TokenNamethrow:
+		case TokenNamethrows:
+		case TokenNametransient:
+		case TokenNamevoid:
+		case TokenNamevolatile:
+		case TokenNamewhile:
 			return true;
-		case TerminalTokens.TokenNameRestrictedIdentifierYield:
-		case TerminalTokens.TokenNameRestrictedIdentifierrecord:
-		case TerminalTokens.TokenNameRestrictedIdentifiersealed:
-		case TerminalTokens.TokenNameRestrictedIdentifierpermits:
-		case TerminalTokens.TokenNameRestrictedIdentifierWhen:
+		case TokenNameRestrictedIdentifierYield:
+		case TokenNameRestrictedIdentifierrecord:
+		case TokenNameRestrictedIdentifiersealed:
+		case TokenNameRestrictedIdentifierpermits:
+		case TokenNameRestrictedIdentifierWhen:
+		case TokenNamenon_sealed:
 			// making explicit - not a (restricted) keyword but restricted identifier.
 			//$FALL-THROUGH$
 		default:
@@ -4572,8 +4698,8 @@ private static final class VanguardScanner extends Scanner {
 	}
 
 	@Override
-	public int getNextToken() throws InvalidInputException {
-		int token;
+	public TerminalToken getNextToken() throws InvalidInputException {
+		TerminalToken token;
 		if (this.nextToken != TokenNameNotAToken) {
 			token = this.nextToken;
 			this.nextToken = TokenNameNotAToken;
@@ -4583,20 +4709,14 @@ private static final class VanguardScanner extends Scanner {
 			this.scanContext = isInModuleDeclaration() ? ScanContext.EXPECTING_KEYWORD : ScanContext.INACTIVE;
 		}
 		token = getNextToken0();
-		updateCase(token);
 		if (areRestrictedModuleKeywordsActive()) {
 			if (isRestrictedKeyword(token))
 				token = disambiguatedRestrictedKeyword(token);
 			updateScanContext(token);
 		} else if (mayBeAtCasePattern(token)) {
-			token = disambiguateCasePattern(token, this);
-		} else if (token == TokenNameARROW  &&
-				mayBeAtCaseLabelExpr() &&  this.caseStartPosition < this.startPosition) {
-				// this.caseStartPosition > this.startPositionpossible on recovery - bother only about correct ones.
-				// add fake token of TokenNameCOLON, call vanguard on this modified source
-				// TODO: Inefficient method due to redoing of the same source, investigate alternate
-				// Can we do a dup of parsing/check the transition of the state?
-				token = disambiguateArrowWithCaseExpr(this, token);
+			token = disambiguateCasePattern(token);
+		} else if (token == TokenNameARROW) {
+				token = disambiguatedToken(token, this);
 		} else	if (token == TokenNameAT && atTypeAnnotation()) {
 			if (((VanguardParser) this.activeParser).currentGoal == Goal.LambdaParameterListGoal) {
 				token = disambiguatedToken(token, this);
@@ -4605,26 +4725,23 @@ private static final class VanguardScanner extends Scanner {
 			}
 		}
 		this.addTokenToLookBack(token);
-		this.multiCaseLabelComma = false;
 		return token == TokenNameEOF ? TokenNameNotAToken : token;
 	}
 }
 
 private static class Goal {
 
-	int first;      // steer the parser towards a single minded pursuit.
-	int [] follow;  // the definite terminal symbols that signal the successful reduction to goal.
-	int[] rules;
+	final TerminalToken first;      // steer the parser towards a single minded pursuit.
+	final TerminalToken [] follow;  // the definite terminal symbols that signal the successful reduction to goal.
+	final int[] rules;
 
 	static int LambdaParameterListRule = 0;
 	static int IntersectionCastRule = 0;
 	static int ReferenceExpressionRule = 0;
 	static int VarargTypeAnnotationsRule  = 0;
 	static int BlockStatementoptRule = 0;
-	static int YieldStatementRule = 0;
-	static int SwitchLabelCaseLhsRule = 0;
-	static int[] RestrictedIdentifierSealedRule;
-	static int[] RestrictedIdentifierPermitsRule;
+	static int[] ModifiersoptRules;
+	static int PermittedTypesRule;
 	static int[] PatternRules;
 
 	static Goal LambdaParameterListGoal;
@@ -4632,21 +4749,18 @@ private static class Goal {
 	static Goal VarargTypeAnnotationGoal;
 	static Goal ReferenceExpressionGoal;
 	static Goal BlockStatementoptGoal;
-	static Goal YieldStatementGoal;
-	static Goal SwitchLabelCaseLhsGoal;
-	static Goal RestrictedIdentifierSealedGoal;
-	static Goal RestrictedIdentifierPermitsGoal;
+	static Goal SealedModifierGoal;
+	static Goal PermittedTypesGoal;
 	static Goal PatternGoal;
 
-	static int[] RestrictedIdentifierSealedFollow =  { TokenNameclass, TokenNameinterface,
+	static TerminalToken[] SealedModifierFollow =  { TokenNameclass, TokenNameinterface,
 			TokenNameenum, TokenNameRestrictedIdentifierrecord };// Note: enum/record allowed as error flagging rules.
-	static int[] RestrictedIdentifierPermitsFollow =  { TokenNameLBRACE };
-	static int[] PatternCaseLabelFollow = {TokenNameCOLON, TokenNameARROW, TokenNameCOMMA, TokenNameBeginCaseExpr, TokenNameRestrictedIdentifierWhen};
+	static TerminalToken[] PermittedTypesFollow =  { TokenNameLBRACE };
+	static TerminalToken[] PatternCaseLabelFollow = {TokenNameCOLON, TokenNameARROW, TokenNameCOMMA, TokenNameCaseArrow, TokenNameRestrictedIdentifierWhen};
 
 	static {
 
-		List<Integer> ridSealed = new ArrayList<>(2);
-		List<Integer> ridPermits = new ArrayList<>();
+		List<Integer> modifiersOptStates = new ArrayList<>(2);
 		List<Integer> patternStates = new ArrayList<>();
 		for (int i = 1; i <= ParserBasicInformation.NUM_RULES; i++) {  // 0 == $acc
 			// TODO: Change to switch
@@ -4665,17 +4779,11 @@ private static class Goal {
 			if ("BlockStatementopt".equals(Parser.name[Parser.non_terminal_index[Parser.lhs[i]]])) //$NON-NLS-1$
 				BlockStatementoptRule = i;
 			else
-			if ("YieldStatement".equals(Parser.name[Parser.non_terminal_index[Parser.lhs[i]]])) //$NON-NLS-1$
-				YieldStatementRule = i;
-			else
 			if ("Modifiersopt".equals(Parser.name[Parser.non_terminal_index[Parser.lhs[i]]])) //$NON-NLS-1$
-				ridSealed.add(i);
+				modifiersOptStates.add(i);
 			else
-			if ("PermittedSubclasses".equals(Parser.name[Parser.non_terminal_index[Parser.lhs[i]]])) //$NON-NLS-1$
-				ridPermits.add(i);
-			else
-			if ("SwitchLabelCaseLhs".equals(Parser.name[Parser.non_terminal_index[Parser.lhs[i]]])) //$NON-NLS-1$
-				SwitchLabelCaseLhsRule = i;
+			if ("PermittedTypes".equals(Parser.name[Parser.non_terminal_index[Parser.lhs[i]]])) //$NON-NLS-1$
+				PermittedTypesRule = i;
 			else
 			if ("TypePattern".equals(Parser.name[Parser.non_terminal_index[Parser.lhs[i]]])) //$NON-NLS-1$
 				patternStates.add(i);
@@ -4683,42 +4791,36 @@ private static class Goal {
 			if ("Pattern".equals(Parser.name[Parser.non_terminal_index[Parser.lhs[i]]])) //$NON-NLS-1$
 				patternStates.add(i);
 			else
-			if ("ParenthesizedPattern".equals(Parser.name[Parser.non_terminal_index[Parser.lhs[i]]])) //$NON-NLS-1$
-				patternStates.add(i);
-			else
 			if ("RecordPattern".equals(Parser.name[Parser.non_terminal_index[Parser.lhs[i]]])) //$NON-NLS-1$
 				patternStates.add(i);
 		}
-		RestrictedIdentifierSealedRule = ridSealed.stream().mapToInt(Integer :: intValue).toArray(); // overkill but future-proof
-		RestrictedIdentifierPermitsRule = ridPermits.stream().mapToInt(Integer :: intValue).toArray();
+		ModifiersoptRules = modifiersOptStates.stream().mapToInt(Integer :: intValue).toArray(); // overkill but future-proof
 		PatternRules = patternStates.stream().mapToInt(Integer :: intValue).toArray();
 
-		LambdaParameterListGoal =  new Goal(TokenNameARROW, new int[] { TokenNameARROW }, LambdaParameterListRule);
+		LambdaParameterListGoal =  new Goal(TokenNameARROW, new TerminalToken[] { TokenNameARROW }, LambdaParameterListRule);
 		IntersectionCastGoal =     new Goal(TokenNameLPAREN, followSetOfCast(), IntersectionCastRule);
-		VarargTypeAnnotationGoal = new Goal(TokenNameAT, new int[] { TokenNameELLIPSIS }, VarargTypeAnnotationsRule);
-		ReferenceExpressionGoal =  new Goal(TokenNameLESS, new int[] { TokenNameCOLON_COLON }, ReferenceExpressionRule);
-		BlockStatementoptGoal =    new Goal(TokenNameLBRACE, new int [0], BlockStatementoptRule);
-		YieldStatementGoal =       new Goal(TokenNameARROW, new int [0], YieldStatementRule);
-		SwitchLabelCaseLhsGoal =   new Goal(TokenNameARROW, new int [0], SwitchLabelCaseLhsRule);
-		RestrictedIdentifierSealedGoal = new Goal(TokenNameRestrictedIdentifiersealed, RestrictedIdentifierSealedFollow, RestrictedIdentifierSealedRule);
-		RestrictedIdentifierPermitsGoal = new Goal(TokenNameRestrictedIdentifierpermits, RestrictedIdentifierPermitsFollow, RestrictedIdentifierPermitsRule);
-		PatternGoal = new Goal(TokenNameBeginCaseElement, PatternCaseLabelFollow, PatternRules);
+		VarargTypeAnnotationGoal = new Goal(TokenNameAT, new TerminalToken[] { TokenNameELLIPSIS }, VarargTypeAnnotationsRule);
+		ReferenceExpressionGoal =  new Goal(TokenNameLESS, new TerminalToken[] { TokenNameCOLON_COLON }, ReferenceExpressionRule);
+		BlockStatementoptGoal =    new Goal(TokenNameLBRACE, new TerminalToken [0], BlockStatementoptRule);
+		SealedModifierGoal = new Goal(TokenNameRestrictedIdentifiersealed, SealedModifierFollow, ModifiersoptRules);
+		PermittedTypesGoal = new Goal(TokenNameRestrictedIdentifierpermits, PermittedTypesFollow, PermittedTypesRule);
+		PatternGoal = new Goal(TokenNameBeginCasePattern, PatternCaseLabelFollow, PatternRules);
 	}
 
 
-	Goal(int first, int [] follow, int rule) {
+	Goal(TerminalToken first, TerminalToken [] follow, int rule) {
 		this.first = first;
 		this.follow = follow;
 		this.rules = new int[] {rule};
 	}
 
-	Goal(int first, int [] follow, int[] rules) {
+	Goal(TerminalToken first, TerminalToken [] follow, int[] rules) {
 		this.first = first;
 		this.follow = follow;
 		this.rules = rules;
 	}
 
-	boolean hasBeenReached(int act, int token) {
+	boolean hasBeenReached(int act, TerminalToken token) {
 		/*
 		System.out.println("[Goal = " + Parser.name[Parser.non_terminal_index[Parser.lhs[act]]] + "]  " + "Saw: " + Parser.name[Parser.non_terminal_index[Parser.lhs[act]]] + "::" +  //$NON-NLS-1$//$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
 					Parser.name[Parser.terminal_index[token]]);
@@ -4741,8 +4843,8 @@ private static class Goal {
 		return false;
 	}
 
-	private static int [] followSetOfCast() {
-		return new int [] { TokenNameIdentifier, TokenNamenew, TokenNamesuper, TokenNamethis,
+	private static TerminalToken [] followSetOfCast() {
+		return new TerminalToken [] { TokenNameIdentifier, TokenNamenew, TokenNamesuper, TokenNamethis,
 				TokenNamefalse, TokenNametrue, TokenNamenull,
 				TokenNameIntegerLiteral, TokenNameLongLiteral, TokenNameFloatingPointLiteral, TokenNameDoubleLiteral, TokenNameCharacterLiteral, TokenNameStringLiteral, TokenNameTextBlock,
 				TokenNameNOT, TokenNameTWIDDLE, TokenNameLPAREN
@@ -4782,7 +4884,7 @@ private static class VanguardParser extends Parser {
 				}
 				this.stack[this.stateStackTop] = act;
 
-				act = Parser.tAction(act, this.currentToken);
+				act = Parser.tAction(act, this.currentToken.tokenNumber());
 				if (act == ERROR_ACTION) {
 					return FAILURE;
 				}
@@ -4814,7 +4916,7 @@ private static class VanguardParser extends Parser {
 					if (goal.hasBeenReached(act, this.currentToken))
 						return SUCCESS;
 					if (this.currentToken == TokenNameIdentifier) {
-						int reskw = TerminalTokens.getRestrictedKeyword(this.scanner.getCurrentIdentifierSource());
+						TerminalToken reskw = TerminalToken.getRestrictedKeyword(this.scanner.getCurrentIdentifierSource());
 						if (reskw != TokenNameNotAToken && goal.hasBeenReached(act, reskw))
 							return SUCCESS;
 					}
@@ -4857,7 +4959,7 @@ private class ModuleScanContextDetector extends VanguardParser {
 			this.options.enablePreviewFeatures /*isPreviewEnabled*/)
 		{
 			@Override
-			void updateScanContext(int token) {
+			void updateScanContext(TerminalToken token) {
 				if (token != TokenNameEOF)
 					super.updateScanContext(token);
 			}
@@ -4878,7 +4980,7 @@ private class ModuleScanContextDetector extends VanguardParser {
 		goForCompilationUnit();
 		Goal goal = new Goal(TokenNamePLUS_PLUS, null, 0) {
 			@Override
-			boolean hasBeenReached(int act, int token) {
+			boolean hasBeenReached(int act, TerminalToken token) {
 				return token == TokenNameEOF;
 			}
 		};
@@ -4909,9 +5011,7 @@ private VanguardScanner getNewVanguardScanner() {
 	vs.resetTo(this.startPosition, this.eofPosition - 1, isInModuleDeclaration(), this.scanContext);
 	return vs;
 }
-protected final boolean mayBeAtCasePattern(int token) {
-	return (token == TokenNamecase || this.multiCaseLabelComma) && !isInModuleDeclaration();
-}
+
 protected final boolean maybeAtLambdaOrCast() { // Could the '(' we saw just now herald a lambda parameter list or a cast expression ? (the possible locations for both are identical.)
 
 	if (isInModuleDeclaration())
@@ -5009,9 +5109,9 @@ public void setActiveParser(ConflictedParser parser) {
 	if (parser != null) {
 		this.insideModuleInfo = parser.isParsingModuleDeclaration();
 	}
-	this.multiCaseLabelComma = false;
+	this.scanningSwitchLabel = false;
 }
-public static boolean isRestrictedKeyword(int token) {
+public static boolean isRestrictedKeyword(TerminalToken token) {
 	switch(token) {
 		case TokenNameopen:
 		case TokenNamemodule:
@@ -5042,38 +5142,38 @@ private boolean mayBeAtAnYieldStatement() {
 		case TokenNamedo:
 			return true;
 		case TokenNameCOLON:
-			return this.lookBack[0] == TokenNamedefault || this.yieldColons == 1;
+			return this.lookBack[0] == TokenNamedefault || (this.scanningSwitchLabel &&  (this.activeParser == null || this.activeParser.automatonWillShift(TokenNamecase)));
 		case TokenNameDOT:
 		case TokenNameARROW:
 		default:
 			return false;
 	}
 }
-private boolean mayBeAtASealedRestricedIdentifier(int restrictedIdentifier) {
-	if (isInModuleDeclaration())
-		return false;
-	switch (restrictedIdentifier) {
-		case TokenNameRestrictedIdentifiersealed:
-			break;
-		case TokenNameRestrictedIdentifierpermits:
-			break;
+TerminalToken disambiguateRecord() {
+	if (JavaFeature.RECORDS.isSupported(this.sourceLevel, this.previewEnabled) && !isInModuleDeclaration()) {
+		getVanguardParser();
+		this.vanguardScanner.resetTo(this.currentPosition, this.eofPosition - 1);
+		try {
+			if (this.vanguardScanner.getNextToken() == TokenNameIdentifier) {
+				TerminalToken lookAhead = this.vanguardScanner.getNextToken();
+				lookAhead = lookAhead == TokenNameLESS ? getNextTokenAfterTypeParameterHeader() : lookAhead;
+				if (lookAhead == TokenNameLPAREN || lookAhead == TokenNameLBRACE) // tolerate record X {} or record X<T> {} at this level, will be complained elsewhere.
+					return TokenNameRestrictedIdentifierrecord;
+			}
+		} catch (InvalidInputException e) {
+			if (e.getMessage().equals(INVALID_CHAR_IN_STRING)) {
+				//Ignore
+			} else {
+				e.printStackTrace(); // Shouldn't happen, but log the error
+			}
+		}
 	}
-	return true;
+	return TokenNameIdentifier;
 }
-int disambiguatedRestrictedIdentifierrecord(int restrictedIdentifierToken) {
-	// and here's the kludge
-	if (restrictedIdentifierToken != TokenNameRestrictedIdentifierrecord)
-		return restrictedIdentifierToken;
-	if (!JavaFeature.RECORDS.isSupported(this.complianceLevel, this.previewEnabled))
-		return TokenNameIdentifier;
-
-	return disambiguaterecordWithLookAhead() ?
-			restrictedIdentifierToken : TokenNameIdentifier;
-}
-private int getNextTokenAfterTypeParameterHeader() {
+private TerminalToken getNextTokenAfterTypeParameterHeader() {
 	int count = 1;
 	try {
-		int token;
+		TerminalToken token;
 		while ((token = this.vanguardScanner.getNextToken()) != TokenNameNotAToken) {
 			if (token == TokenNameEOF)
 				break;
@@ -5082,9 +5182,9 @@ private int getNextTokenAfterTypeParameterHeader() {
 			if (token == TokenNameGREATER)
 				--count;
 			if (token == TokenNameRIGHT_SHIFT)
-				count= count -2;
+				count = count - 2;
 			if (token == TokenNameUNSIGNED_RIGHT_SHIFT)
-				count= count -3;
+				count = count - 3;
 			if (count <= 0)
 				return this.vanguardScanner.getNextToken();
 		}
@@ -5098,138 +5198,80 @@ private int getNextTokenAfterTypeParameterHeader() {
 	}
 	return TokenNameEOF;
 }
-private boolean disambiguaterecordWithLookAhead() {
-	if (isInModuleDeclaration())
-		return false;
-	getVanguardParser();
-	this.vanguardScanner.resetTo(this.currentPosition, this.eofPosition - 1);
-	try {
-		int lookAhead1 = this.vanguardScanner.getNextToken();
-		if (lookAhead1 == TokenNameIdentifier) {
-			int lookAhead2 = this.vanguardScanner.getNextToken();
-			lookAhead2 = lookAhead2 == TokenNameLESS ? getNextTokenAfterTypeParameterHeader() : lookAhead2;
-			if (lookAhead2 == TokenNameLBRACE) {
-				// record X {} is considered a record (albeit illegal),
-				// This is so that we can issue an appropriate syntax error
-				return true;
-			}
-			return lookAhead2 == TokenNameLPAREN;
-		}
-	} catch (InvalidInputException e) {
-		if (e.getMessage().equals(INVALID_CHAR_IN_STRING)) {
-			//Ignore
-		} else {
-			// Shouldn't happen, but log the error
-			e.printStackTrace();
-		}
-	}
-	return false; // IIE event;
-}
-private boolean disambiguateYieldWithLookAhead() {
-	getVanguardParser();
-	this.vanguardScanner.resetTo(this.currentPosition, this.eofPosition - 1);
-	try {
-		int lookAhead1 = this.vanguardScanner.getNextToken();
-		switch (lookAhead1) {
-			case TokenNameEQUAL_EQUAL :
-			case TokenNameLESS_EQUAL :
-			case TokenNameGREATER_EQUAL :
-			case TokenNameNOT_EQUAL :
-			case TokenNameLEFT_SHIFT :
-			case TokenNameRIGHT_SHIFT :
-			case TokenNameUNSIGNED_RIGHT_SHIFT :
-			case TokenNamePLUS_EQUAL :
-			case TokenNameMINUS_EQUAL :
-			case TokenNameMULTIPLY_EQUAL :
-			case TokenNameDIVIDE_EQUAL :
-			case TokenNameAND_EQUAL :
-			case TokenNameOR_EQUAL :
-			case TokenNameXOR_EQUAL :
-			case TokenNameREMAINDER_EQUAL :
-			case TokenNameLEFT_SHIFT_EQUAL :
-			case TokenNameRIGHT_SHIFT_EQUAL :
-			case TokenNameUNSIGNED_RIGHT_SHIFT_EQUAL :
-			case TokenNameOR_OR :
-			case TokenNameAND_AND :
-			case TokenNameREMAINDER :
-			case TokenNameXOR :
-			case TokenNameAND :
-			case TokenNameMULTIPLY :
-			case TokenNameOR :
-			case TokenNameTWIDDLE :
-			case TokenNameDIVIDE :
-			case TokenNameGREATER :
-			case TokenNameLESS :
-			case TokenNameLBRACE :
-			case TokenNameRBRACE :
-			case TokenNameLBRACKET :
-			case TokenNameRBRACKET :
-			case TokenNameSEMICOLON :
-			case TokenNameQUESTION :
-			case TokenNameCOLON :
-			case TokenNameCOMMA :
-			case TokenNameDOT :
-			case TokenNameEQUAL :
-			case TokenNameAT :
-			case TokenNameELLIPSIS :
-			case TokenNameARROW :
-			case TokenNameCOLON_COLON :
-				return false;
-			case TokenNameMINUS_MINUS :
-			case TokenNamePLUS_PLUS :
-				int lookAhead2 = this.vanguardScanner.getNextToken();
-				return lookAhead2 == TokenNameIdentifier;
-			default : return true;
-		}
-	} catch (InvalidInputException e) {
-		if (e.getMessage().equals(INVALID_CHAR_IN_STRING)) {
-			//Ignore
-		} else {
-			// Shouldn't happen, but log the error
-			e.printStackTrace();
-		}
-	}
-	return false; // IIE event;
-}
-int disambiguatedRestrictedIdentifierpermits(int restrictedIdentifierToken) {
-	// and here's the kludge
-	if (restrictedIdentifierToken != TokenNameRestrictedIdentifierpermits)
-		return restrictedIdentifierToken;
-	if (!JavaFeature.RECORDS.isSupported(this.complianceLevel, this.previewEnabled))
-		return TokenNameIdentifier;
-
-	return disambiguatesRestrictedIdentifierWithLookAhead(this::mayBeAtASealedRestricedIdentifier,
-			restrictedIdentifierToken, Goal.RestrictedIdentifierPermitsGoal);
-}
-int disambiguatedRestrictedIdentifiersealed(int restrictedIdentifierToken) {
-	// and here's the kludge
-	if (restrictedIdentifierToken != TokenNameRestrictedIdentifiersealed)
-		return restrictedIdentifierToken;
-	if (!JavaFeature.RECORDS.isSupported(this.complianceLevel, this.previewEnabled))
-		return TokenNameIdentifier;
-
-	return disambiguatesRestrictedIdentifierWithLookAhead(this::mayBeAtASealedRestricedIdentifier,
-			restrictedIdentifierToken, Goal.RestrictedIdentifierSealedGoal);
-}
-int disambiguatedRestrictedIdentifierWhen(int restrictedIdentifierToken) {
-	// and here's the kludge
-	if (restrictedIdentifierToken != TokenNameRestrictedIdentifierWhen)
-		return restrictedIdentifierToken;
+TerminalToken disambiguateWhen() {
 	return this.activeParser == null || !this.activeParser.automatonWillShift(TokenNameRestrictedIdentifierWhen) ?
 					TokenNameIdentifier : TokenNameRestrictedIdentifierWhen;
 }
-int disambiguatedRestrictedIdentifierYield(int restrictedIdentifierToken) {
-	// and here's the kludge
-	if (restrictedIdentifierToken != TokenNameRestrictedIdentifierYield)
-		return restrictedIdentifierToken;
-	if (this.sourceLevel < ClassFileConstants.JDK14)
+
+TerminalToken disambiguateYield() {
+	if (this.sourceLevel < ClassFileConstants.JDK14 || !mayBeAtAnYieldStatement())
 		return TokenNameIdentifier;
 
-	return mayBeAtAnYieldStatement() && disambiguateYieldWithLookAhead() ?
-			restrictedIdentifierToken : TokenNameIdentifier;
+	getVanguardParser();
+	this.vanguardScanner.resetTo(this.currentPosition, this.eofPosition - 1);
+	try {
+		switch (this.vanguardScanner.getNextToken()) {
+			case TokenNameEQUAL_EQUAL:
+			case TokenNameLESS_EQUAL:
+			case TokenNameGREATER_EQUAL:
+			case TokenNameNOT_EQUAL:
+			case TokenNameLEFT_SHIFT:
+			case TokenNameRIGHT_SHIFT:
+			case TokenNameUNSIGNED_RIGHT_SHIFT:
+			case TokenNamePLUS_EQUAL:
+			case TokenNameMINUS_EQUAL:
+			case TokenNameMULTIPLY_EQUAL:
+			case TokenNameDIVIDE_EQUAL:
+			case TokenNameAND_EQUAL:
+			case TokenNameOR_EQUAL:
+			case TokenNameXOR_EQUAL:
+			case TokenNameREMAINDER_EQUAL:
+			case TokenNameLEFT_SHIFT_EQUAL:
+			case TokenNameRIGHT_SHIFT_EQUAL:
+			case TokenNameUNSIGNED_RIGHT_SHIFT_EQUAL:
+			case TokenNameOR_OR:
+			case TokenNameAND_AND:
+			case TokenNameREMAINDER:
+			case TokenNameXOR:
+			case TokenNameAND:
+			case TokenNameMULTIPLY:
+			case TokenNameOR:
+			case TokenNameDIVIDE:
+			case TokenNameGREATER:
+			case TokenNameLESS:
+			case TokenNameLBRACE:
+			case TokenNameRBRACE:
+			case TokenNameLBRACKET:
+			case TokenNameRBRACKET:
+			case TokenNameSEMICOLON:
+			case TokenNameQUESTION:
+			case TokenNameCOLON:
+			case TokenNameCOMMA:
+			case TokenNameDOT:
+			case TokenNameEQUAL:
+			case TokenNameAT:
+			case TokenNameELLIPSIS:
+			case TokenNameARROW:
+			case TokenNameCOLON_COLON:
+				return TokenNameIdentifier;
+			case TokenNameMINUS_MINUS:
+			case TokenNamePLUS_PLUS:
+				return this.vanguardScanner.getNextToken() == TokenNameIdentifier ? TokenNameRestrictedIdentifierYield : TokenNameIdentifier;
+			default:
+				return TokenNameRestrictedIdentifierYield;
+		}
+	} catch (InvalidInputException e) {
+		if (e.getMessage().equals(INVALID_CHAR_IN_STRING)) {
+			// Ignore
+		} else {
+			// Shouldn't happen, but log the error
+			e.printStackTrace();
+		}
+	}
+	return TokenNameIdentifier; // IIE event;
 }
-int disambiguatedRestrictedKeyword(int restrictedKeywordToken) {
-	int token = restrictedKeywordToken;
+TerminalToken disambiguatedRestrictedKeyword(TerminalToken restrictedKeywordToken) {
+	TerminalToken token = restrictedKeywordToken;
 	if (this.scanContext == ScanContext.EXPECTING_IDENTIFIER)
 		return TokenNameIdentifier;
 
@@ -5238,19 +5280,23 @@ int disambiguatedRestrictedKeyword(int restrictedKeywordToken) {
 			if (this.scanContext != ScanContext.AFTER_REQUIRES) {
 				token = TokenNameIdentifier;
 			} else {
-				getVanguardParser();
-				this.vanguardScanner.resetTo(this.currentPosition, this.eofPosition - 1, true, ScanContext.EXPECTING_IDENTIFIER);
-				try {
-					int lookAhead = this.vanguardScanner.getNextToken();
-					if (lookAhead == TokenNameSEMICOLON)
+				if (lookAhead(true, ScanContext.EXPECTING_IDENTIFIER) == TokenNameSEMICOLON)
+					token = TokenNameIdentifier;
+			}
+			break;
+		case TokenNamemodule:
+			switch (this.scanContext) {
+				case EXPECTING_KEYWORD:
+					break;
+				case AFTER_IMPORT:
+					if (lookAhead(true, ScanContext.EXPECTING_IDENTIFIER) == TokenNameDOT)
 						token = TokenNameIdentifier;
-				} catch (InvalidInputException e) {
-					//
-				}
+					break;
+				default:
+					token = TokenNameIdentifier;
 			}
 			break;
 		case TokenNameopen:
-		case TokenNamemodule:
 		case TokenNameexports:
 		case TokenNameopens:
 		case TokenNamerequires:
@@ -5262,41 +5308,59 @@ int disambiguatedRestrictedKeyword(int restrictedKeywordToken) {
 				token = TokenNameIdentifier;
 			}
 			break;
+		default:
+			break;
 	}
 	return token;
 }
-int disambiguatesRestrictedIdentifierWithLookAhead(Predicate<Integer> checkPrecondition, int restrictedIdentifierToken, Goal goal) {
-	if (checkPrecondition.test(restrictedIdentifierToken)) {
-		VanguardParser vp = getNewVanguardParser();
-		VanguardScanner vs = (VanguardScanner) vp.scanner;
-		vs.resetTo(this.currentPosition, this.eofPosition - 1);
-		if (vp.parse(goal) == VanguardParser.SUCCESS)
-			return restrictedIdentifierToken;
+TerminalToken lookAhead(boolean isModuleInfo, ScanContext context) {
+	getVanguardParser();
+	this.vanguardScanner.resetTo(this.currentPosition, this.eofPosition - 1, isModuleInfo, context);
+	try {
+		return this.vanguardScanner.getNextToken();
+	} catch (InvalidInputException e) {
+		return TokenNameNotAToken;
 	}
+}
+// TODO: Centralize all non-module contextual keyword recognition here. ATM, we handle sealed type related tokens.
+TerminalToken disambiguatesRestrictedIdentifierWithLookAhead(TerminalToken restrictedIdentifierToken) {
+	if (isInModuleDeclaration())
+		return TokenNameIdentifier;
+
+	Goal goal;
+	switch (restrictedIdentifierToken) {
+		case TokenNameRestrictedIdentifiersealed:
+		case TokenNamenon_sealed:
+			if (this.sourceLevel < ClassFileConstants.JDK17)
+				return TokenNameIdentifier;
+			goal = Goal.SealedModifierGoal;
+			break;
+		case TokenNameRestrictedIdentifierpermits:
+			if (this.sourceLevel < ClassFileConstants.JDK17)
+				return TokenNameIdentifier;
+			goal = Goal.PermittedTypesGoal;
+			break;
+		default:
+			throw new UnsupportedOperationException("Unhandled contextual keyword"); //$NON-NLS-1$
+	}
+
+	VanguardParser vp = getNewVanguardParser();
+	VanguardScanner vs = (VanguardScanner) vp.scanner;
+	vs.resetTo(this.currentPosition, this.eofPosition - 1);
+	if (vp.parse(goal) == VanguardParser.SUCCESS)
+		return restrictedIdentifierToken;
+
 	return TokenNameIdentifier;
 }
 
-private VanguardScanner getNewVanguardScanner(char[] src) {
-	VanguardScanner vs = new VanguardScanner(this.sourceLevel, this.complianceLevel, this.previewEnabled);
-	vs.setSource(src);
-	vs.resetTo(0, src.length, isInModuleDeclaration(), this.scanContext);
-	return vs;
-}
-private VanguardParser getNewVanguardParser(char[] src) {
-	VanguardScanner vs = getNewVanguardScanner(src);
-	VanguardParser vp = new VanguardParser(vs);
-	vs.setActiveParser(vp);
-	return vp;
-}
-int disambiguatedToken(int token, Scanner scanner) {
+TerminalToken disambiguatedToken(TerminalToken token, Scanner scanner) {
 	final VanguardParser parser = getVanguardParser();
-	parser.scanner.caseStartPosition = this.caseStartPosition;
-	if (token == TokenNameARROW  &&  mayBeAtCaseLabelExpr() &&  scanner.caseStartPosition < scanner.startPosition) {
-		// this.caseStartPosition > this.startPositionpossible on recovery - bother only about correct ones.
-		// add fake token of TokenNameCOLON, call vanguard on this modified source
-		// TODO: Inefficient method due to redoing of the same source, investigate alternate
-		// Can we do a dup of parsing/check the transition of the state?
-		return disambiguateArrowWithCaseExpr(scanner, token);
+	if (token == TokenNameARROW) {
+		if (this.lookBack[1] == TokenNamedefault)
+			return TokenNameCaseArrow;
+		if (this.activeParser == null || !this.activeParser.automatonWillShift(TokenNameCaseArrow))
+			return TokenNameARROW;
+		return TokenNameCaseArrow;
 	} else	if (token == TokenNameLPAREN  && maybeAtLambdaOrCast()) {
 		if (parser.parse(Goal.LambdaParameterListGoal) == VanguardParser.SUCCESS) {
 			scanner.nextToken = TokenNameLPAREN;
@@ -5325,42 +5389,27 @@ int disambiguatedToken(int token, Scanner scanner) {
 	return token;
 }
 
-protected int disambiguateArrowWithCaseExpr(Scanner scanner, int retToken) {
-	char[] nSource = CharOperation.append(Arrays.copyOfRange(scanner.source, scanner.caseStartPosition, scanner.startPosition), ':');
-	VanguardParser vp = getNewVanguardParser(nSource);
-	if (vp.parse(Goal.SwitchLabelCaseLhsGoal) == VanguardParser.SUCCESS) {
-		scanner.nextToken = TokenNameARROW;
-		retToken = TokenNameBeginCaseExpr;
-//		scanner.caseStartPosition = scanner.caseStartStack.isEmpty() ? -1 : scanner.caseStartStack.pop();
-	}
-	return retToken;
+public boolean atMultiCaseComma() {
+	return this.scanningSwitchLabel && this.lookBack[1] == TokenNameCOMMA && (this.activeParser == null || this.activeParser.automatonWillShift(TokenNameBeginCasePattern));
 }
-/*
- * Assumption: mayBeAtCasePattern(token) is true before calling this method.
- */
-int disambiguateCasePattern(int token, Scanner scanner) {
+
+protected final boolean mayBeAtCasePattern(TerminalToken token) {
+	return token == TokenNamecase || atMultiCaseComma();
+}
+
+TerminalToken disambiguateCasePattern(TerminalToken token) {
 	int delta = token == TokenNamecase ? 4 : 0; // 4 for case.
 	final VanguardParser parser = getNewVanguardParser();
 	parser.scanner.resetTo(parser.scanner.currentPosition + delta, parser.scanner.eofPosition);
-	parser.scanner.caseStartPosition = this.caseStartPosition;
 	if (parser.parse(Goal.PatternGoal) == VanguardParser.SUCCESS) {
 		if (token == TokenNamecase) {
-			scanner.nextToken = TokenNameBeginCaseElement;
+			this.nextToken = TokenNameBeginCasePattern;
 		} else {
-			scanner.nextToken = token;
-			token = TokenNameBeginCaseElement;
+			this.nextToken = token;
+			token = TokenNameBeginCasePattern;
 		}
 	}
 	return token;
-}
-
-protected boolean mayBeAtCaseLabelExpr() {
-	if (isInModuleDeclaration() || this.caseStartPosition <= 0)
-		return false;
-	if (this.lookBack[1] == TokenNamedefault) {
-		return this.lookBack[0] == TerminalTokens.TokenNamecase || this.lookBack[0] == TerminalTokens.TokenNameCOMMA;
-	}
-	return true;
 }
 
 protected boolean isAtAssistIdentifier() {
@@ -5368,9 +5417,9 @@ protected boolean isAtAssistIdentifier() {
 }
 
 // Position the scanner at the next block statement and return the start token. We recognize empty statements.
-public int fastForward(Statement unused) {
+public TerminalToken fastForward(Statement unused) {
 
-	int token;
+	TerminalToken token;
 
 	while (true) {
 		try {
@@ -5444,7 +5493,7 @@ public int fastForward(Statement unused) {
 			case TokenNameLBRACE:
 			case TokenNameAT:
 			case TokenNameBeginLambda:
-			case TokenNameBeginCaseExpr:
+			case TokenNameCaseArrow:
 			case TokenNameAT308:
 			case TokenNameRestrictedIdentifierYield: // can be in FOLLOW of Block
 				if(getVanguardParser().parse(Goal.BlockStatementoptGoal) == VanguardParser.SUCCESS)
@@ -5463,7 +5512,7 @@ public int fastForward(Statement unused) {
 }
 
 /** Overridable hook, to allow CompletionScanner to hide a faked identifier token. */
-protected int getNextNotFakedToken() throws InvalidInputException {
+protected TerminalToken getNextNotFakedToken() throws InvalidInputException {
 	return getNextToken();
 }
 
@@ -5497,9 +5546,6 @@ protected static InvalidInputException invalidEof() {
 protected static InvalidInputException invalidUnderscore() {
 	return new InvalidInputException(INVALID_UNDERSCORE);
 }
-protected static InvalidInputException invalidUnderscoresInLiterals() {
-	return new InvalidInputException(UNDERSCORES_IN_LITERALS_NOT_BELOW_17);
-}
 protected static InvalidInputException invalidEscape() {
 	return new InvalidInputException(INVALID_ESCAPE);
 }
@@ -5512,16 +5558,35 @@ protected static InvalidInputException illegalHexaLiteral() {
 protected static InvalidInputException invalidFloat() {
 	return new InvalidInputException(INVALID_FLOAT);
 }
-protected static InvalidInputException invalidBinaryLiteral() {
-	return new InvalidInputException(BINARY_LITERAL_NOT_BELOW_17);
-}
 protected static InvalidInputException invalidBinary() {
 	return new InvalidInputException(INVALID_BINARY);
 }
-public static InvalidInputException invalidToken(int token) {
-	return new InvalidInputException("Unknown token (check Scanner/TerminalTokens): " + token); //$NON-NLS-1$
+public static InvalidInputException invalidToken(TerminalToken token) {
+	return new InvalidInputException("Unknown token (check Scanner/TerminalToken): " + token); //$NON-NLS-1$
 }
 public static InvalidInputException invalidInput() {
 	return new InvalidInputException();
 }
+
+public void copyCommentInfo(int to, int from) {
+	this.commentStarts[to] = this.commentStarts[from];
+	this.commentStops[to] = this.commentStops[from];
+	this.commentTagStarts[to] = this.commentTagStarts[from];
+	this.commentIsMarkdown[to] = this.commentIsMarkdown[from];
+}
+
+public void copyAllCommentInfo(int from, int to, int length) {
+	System.arraycopy(this.commentStarts, from, this.commentStarts, to, length);
+	System.arraycopy(this.commentStops, from, this.commentStops, to, length);
+	System.arraycopy(this.commentTagStarts, from, this.commentTagStarts, to, length);
+	System.arraycopy(this.commentIsMarkdown, from, this.commentIsMarkdown, 0, length);
+}
+
+protected void growCommentInfoArrays(int length, int newLength) {
+	System.arraycopy(this.commentStops, 0, this.commentStops = new int[newLength], 0, length);
+	System.arraycopy(this.commentStarts, 0, this.commentStarts = new int[newLength], 0, length);
+	System.arraycopy(this.commentIsMarkdown, 0, this.commentIsMarkdown = new boolean[newLength], 0, length);
+	System.arraycopy(this.commentTagStarts, 0, this.commentTagStarts = new int[newLength], 0, length);
+}
+
 }

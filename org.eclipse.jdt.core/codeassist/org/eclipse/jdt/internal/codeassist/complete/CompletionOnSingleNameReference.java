@@ -33,9 +33,14 @@ package org.eclipse.jdt.internal.codeassist.complete;
  * The source range of the completion node denotes the source range
  * which should be replaced by the completion.
  */
-
-import org.eclipse.jdt.internal.compiler.ast.*;
-import org.eclipse.jdt.internal.compiler.lookup.*;
+import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
+import org.eclipse.jdt.internal.compiler.impl.Constant;
+import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
+import org.eclipse.jdt.internal.compiler.lookup.MethodScope;
+import org.eclipse.jdt.internal.compiler.lookup.ProblemBinding;
+import org.eclipse.jdt.internal.compiler.lookup.ProblemReasons;
+import org.eclipse.jdt.internal.compiler.lookup.ProblemReferenceBinding;
+import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
 
 public class CompletionOnSingleNameReference extends SingleNameReference implements CompletionNode {
 
@@ -66,12 +71,14 @@ public class CompletionOnSingleNameReference extends SingleNameReference impleme
 	public TypeBinding resolveType(BlockScope scope) {
 		CompletionNodeFound exception;
 		if(scope instanceof MethodScope) {
-			exception = new CompletionNodeFound(this, scope, ((MethodScope)scope).insideTypeAnnotation);
+			exception = new CompletionNodeFound(this, scope, ((MethodScope)scope).insideTypeDeclarationAnnotations);
 		} else {
 			exception = new CompletionNodeFound(this, scope);
 		}
 		return exception.throwOrDeferAndReturn(() -> {
 			// probably not in the position to do useful resolution, just provide some bindings
+			// but perform minimal setup so downstream resolving doesn't throw exceptions:
+			this.constant = Constant.NotAConstant;
 			char[][] compoundName = new char[][] { this.token };
 			this.binding = new ProblemBinding(compoundName, ProblemReasons.NotFound);
 			return new ProblemReferenceBinding(compoundName, null, ProblemReasons.NotFound);

@@ -14,9 +14,7 @@
 package org.eclipse.jdt.core.tests.compiler.regression;
 
 import java.util.Map;
-
 import junit.framework.Test;
-
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 
@@ -29,7 +27,7 @@ static {
 	//TESTS_NAMES = new String[] {"testBug520874"};
 }
 public static Test suite() {
-	return buildMinimalComplianceTestSuite(testClass(), F_1_5);
+	return buildMinimalComplianceTestSuite(testClass(), FIRST_SUPPORTED_JAVA_VERSION);
 }
 @Override
 protected Map<String, String> getCompilerOptions() {
@@ -494,8 +492,6 @@ public void testBug520874b() {
 			"----------\n");
 }
 public void testBug520874c() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_8)
-		return; // Limit the new tests to newer levels
 	this.runNegativeTest(new String[] {
 			"cycle/X.java",
 			"package cycle;\n" +
@@ -526,8 +522,6 @@ public void testBug520874c() {
 			"----------\n");
 }
 public void testBug520874d() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_8)
-		return; // Limit the new tests to newer levels
 	this.runNegativeTest(new String[] {
 			"cycle/X.java",
 			"package cycle;\n" +
@@ -558,8 +552,6 @@ public void testBug520874d() {
 			"----------\n");
 }
 public void testBug520874e() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_8)
-		return; // Limit the new tests to newer levels
 	this.runNegativeTest(new String[] {
 			"cycle/X.java",
 			"package cycle;\n" +
@@ -589,8 +581,6 @@ public void testBug520874e() {
 			"----------\n");
 }
 public void testBug520874f() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_8)
-		return; // Limit the new tests to newer levels
 	this.runNegativeTest(new String[] {
 			"cycle/X.java",
 			"package cycle;\n" +
@@ -620,8 +610,6 @@ public void testBug520874f() {
 			"----------\n");
 }
 public void testBug520874g() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_8)
-		return; // Limit the new tests to newer levels
 	this.runNegativeTest(new String[] {
 			"cycle/X.java",
 			"package cycle;\n" +
@@ -651,8 +639,6 @@ public void testBug520874g() {
 			"----------\n");
 }
 public void testBug520874h() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_8)
-		return; // Limit the new tests to newer levels
 	this.runNegativeTest(new String[] {
 			"cycle/X.java",
 			"package cycle;\n" +
@@ -682,8 +668,6 @@ public void testBug520874h() {
 			"----------\n");
 }
 public void testBug520874i() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_8)
-		return; // Limit the new tests to newer levels
 	this.runNegativeTest(new String[] {
 			"cycle/X.java",
 			"package cycle;\n" +
@@ -740,7 +724,6 @@ public void testBug526681() {
 		"----------\n");
 }
 public void testBug527731() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_8) return; // uses diamond, 1.7-inference fails, only 1.8 is good
 	runConformTest(
 		new String[] {
 			"OuterClass.java",
@@ -760,6 +743,323 @@ public void testBug527731() {
 			"}\n"
 		});
 }
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3842
+// ECJ allows (unreachable) inner classes to access non effectively final outer locals
+public void testIssue3842() {
+	runNegativeTest(
+		new String[] {
+			"X.java",
+			"""
+			class Flags {
+				static final boolean DEBUG = false;
+			}
+
+			public class X {
+				public static void main(String[] args) {
+					X x = new X();
+					x = new X();
+					if (Flags.DEBUG) {
+						new Object() {
+							private void foo() {
+								System.out.println(x);
+							}
+						};
+					}
+				}
+			}
+			"""
+		},
+		"----------\n" +
+		"1. ERROR in X.java (at line 8)\n" +
+		"	x = new X();\n" +
+		"	^\n" +
+		"Local variable x is required to be final or effectively final based on its usage\n" +
+		"----------\n" +
+		"2. WARNING in X.java (at line 11)\n" +
+		"	private void foo() {\n" +
+		"	             ^^^^^\n" +
+		"The method foo() from the type new Object(){} is never used locally\n" +
+		"----------\n" +
+		"3. ERROR in X.java (at line 12)\n" +
+		"	System.out.println(x);\n" +
+		"	                   ^\n" +
+		"Local variable x defined in an enclosing scope must be final or effectively final\n" +
+		"----------\n");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3842
+// ECJ allows (unreachable) inner classes to access non effectively final outer locals
+public void testIssue3842_2() {
+	runNegativeTest(
+		new String[] {
+			"X.java",
+			"""
+			class Flags {
+				static final boolean DEBUG = false;
+			}
+
+			public class X {
+				public static void main(String[] args) {
+					X x = new X();
+					if (Flags.DEBUG) {
+						new Object() {
+							private void foo() {
+								System.out.println(x);
+							}
+						};
+					}
+					x = new X();
+				}
+			}
+			"""
+		},
+		"----------\n" +
+		"1. WARNING in X.java (at line 10)\n" +
+		"	private void foo() {\n" +
+		"	             ^^^^^\n" +
+		"The method foo() from the type new Object(){} is never used locally\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 15)\n" +
+		"	x = new X();\n" +
+		"	^\n" +
+		"Local variable x is required to be final or effectively final based on its usage\n" +
+		"----------\n");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/1069
+// Extending an inner interface can cause a bounds mismatch error
+public void testIssue1069() {
+	runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public interface X<T> {
+				interface I {
+				}
+				public static void main(String [] args) {
+					System.out.println("Ok!");
+				}
+			}
+
+			interface Y extends X<Y.J> {
+				interface J extends I {
+				}
+			}
+			"""
+		},
+		"Ok!");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/1069
+// Extending an inner interface can cause a bounds mismatch error
+public void testIssue1069_reported() {
+	runConformTest(
+		new String[] {
+			"org/dominokit/test/ParentInterface.java",
+			"""
+			package org.dominokit.test;
+
+			import org.dominokit.test.ParentInterface.ParentInterfaceHandler;
+
+			public interface ParentInterface<U extends ParentInterfaceHandler> {
+
+			  interface ParentInterfaceHandler {
+
+			  }
+			  public static void main(String [] args) {
+					System.out.println("Ok!");
+			  }
+			}
+			""",
+			"org/dominokit/test/ChildInterface.java",
+			"""
+			package org.dominokit.test;
+
+			import org.dominokit.test.ChildInterface.ChildInterfaceHandler;
+
+			public interface ChildInterface extends ParentInterface<ChildInterfaceHandler> {
+
+			  interface ChildInterfaceHandler extends ParentInterfaceHandler {
+			  }
+			}
+			"""
+		},
+		"Ok!");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5197
+// Compilation error with JDT but ok with JavaC
+public void testIssue5197() {
+	runConformTest(
+		new String[] {
+			"repro/AbstractTestIT.java",
+			"""
+			package repro;
+
+			import repro.AbstractTestIT.ExecuteAction;
+			import repro.AbstractTestIT.ZoomB;
+
+			public abstract class AbstractTestIT<T extends ZoomB & ExecuteAction> {
+
+			  interface ExecuteAction {
+
+			    void executerAction(Object req);
+
+			  }
+
+			  public abstract T get();
+
+			  static public class ZoomA {
+
+			  }
+
+			  static public class ZoomB extends ZoomA {
+
+			  }
+
+			  public static void main(String [] args) {
+					System.out.println("Ok!");
+			  }
+
+			}
+			""",
+			"repro/TestITZoom.java",
+			"""
+			package repro;
+
+			import repro.TestITZoom.ZoomC;
+
+			public class TestITZoom
+			    extends AbstractTestIT<ZoomC> {
+
+			  @Override
+			  public ZoomC get() {
+			    return null;
+			  }
+
+			  static class ZoomC extends repro.AbstractTestIT.ZoomB implements ExecuteAction {
+
+			    @Override
+			    public void executerAction(Object req) {
+			    }
+
+			  }
+
+			}
+			"""
+
+		},
+		"Ok!");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4733
+// compile error when self-import references a nested class that is used as a type argument
+public void testIssue4733() {
+	runConformTest(
+		new String[] {
+			"demo/NestedGenericImport.java",
+			"""
+			package demo;
+
+			import demo.NestedGenericImport.Concrete.ConcreteInner;
+
+			public class NestedGenericImport {
+
+			    abstract static class Base<S extends Base.BaseInner> {
+			        abstract static class BaseInner {}
+			    }
+
+			    static class Concrete extends Base<ConcreteInner> {
+			        static class ConcreteInner extends BaseInner {}
+			    }
+
+			    public static void main(String [] args) {
+					System.out.println("Ok!");
+			    }
+			}
+			"""
+
+		},
+		"Ok!");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4889
+// Eclipse 4.39.0 RC1: Unable to resolve inner abstract class
+public void testIssue4889() {
+	runConformTest(
+		new String[] {
+				"eiab/DocumentsStore.java",
+				"""
+				package eiab;
+
+				import eiab.DocumentsStore.DocumentsStoreConfiguration;
+
+				import java.time.Duration;
+
+				public class DocumentsStore extends AbstractStore<Integer, Boolean, DocumentsStoreConfiguration> {
+				    protected DocumentsStore(final DocumentsStoreConfiguration configuration) {
+				        super(configuration);
+				    }
+
+				    public static class DocumentsStoreConfiguration extends BaseConfiguration {}
+
+				    public static void main(String [] args) {
+						System.out.println("Ok!");
+				   }
+				}
+				""",
+				"eiab/AbstractStore.java",
+				"""
+				package eiab;
+
+				import eiab.AbstractStore.BaseConfiguration;
+
+				import java.util.LinkedHashMap;
+				import java.util.Map;
+
+				public abstract class AbstractStore<KEY, VALUE, CONFIGURATION extends BaseConfiguration> {
+					abstract static class BaseConfiguration {
+						private boolean cacheEnabled = true;
+						public boolean isCacheEnabled() {
+							return cacheEnabled;
+						}
+						public void setCacheEnabled(boolean cacheEnabled) {
+							this.cacheEnabled = cacheEnabled;
+						}
+					}
+
+				    private final CONFIGURATION configuration;
+				    private final Map<KEY, VALUE> store;
+
+				    protected AbstractStore(final CONFIGURATION configuration) {
+				        this.configuration = configuration;
+				        this.store = new LinkedHashMap<>();
+				    }
+
+				    protected void put(final KEY key, final VALUE value) {
+				        this.store.put(key, value);
+				    }
+
+				    protected void remove(final KEY key) {
+				        this.store.remove(key);
+				    }
+
+				    public void clear() {
+				        this.store.clear();
+				    }
+
+				    boolean contains(final KEY key) {
+				        if (!configuration.isCacheEnabled()) {
+				            return false;
+				        }
+
+				        return this.store.containsKey(key);
+				    }
+				}
+				"""
+			},
+			"Ok!");
+}
+
+
+
+
 public static Class<InnerClass15Test> testClass() {
 	return InnerClass15Test.class;
 }

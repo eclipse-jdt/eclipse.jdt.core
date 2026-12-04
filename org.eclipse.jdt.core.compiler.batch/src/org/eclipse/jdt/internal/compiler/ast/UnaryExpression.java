@@ -17,11 +17,15 @@
 package org.eclipse.jdt.internal.compiler.ast;
 
 import org.eclipse.jdt.internal.compiler.ASTVisitor;
-import org.eclipse.jdt.internal.compiler.impl.*;
-import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
-import org.eclipse.jdt.internal.compiler.codegen.*;
-import org.eclipse.jdt.internal.compiler.flow.*;
-import org.eclipse.jdt.internal.compiler.lookup.*;
+import org.eclipse.jdt.internal.compiler.codegen.BranchLabel;
+import org.eclipse.jdt.internal.compiler.codegen.CodeStream;
+import org.eclipse.jdt.internal.compiler.flow.FlowContext;
+import org.eclipse.jdt.internal.compiler.flow.FlowInfo;
+import org.eclipse.jdt.internal.compiler.impl.BooleanConstant;
+import org.eclipse.jdt.internal.compiler.impl.Constant;
+import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
+import org.eclipse.jdt.internal.compiler.lookup.LocalVariableBinding;
+import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
 
 public class UnaryExpression extends OperatorExpression {
 
@@ -107,12 +111,18 @@ public class UnaryExpression extends OperatorExpression {
 							if (this.trueInitStateIndex != -1) {
 								codeStream.removeNotDefinitelyAssignedVariables(currentScope, this.trueInitStateIndex);
 							}
-							codeStream.iconst_0();
+							Constant cst = this.expression.optimizedBooleanConstant();
+							boolean justNotTrue = cst != Constant.NotAConstant && cst.booleanValue() == false;
+							if (!justNotTrue)
+								codeStream.iconst_0();
 							if (falseLabel.forwardReferenceCount() > 0) {
-								codeStream.goto_(endifLabel = new BranchLabel(codeStream));
+								endifLabel = null;
+								if (!justNotTrue)
+									codeStream.goto_(endifLabel = new BranchLabel(codeStream));
 								falseLabel.place();
 								codeStream.iconst_1();
-								endifLabel.place();
+								if (endifLabel != null)
+									endifLabel.place();
 							}
 						} else { // 6596: if (!(a && b)){} - must still place falseLabel
 							falseLabel.place();
@@ -239,11 +249,8 @@ public class UnaryExpression extends OperatorExpression {
 		}
 		int expressionTypeID = expressionType.id;
 		// autoboxing support
-		boolean use15specifics = scope.compilerOptions().sourceLevel >= ClassFileConstants.JDK1_5;
-		if (use15specifics) {
-			if (!expressionType.isBaseType()) {
-				expressionTypeID = scope.environment().computeBoxingType(expressionType).id;
-			}
+		if (!expressionType.isBaseType()) {
+			expressionTypeID = scope.environment().computeBoxingType(expressionType).id;
 		}
 		if (expressionTypeID > 15) {
 			this.constant = Constant.NotAConstant;

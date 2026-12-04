@@ -24,7 +24,7 @@ import java.lang.reflect.Field;
 import java.util.Arrays;
 import java.util.Map;
 import java.util.Set;
-
+import junit.framework.Test;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.IncrementalProjectBuilder;
@@ -46,8 +46,6 @@ import org.eclipse.jdt.internal.core.builder.ClasspathLocation;
 import org.eclipse.jdt.internal.core.builder.JavaBuilder;
 import org.eclipse.jdt.internal.core.builder.ReferenceCollection;
 import org.eclipse.jdt.internal.core.builder.State;
-
-import junit.framework.Test;
 
 public class StateTest extends BuilderTests {
 
@@ -276,15 +274,9 @@ public class StateTest extends BuilderTests {
 		State readState = JavaBuilder.readState(project, new DataInputStream(new ByteArrayInputStream(bytes)));
 		Map<String, ReferenceCollection> readReferences = readState.getReferences();
 		assertEqualLookupTables(savedState.getReferences(), readReferences);
-		assertEqualTypeLocators(savedState.typeLocators, readState.typeLocators);
+		assertEquals(savedState.typeLocators, readState.typeLocators);
 
 		assertEquals(readState, savedState);
-	}
-
-	private void assertEqualTypeLocators(Map<String, String> tl1, Map<String, String> tl2) {
-		assertEquals(tl1.size(), tl2.size());
-		assertEquals(tl1.toString(), tl2.toString());
-
 	}
 
 	private void assertEqualLookupTables(Map<String, ReferenceCollection> expectation, Map<String, ReferenceCollection> actual) {

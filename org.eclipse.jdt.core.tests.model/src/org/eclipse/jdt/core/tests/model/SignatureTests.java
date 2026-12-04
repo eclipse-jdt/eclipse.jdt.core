@@ -14,10 +14,10 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.tests.model;
 
-import org.eclipse.jdt.core.*;
-import org.eclipse.jdt.internal.core.SourceMapper;
-
 import junit.framework.Test;
+import org.eclipse.jdt.core.JavaModelException;
+import org.eclipse.jdt.core.Signature;
+import org.eclipse.jdt.internal.core.SourceMapper;
 
 public class SignatureTests extends AbstractJavaModelTests {
 public SignatureTests(String name) {
@@ -1598,6 +1598,23 @@ public void testCreateIntersectionTypeSignature2() {
 			Signature.getIntersectionTypeBounds(signature)
 		);
 }
+
+public void testDollarPackage() {
+	String signature = new String(Signature.toCharArray(new String("Ljava.util.$foo$.Optional;").toCharArray()));
+	assertEquals(
+			"java.util.$foo$.Optional",
+			new String(signature.toCharArray())
+			);
+}
+
+public void testDollarPackageDollarClass() {
+	String signature = new String(Signature.toCharArray(new String("Ljava.util.$foo$.$Optional;").toCharArray()));
+	assertEquals(
+			"java.util.$foo$..Optional",
+			new String(signature.toCharArray())
+			);
+}
+
 // Bug 380048 - error popup when navigating to source files
 public void testSourceMapperSigConversion01() {
 	SourceMapper mapper = new SourceMapper();

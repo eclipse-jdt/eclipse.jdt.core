@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2022 IBM Corporation and others.
+ * Copyright (c) 2000, 2024 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -21,7 +21,6 @@ import java.util.List;
 import java.util.ListIterator;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Predicate;
-
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.OperationCanceledException;
@@ -506,7 +505,7 @@ public abstract class JobManager {
 					}
 					if (job == null) {
 						// don't call notifyIdle() within synchronized block or it may deadlock:
-						notifyIdle((System.nanoTime() - idlingStart) / 1_000_000);
+						notifyIdle((System.nanoTime() - idlingStart) / 1_000_000L);
 						if (currentJob() != null) {
 							// notifyIdle() may have requested new job
 							continue;
@@ -558,9 +557,6 @@ public abstract class JobManager {
 				} catch (InterruptedException e) { // background indexing was interrupted
 				}
 			}
-		} catch (ThreadDeath e) {
-			// do not restart
-			throw e;
 		} catch (RuntimeException|Error e) {
 			if (getProcessingThread() != null) { // if not shutting down
 				// log exception
@@ -595,6 +591,9 @@ public abstract class JobManager {
 		Thread thread = getProcessingThread();
 		try {
 			if (thread != null) { // see http://bugs.eclipse.org/bugs/show_bug.cgi?id=31858
+				synchronized (this.idleMonitor) {
+					this.idleMonitor.notifyAll(); // ensure its awake so it can be shutdown
+				}
 				synchronized (this) {
 					this.processingThread = null; // mark the job manager as shutting down so that the thread will stop by itself
 					notifyAll(); // ensure its awake so it can be shutdown

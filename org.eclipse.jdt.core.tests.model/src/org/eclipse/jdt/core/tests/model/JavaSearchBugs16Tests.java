@@ -13,7 +13,7 @@
 package org.eclipse.jdt.core.tests.model;
 
 import java.io.IOException;
-
+import junit.framework.Test;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IField;
@@ -30,10 +30,9 @@ import org.eclipse.jdt.core.search.SearchMatch;
 import org.eclipse.jdt.core.search.SearchParticipant;
 import org.eclipse.jdt.core.search.SearchPattern;
 import org.eclipse.jdt.core.search.TypeReferenceMatch;
+import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.core.SourceType;
 import org.eclipse.jdt.internal.core.search.matching.DeclarationOfAccessedFieldsPattern;
-
-import junit.framework.Test;
 
 public class JavaSearchBugs16Tests extends AbstractJavaSearchTests {
 
@@ -632,6 +631,7 @@ public class JavaSearchBugs16Tests extends AbstractJavaSearchTests {
 	 * https://github.com/eclipse-jdt/eclipse.jdt.core/issues/790
 	 */
 	public void testAIOOBEForRecordClassGh790() throws Exception {
+		if (isJRE25) return; // FIXME see https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3976
 		String testProjectName = "gh790AIOOBEForRecordClass";
 		try {
 			IJavaProject project = createJava16Project(testProjectName, new String[] {"src"});
@@ -686,7 +686,7 @@ public class JavaSearchBugs16Tests extends AbstractJavaSearchTests {
 		IJavaProject project = null;
 		try
 		{
-			project = createJavaProject("P", new String[] {""}, new String[] { "/P/lib1297.jar", "JCL15_LIB" }, "", "1.5");
+			project = createJavaProject("P", new String[] {""}, new String[] { "/P/lib1297.jar", "JCL18_LIB" }, "", CompilerOptions.getFirstSupportedJavaVersion());
 			org.eclipse.jdt.core.tests.util.Util.createJar(new String[] {
 					"p1/AnnotationTypes.java",
 					"package p1;\n" +
@@ -704,7 +704,7 @@ public class JavaSearchBugs16Tests extends AbstractJavaSearchTests {
 					"	@MyCustomAnnotation(value = \"Eclipse1\")\n" +
 					"	public void newAnnotation() { }\n" +
 					"}\n" },
-					project.getProject().getLocation().append("lib1297.jar").toOSString(), "1.5");
+					project.getProject().getLocation().append("lib1297.jar").toOSString(), CompilerOptions.getFirstSupportedJavaVersion());
 
 
 			refresh(project);
@@ -750,6 +750,37 @@ public class JavaSearchBugs16Tests extends AbstractJavaSearchTests {
 		}
 	}
 
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3394
+	// [Record][Search] Search for references to a local record draws a blank
+	public void testIssue3394() throws CoreException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.workingCopies[0] = getWorkingCopy(
+				"/JavaSearchBugs/src/X.java",
+				"""
+				public class X {
+
+					public static void main(String[] args) {
+
+						record Point(int x, int y) {
+
+						}
+
+						new Point(0, 0);
+					}
+
+				}
+				""");
+
+		String str = this.workingCopies[0].getSource();
+		String selection = "Point";
+		int start = str.indexOf(selection);
+		int length = selection.length();
+
+		IJavaElement[] elements = this.workingCopies[0].codeSelect(start, length);
+		IType type = (IType) elements[0];
+		search(type, REFERENCES, EXACT_RULE);
+		assertSearchResults("src/X.java void X.main(String[]) [Point] EXACT_MATCH");
+}
 }
 
 

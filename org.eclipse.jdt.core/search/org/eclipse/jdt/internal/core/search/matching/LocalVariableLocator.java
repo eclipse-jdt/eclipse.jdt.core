@@ -15,7 +15,13 @@ package org.eclipse.jdt.internal.core.search.matching;
 
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.jdt.core.IJavaElement;
-import org.eclipse.jdt.internal.compiler.ast.*;
+import org.eclipse.jdt.internal.compiler.ast.ASTNode;
+import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.FieldReference;
+import org.eclipse.jdt.internal.compiler.ast.LocalDeclaration;
+import org.eclipse.jdt.internal.compiler.ast.NameReference;
+import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
+import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
 import org.eclipse.jdt.internal.compiler.lookup.Binding;
 import org.eclipse.jdt.internal.compiler.lookup.FieldBinding;
 import org.eclipse.jdt.internal.compiler.lookup.LocalVariableBinding;
@@ -83,7 +89,7 @@ protected void matchReportReference(ASTNode reference, IJavaElement element, Bin
 }
 @Override
 protected int matchContainer() {
-	return METHOD_CONTAINER;
+	return this.pattern.focus instanceof LocalVariable local && local.getParent() instanceof org.eclipse.jdt.internal.core.Initializer ? FIELD_CONTAINER : METHOD_CONTAINER;
 }
 protected int matchLocalVariable(LocalVariableBinding variable, boolean matchName) {
 	if (variable == null) return INACCURATE_MATCH;
@@ -117,13 +123,13 @@ public int resolveLevel(ASTNode possiblelMatchingNode) {
 public int resolveLevel(Binding binding) {
 	if (binding == null) return INACCURATE_MATCH;
 	// for record's component local variable matching component name
-	if(binding instanceof FieldBinding && ((FieldBinding) binding).isRecordComponent()) {
+	if (binding instanceof FieldBinding && ((FieldBinding) binding).isRecordComponent()) {
 		return matchField(binding, true);
 	}
-	if(binding instanceof LocalVariableBinding) {
-		if ( ((LocalVariableBinding)binding).declaringScope.referenceContext() instanceof CompactConstructorDeclaration) {
+	if (binding instanceof LocalVariableBinding) {
+		if (((LocalVariableBinding)binding).declaringScope.referenceContext() instanceof ConstructorDeclaration cd && cd.isCompactConstructor()) {
 			//update with binding
-			if( this.pattern instanceof FieldPattern) {
+			if (this.pattern instanceof FieldPattern) {
 				return matchField(binding, true);
 			}
 		}

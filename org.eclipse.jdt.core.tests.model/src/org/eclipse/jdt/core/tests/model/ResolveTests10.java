@@ -12,7 +12,7 @@
 package org.eclipse.jdt.core.tests.model;
 
 import java.io.File;
-
+import junit.framework.Test;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.Path;
 import org.eclipse.jdt.core.IClasspathEntry;
@@ -24,8 +24,6 @@ import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.core.Signature;
 import org.eclipse.jdt.core.WorkingCopyOwner;
 import org.eclipse.jdt.internal.core.LocalVariable;
-
-import junit.framework.Test;
 
 public class ResolveTests10 extends AbstractJavaModelTests {
 	ICompilationUnit wc = null;
@@ -153,5 +151,99 @@ public class ResolveTests10 extends AbstractJavaModelTests {
 		IJavaElement[] selected = this.wc.codeSelect(start, length);
 		assertEquals(1, selected.length);
 		assertEquals("Number", selected[0].getElementName());
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4216
+	// NPE: Cannot invoke org.eclipse.jdt.internal.compiler.lookup.TypeBinding.isAnonymousType() because binding.type is null" on hyperlink request
+	public void testIssue4216() throws CoreException {
+		this.wc = getWorkingCopy("/Resolve/src/X.java",
+		"""
+		public class Hover {
+
+			private void mat() {
+				var entity/*here*/ = entity.get() == null ? entity : entity.get();
+			}
+		}
+		""");
+		String str = this.wc.getSource();
+		String selection = "entity/*here*/";
+		int start = str.lastIndexOf(selection);
+		int length = selection.length();
+
+		IJavaElement[] selected = this.wc.codeSelect(start, length);
+		assertEquals(1, selected.length);
+		assertElementsEqual(
+				"Unexpected elements",
+				"entity [in mat() [in Hover [in [Working copy] X.java [in <default> [in src [in Resolve]]]]]]",
+				selected
+			);
+	}
+
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4218
+	// IAE at org.eclipse.jdt.core.Signature.encodeQualifiedName" on hyperlink request
+	public void testIssue4218() throws CoreException {
+		this.wc = getWorkingCopy("/Resolve/src/Test.java",
+		"""
+		@FunctionalInterface
+		interface Callable<V> {
+		    /**
+		     * Computes a result, or throws an exception if unable to do so.
+		     *
+		     * @return computed result
+		     * @throws Exception if unable to compute a result
+		     */
+		    V call() throws Exception;
+		}
+		public class Test {
+
+			public static <T> void createObjectBinding(final Callable<T> func) {
+				return;
+			}
+
+			sealed interface Index {
+				enum SS implements Index {}
+				enum TS implements Index {}
+			}
+
+			public abstract sealed class Entity<S extends Index> permits Struct, Time {}
+
+			final class Struct extends Entity<Index.SS> {}
+
+			final class Time extends Entity<Index.TS> {
+
+				Struct getStruct() {
+					return null;
+				}
+
+				public Object getOther() {
+					return null;
+				}
+			}
+
+			private <T> T createMap(Object other) {
+				return null;
+			}
+
+			private void setMaterials(Time entity) {
+				var selfIllumImage = createObjectBinding(() -> {
+						var entity2 = entity.getStruct() == null ? entity : entity.getStruct();
+						return createMap(entity.getOther());
+				});
+			}
+		}
+		""");
+		String str = this.wc.getSource();
+		String selection = "entity2";
+		int start = str.lastIndexOf(selection);
+		int length = selection.length();
+
+		IJavaElement[] selected = this.wc.codeSelect(start, length);
+		assertEquals(1, selected.length);
+		assertElementsEqual(
+				"Unexpected elements",
+				"entity2 [in call() [in <lambda #1> [in setMaterials(Time) [in Entity [in Test [in [Working copy] Test.java [in <default> [in src [in Resolve]]]]]]]]]",
+				selected
+			);
 	}
 }

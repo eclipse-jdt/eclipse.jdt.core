@@ -17,7 +17,6 @@ package org.eclipse.jdt.compiler.apt.tests.processors.inherited;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
-
 import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedAnnotationTypes;
 import javax.annotation.processing.SupportedOptions;
@@ -26,7 +25,6 @@ import javax.lang.model.SourceVersion;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
-
 import org.eclipse.jdt.compiler.apt.tests.processors.base.BaseProcessor;
 
 /**
@@ -166,6 +164,7 @@ public class InheritedAnnoProc extends BaseProcessor
 
 	/**
 	 * Test the getRootElements implementation.
+	 * @param roundEnv
 	 * @return true if tests passed
 	 */
 	private boolean examineGetRootElements(RoundEnvironment roundEnv)

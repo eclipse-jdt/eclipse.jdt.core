@@ -17,21 +17,17 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.tests.builder;
 
-import java.io.File;
+import java.io.IOException;
 import junit.framework.Test;
-
-import org.eclipse.core.resources.IMarker;
-import org.eclipse.core.runtime.FileLocator;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.Path;
-import org.eclipse.core.runtime.Platform;
 import org.eclipse.jdt.core.IClasspathEntry;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
-import org.eclipse.jdt.core.compiler.CategorizedProblem;
+import org.eclipse.jdt.core.tests.compiler.regression.AbstractNullAnnotationTest;
 import org.eclipse.jdt.core.tests.util.Util;
-import org.osgi.framework.Bundle;
+import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 
 /**
  * Tests to verify that annotation changes cause recompilation of dependent types.
@@ -52,7 +48,7 @@ public class AnnotationDependencyTests extends BuilderTests {
 	public void setUp() throws Exception {
 		super.setUp();
 
-		this.projectPath = env.addProject("Project", "1.5"); //$NON-NLS-1$
+		this.projectPath = env.addProject("Project", CompilerOptions.getFirstSupportedJavaVersion()); //$NON-NLS-1$
 		env.addExternalJars(this.projectPath, Util.getJavaClassLibs());
 
 		// remove old package fragment root so that names don't collide
@@ -144,17 +140,19 @@ public class AnnotationDependencyTests extends BuilderTests {
 
 	void setupProjectForNullAnnotations() throws JavaModelException {
 		// add the org.eclipse.jdt.annotation library (bin/ folder or jar) to the project:
-		Bundle[] bundles = Platform.getBundles("org.eclipse.jdt.annotation","[1.1.0,2.0.0)");
-		File bundleFile = FileLocator.getBundleFileLocation(bundles[0]).get();
-		String annotationsLib = bundleFile.isDirectory() ? bundleFile.getPath()+"/bin" : bundleFile.getPath();
-		IJavaProject javaProject = env.getJavaProject(this.projectPath);
-		IClasspathEntry[] rawClasspath = javaProject.getRawClasspath();
-		int len = rawClasspath.length;
-		System.arraycopy(rawClasspath, 0, rawClasspath = new IClasspathEntry[len+1], 0, len);
-		rawClasspath[len] = JavaCore.newLibraryEntry(new Path(annotationsLib), null, null);
-		javaProject.setRawClasspath(rawClasspath, null);
+		try {
+			String annotationsLib = AbstractNullAnnotationTest.getAnnotationV1LibPath();
+			IJavaProject javaProject = env.getJavaProject(this.projectPath);
+			IClasspathEntry[] rawClasspath = javaProject.getRawClasspath();
+			int len = rawClasspath.length;
+			System.arraycopy(rawClasspath, 0, rawClasspath = new IClasspathEntry[len+1], 0, len);
+			rawClasspath[len] = JavaCore.newLibraryEntry(new Path(annotationsLib), null, null);
+			javaProject.setRawClasspath(rawClasspath, null);
 
-		javaProject.setOption(JavaCore.COMPILER_ANNOTATION_NULL_ANALYSIS, JavaCore.ENABLED);
+			javaProject.setOption(JavaCore.COMPILER_ANNOTATION_NULL_ANALYSIS, JavaCore.ENABLED);
+		} catch (IOException ioe) {
+			throw new JavaModelException(ioe, -13);
+		}
 	}
 
 	/**
@@ -339,6 +337,7 @@ public class AnnotationDependencyTests extends BuilderTests {
 	}
 
 	// https://bugs.eclipse.org/bugs/show_bug.cgi?id=214948
+	// Edit https://github.com/eclipse-jdt/eclipse.jdt.core/pull/4564: package deprecation has no effect
 	public void testPackageInfoDependency() throws Exception {
 		String notypes = "@question.SimpleAnnotation(\"foo\") package notypes;";
 		String question = "package question;";
@@ -346,7 +345,7 @@ public class AnnotationDependencyTests extends BuilderTests {
 		String SimpleAnnotation = "package question; " + "\n"
 			+ "public @interface SimpleAnnotation { String value(); }";
 
-		IPath notypesPath = env.addClass( this.srcRoot, "notypes", "package-info", notypes );
+		env.addClass( this.srcRoot, "notypes", "package-info", notypes );
 		env.addClass( this.srcRoot, "question", "package-info", question );
 		env.addClass( this.srcRoot, "question", "SimpleAnnotation", SimpleAnnotation );
 
@@ -355,7 +354,7 @@ public class AnnotationDependencyTests extends BuilderTests {
 
 		env.addClass( this.srcRoot, "question", "package-info", deprecatedQuestion );
 		incrementalBuild( this.projectPath );
-		expectingOnlySpecificProblemFor(notypesPath, new Problem("", "The type SimpleAnnotation is deprecated", notypesPath, 10, 26, CategorizedProblem.CAT_DEPRECATION, IMarker.SEVERITY_WARNING)); //$NON-NLS-1$
+		expectingNoProblems();
 
 		env.addClass( this.srcRoot, "question", "package-info", question );
 		incrementalBuild( this.projectPath );

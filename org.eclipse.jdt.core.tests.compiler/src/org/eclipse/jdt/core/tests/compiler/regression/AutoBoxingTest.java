@@ -15,9 +15,7 @@ package org.eclipse.jdt.core.tests.compiler.regression;
 
 import java.io.File;
 import java.util.Map;
-
 import junit.framework.Test;
-
 import org.eclipse.jdt.core.ToolFactory;
 import org.eclipse.jdt.core.tests.util.Util;
 import org.eclipse.jdt.core.util.ClassFileBytesDisassembler;
@@ -3779,8 +3777,6 @@ public void test123() {
 public void test124() {
 	String specVersion = System.getProperty("java.specification.version");
 	isJRE15Plus =  Integer.valueOf(specVersion) >= Integer.valueOf(CompilerOptions.VERSION_15);
-	String bounds = isJRE15Plus ? "Object&Serializable&Comparable<?>&Constable" : "Object&Serializable&Comparable<?>";
-
 	this.runNegativeTest(
 		new String[] {
 			"X.java",
@@ -3791,34 +3787,17 @@ public void test124() {
 			"	}	\n" +
 			"}", // =================
 		},
-		this.complianceLevel >= ClassFileConstants.JDK1_8 ?
-				"----------\n" +
-				"1. ERROR in X.java (at line 3)\n" +
-				"	boolean x = false ? \"\" : false;\n" +
-				"	                    ^^\n" +
-				"Type mismatch: cannot convert from String to boolean\n" +
-				"----------\n" +
-				"2. ERROR in X.java (at line 4)\n" +
-				"	System.out.print(\"[4:\"+ x + \",\" + x.getClass().getCanonicalName() + \"]\");\n" +
-				"	                                  ^^^^^^^^^^^^\n" +
-				"Cannot invoke getClass() on the primitive type boolean\n" +
-				"----------\n" :
-						"----------\n" +
-						"1. ERROR in X.java (at line 3)\n" +
-						"	boolean x = false ? \"\" : false;\n" +
-						"	            ^^^^^^^^^^^^^^^^^^\n" +
-						"Type mismatch: cannot convert from "+ bounds +" to boolean\n" +
-						"----------\n" +
-						"2. WARNING in X.java (at line 3)\n" +
-						"	boolean x = false ? \"\" : false;\n" +
-						"	                         ^^^^^\n" +
-						"The expression of type boolean is boxed into Boolean\n" +
-						"----------\n" +
-						"3. ERROR in X.java (at line 4)\n" +
-						"	System.out.print(\"[4:\"+ x + \",\" + x.getClass().getCanonicalName() + \"]\");\n" +
-						"	                                  ^^^^^^^^^^^^\n" +
-						"Cannot invoke getClass() on the primitive type boolean\n" +
-						"----------\n");
+		"----------\n" +
+		"1. ERROR in X.java (at line 3)\n" +
+		"	boolean x = false ? \"\" : false;\n" +
+		"	                    ^^\n" +
+		"Type mismatch: cannot convert from String to boolean\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 4)\n" +
+		"	System.out.print(\"[4:\"+ x + \",\" + x.getClass().getCanonicalName() + \"]\");\n" +
+		"	                                  ^^^^^^^^^^^^\n" +
+		"Cannot invoke getClass() on the primitive type boolean\n" +
+		"----------\n");
 	}
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=155255 - variation
 public void test125() {
@@ -4957,7 +4936,7 @@ public void test165() {
 		"4. ERROR in X.java (at line 8)\n" +
 		"	case s:\n" +
 		"	     ^\n" +
-		"Type mismatch: cannot convert from short to Integer\n" +
+		"Case constant of type short is incompatible with switch selector type Integer\n" +
 		"----------\n" +
 		"5. WARNING in X.java (at line 12)\n" +
 		"	Integer i2 = 10 ;\n" +
@@ -4977,7 +4956,7 @@ public void test165() {
 		"8. ERROR in X.java (at line 17)\n" +
 		"	case b:\n" +
 		"	     ^\n" +
-		"Type mismatch: cannot convert from byte to Integer\n" +
+		"Case constant of type byte is incompatible with switch selector type Integer\n" +
 		"----------\n" +
 		"9. WARNING in X.java (at line 21)\n" +
 		"	Integer i3 = 10 ;\n" +
@@ -4997,7 +4976,7 @@ public void test165() {
 		"12. ERROR in X.java (at line 26)\n" +
 		"	case c:\n" +
 		"	     ^\n" +
-		"Type mismatch: cannot convert from char to Integer\n" +
+		"Case constant of type char is incompatible with switch selector type Integer\n" +
 		"----------\n");
 }
 
@@ -5246,7 +5225,7 @@ public void test169() {
 			"7. ERROR in X.java (at line 7)\n" +
 			"	case 1:\n" +
 			"	     ^\n" +
-			"Type mismatch: cannot convert from int to T\n" +
+			"Case constant of type int is incompatible with switch selector type T\n" +
 			"----------\n" +
 			"8. WARNING in X.java (at line 12)\n" +
 			"	t = 5;\n" +
@@ -5288,7 +5267,7 @@ public void test169() {
 			"6. ERROR in X.java (at line 7)\n" +
 			"	case 1:\n" +
 			"	     ^\n" +
-			"Type mismatch: cannot convert from int to T\n" +
+			"Case constant of type int is incompatible with switch selector type T\n" +
 			"----------\n" +
 			"7. WARNING in X.java (at line 12)\n" +
 			"	t = 5;\n" +

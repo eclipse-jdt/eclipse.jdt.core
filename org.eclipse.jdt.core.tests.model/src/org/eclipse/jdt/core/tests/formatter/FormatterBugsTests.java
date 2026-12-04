@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2023 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -21,7 +21,7 @@
 package org.eclipse.jdt.core.tests.formatter;
 
 import java.util.Map;
-
+import junit.framework.Test;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.core.formatter.CodeFormatter;
@@ -31,8 +31,6 @@ import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.formatter.DefaultCodeFormatter;
 import org.eclipse.jdt.internal.formatter.DefaultCodeFormatterOptions;
 import org.eclipse.jdt.internal.formatter.DefaultCodeFormatterOptions.Alignment;
-
-import junit.framework.Test;
 
 @SuppressWarnings({"rawtypes", "unchecked"})
 public class FormatterBugsTests extends FormatterRegressionTests {
@@ -75,7 +73,7 @@ private void setUpBracesPreferences(String braces) {
 @Override
 public void setUpSuite() throws Exception {
 	if (JAVA_PROJECT == null) {
-		JAVA_PROJECT = setUpJavaProject("FormatterBugs", "1.5"); //$NON-NLS-1$
+		JAVA_PROJECT = setUpJavaProject("FormatterBugs", CompilerOptions.getFirstSupportedJavaVersion()); //$NON-NLS-1$
 	}
 	super.setUpSuite();
 }
@@ -6112,9 +6110,9 @@ public void testBug311578a() throws JavaModelException {
 		"\n" +
 		"char                       x;\n" +
 		"\n" +
-		"////J-\n" +
+		"//J-\n" +
 		"int c      =  -     1  +    42;\n" +
-		"////J+\n" +
+		"//J+\n" +
 		"\n" +
 		"char                       y;\n" +
 		"\n" +
@@ -6143,9 +6141,9 @@ public void testBug311578a() throws JavaModelException {
 		"\n" +
 		"	char x;\n" +
 		"\n" +
-		"////J-\n" +
+		"//J-\n" +
 		"int c      =  -     1  +    42;\n" +
-		"////J+\n" +
+		"//J+\n" +
 		"\n" +
 		"	char y;\n" +
 		"\n" +
@@ -6180,9 +6178,9 @@ public void testBug311578b() throws JavaModelException {
 		"\n" +
 		"char                       x;\n" +
 		"\n" +
-		"////J-\n" +
+		"//J-\n" +
 		"int c      =  -     1  +    42;\n" +
-		"////J+\n" +
+		"//J+\n" +
 		"\n" +
 		"char                       y;\n" +
 		"\n" +
@@ -6211,9 +6209,9 @@ public void testBug311578b() throws JavaModelException {
 		"\n" +
 		"	char x;\n" +
 		"\n" +
-		"	//// J-\n" +
+		"	// J-\n" +
 		"	int c = -1 + 42;\n" +
-		"	//// J+\n" +
+		"	// J+\n" +
 		"\n" +
 		"	char y;\n" +
 		"\n" +
@@ -6248,9 +6246,9 @@ public void testBug311578c() throws JavaModelException {
 		"\n" +
 		"char                       x;\n" +
 		"\n" +
-		"////F--\n" +
+		"//F--\n" +
 		"int c      =  -     1  +    42;\n" +
-		"////F++\n" +
+		"//F++\n" +
 		"\n" +
 		"char                       y;\n" +
 		"\n" +
@@ -6279,9 +6277,9 @@ public void testBug311578c() throws JavaModelException {
 		"\n" +
 		"	char x;\n" +
 		"\n" +
-		"////F--\n" +
+		"//F--\n" +
 		"int c      =  -     1  +    42;\n" +
-		"////F++\n" +
+		"//F++\n" +
 		"\n" +
 		"	char y;\n" +
 		"\n" +
@@ -6318,9 +6316,9 @@ public void testBug311578d() throws JavaModelException {
 		"\n" +
 		"char                       x;\n" +
 		"\n" +
-		"////F--\n" +
+		"//F--\n" +
 		"int c      =  -     1  +    42;\n" +
-		"////F++\n" +
+		"//F++\n" +
 		"\n" +
 		"char                       y;\n" +
 		"\n" +
@@ -6355,9 +6353,9 @@ public void testBug311578d() throws JavaModelException {
 		"\n" +
 		"	char x;\n" +
 		"\n" +
-		"	//// F--\n" +
+		"	// F--\n" +
 		"	int c = -1 + 42;\n" +
-		"	//// F++\n" +
+		"	// F++\n" +
 		"\n" +
 		"	char y;\n" +
 		"\n" +
@@ -13393,5 +13391,166 @@ public void testIssue1624() {
 			}
 		}
 		""");
+}
+/**
+ * https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4122
+ * Formatting a java class causes a infinite loop
+ */
+public void testIssue4122() {
+	this.formatterPrefs.alignment_for_method_declaration = Alignment.M_COMPACT_SPLIT;
+	String source =
+		"""
+		class A {
+			private void //
+					method() {
+			}
+		}
+		""";
+	formatSource(source);
+}
+
+/**
+ * https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5195
+ * insert_new_line_before_closing_brace_in_array_initializer should support NEXT_LINE_ON_WRAP,
+ * mirroring brace_position_for_array_initializer: closing brace goes on its own line only if
+ * the array initializer's content itself wrapped across multiple lines.
+ */
+public void testIssue5195_shortArrayStaysInline() {
+	this.formatterPrefs.insert_new_line_before_closing_brace_in_array_initializer_on_wrap = true;
+	String source =
+		"""
+		public class A {
+			int[] shortArr = { 1, 2, 3 };
+		}
+		""";
+	formatSource(source);
+}
+public void testIssue5195_wrappedArrayGetsOwnLine() {
+	this.formatterPrefs.page_width = 40;
+	this.formatterPrefs.insert_new_line_before_closing_brace_in_array_initializer_on_wrap = true;
+	String source =
+		"""
+		public class A {
+			int[] longArr = { 1111111111, 2222222222, 3333333333, 4444444444 };
+		}
+		""";
+	formatSource(source,
+		"""
+		public class A {
+			int[] longArr = { 1111111111,
+					2222222222, 3333333333,
+					4444444444
+			};
+		}
+		""");
+}
+
+/**
+ * https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5195
+ * With NEXT_LINE_ON_WRAP, an existing new line before the closing brace is removed when the
+ * initializer's elements are not wrapped - here because wrapping is disabled altogether.
+ */
+public void testIssue5195_noWrappingRemovesNewLineBeforeClosingBrace() {
+	this.formatterPrefs.insert_new_line_before_closing_brace_in_array_initializer_on_wrap = true;
+	this.formatterPrefs.alignment_for_expressions_in_array_initializer = Alignment.M_NO_ALIGNMENT;
+	String source =
+		"""
+		public class A {
+			int[] arr = { 1111111111, 2222222222,
+					3333333333
+			};
+		}
+		""";
+	formatSource(source,
+		"""
+		public class A {
+			int[] arr = { 1111111111, 2222222222, 3333333333 };
+		}
+		""");
+}
+
+/**
+ * https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5195
+ * Same as above, but with "wrap where necessary": the elements fit on a single line, so no
+ * wrapping happens and the new line before the closing brace is removed.
+ */
+public void testIssue5195_wrapWhereNecessaryRemovesNewLineBeforeClosingBrace() {
+	this.formatterPrefs.insert_new_line_before_closing_brace_in_array_initializer_on_wrap = true;
+	this.formatterPrefs.alignment_for_expressions_in_array_initializer = Alignment.M_COMPACT_SPLIT;
+	String source =
+		"""
+		public class A {
+			int[] arr = { 1111111111, 2222222222,
+					3333333333
+			};
+		}
+		""";
+	formatSource(source,
+		"""
+		public class A {
+			int[] arr = { 1111111111, 2222222222, 3333333333 };
+		}
+		""");
+}
+
+/**
+ * https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5195
+ * With forced wrapping the elements always wrap, so the closing brace always gets its own line,
+ * even for an initializer that would otherwise fit on a single line.
+ */
+public void testIssue5195_forcedWrappingGetsOwnLine() {
+	this.formatterPrefs.insert_new_line_before_closing_brace_in_array_initializer_on_wrap = true;
+	this.formatterPrefs.alignment_for_expressions_in_array_initializer = Alignment.M_ONE_PER_LINE_SPLIT | Alignment.M_FORCE;
+	String source =
+		"""
+		public class A {
+			int[] arr = { 1, 2, 3 };
+		}
+		""";
+	formatSource(source,
+		"""
+		public class A {
+			int[] arr = {
+					1,
+					2,
+					3
+			};
+		}
+		""");
+}
+
+/**
+ * https://github.com/eclipse-jdt/eclipse.jdt.core/issues/33
+ * Exception formatting code with misplaced Javadoc: a Javadoc between an enum constant and
+ * the following comma must not be attached to the next constant.
+ */
+public void testIssue33() {
+	String source =
+		"public enum Test {\n" +
+		"FOO /** random javadoc */, \n" +
+		"BAR\n" +
+		"}";
+	formatSource(source,
+		"public enum Test {\n" +
+		"	FOO /** random javadoc */\n" +
+		"	, BAR\n" +
+		"}");
+}
+
+/**
+ * https://github.com/eclipse-jdt/eclipse.jdt.core/issues/33
+ * Same as above, for an enum constant with arguments.
+ */
+public void testIssue33_withArguments() {
+	String source =
+		"public enum Test {\n" +
+		"FOO(1) /** random javadoc */, \n" +
+		"BAR\n" +
+		"}";
+	formatSource(source,
+		"public enum Test {\n" +
+		"	FOO(1) /** random javadoc */\n" +
+		"	, BAR\n" +
+		"}");
 }
 }

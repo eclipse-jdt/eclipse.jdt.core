@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2017 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -21,7 +21,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
-
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.env.AccessRestriction;
 import org.eclipse.jdt.internal.compiler.env.AccessRuleSet;
@@ -38,10 +37,11 @@ public abstract class ClasspathLocation implements FileSystem.Classpath,
 
 	String path;
 	char[] normalizedPath;
-	public AccessRuleSet accessRuleSet;
+	public final AccessRuleSet accessRuleSet;
 	IModule module;
+	private PathKind kind = PathKind.CP;
 
-	public String destinationPath;
+	public final String destinationPath;
 		// destination path for compilation units that are reached through this
 		// classpath location; the coding is consistent with the one of
 		// Main.destinationPath:
@@ -56,6 +56,16 @@ public abstract class ClasspathLocation implements FileSystem.Classpath,
 			String destinationPath) {
 		this.accessRuleSet = accessRuleSet;
 		this.destinationPath = destinationPath;
+	}
+
+	@Override
+	public PathKind getPathKind() {
+		return this.kind;
+	}
+
+	@Override
+	public void setPathKind(PathKind kind) {
+		this.kind = kind;
 	}
 
 	/**

@@ -21,32 +21,16 @@ import java.net.URI;
 import java.net.URL;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
-
 import junit.framework.Test;
-
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.core.runtime.Path;
-import org.eclipse.jdt.core.IAccessRule;
-import org.eclipse.jdt.core.IClassFile;
-import org.eclipse.jdt.core.IClasspathAttribute;
-import org.eclipse.jdt.core.IClasspathEntry;
-import org.eclipse.jdt.core.ICompilationUnit;
-import org.eclipse.jdt.core.IField;
-import org.eclipse.jdt.core.IJavaProject;
-import org.eclipse.jdt.core.IMethod;
-import org.eclipse.jdt.core.IModularClassFile;
-import org.eclipse.jdt.core.IModuleDescription;
-import org.eclipse.jdt.core.IOrdinaryClassFile;
-import org.eclipse.jdt.core.IPackageFragment;
-import org.eclipse.jdt.core.IPackageFragmentRoot;
-import org.eclipse.jdt.core.IType;
-import org.eclipse.jdt.core.JavaCore;
-import org.eclipse.jdt.core.JavaModelException;
+import org.eclipse.jdt.core.*;
 import org.eclipse.jdt.core.compiler.CharOperation;
+import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.core.BinaryType;
 import org.eclipse.jdt.internal.core.JavaModelManager;
 import org.eclipse.jdt.internal.core.JavaModelManager.PerProjectInfo;
@@ -105,7 +89,7 @@ public class AttachedJavadocTests extends ModifyingResourceTests {
 	public void setUpSuite() throws Exception {
 		super.setUpSuite();
 
-		this.project = setUpJavaProject("AttachedJavadocProject", "1.5"); //$NON-NLS-1$
+		this.project = setUpJavaProject("AttachedJavadocProject", CompilerOptions.getFirstSupportedJavaVersion()); //$NON-NLS-1$
 		Map options = this.project.getOptions(true);
 		options.put(JavaCore.TIMEOUT_FOR_PARAMETER_NAME_FROM_ATTACHED_JAVADOC, "2000"); //$NON-NLS-1$
 		this.project.setOptions(options);
@@ -627,7 +611,7 @@ public class AttachedJavadocTests extends ModifyingResourceTests {
 								"Manifest-Version: 1.0\n" +
 								"Class-Path: test6.jar\n",
 							},
-							JavaCore.VERSION_1_4);
+							CompilerOptions.getFirstSupportedJavaVersion());
 					IPath jarPath = this.project.getPath().append("lib").append("chaining.jar");
 					entries[i] = JavaCore.newLibraryEntry(jarPath, entry.getSourceAttachmentPath(), entry.getSourceAttachmentRootPath());
 					break;
@@ -679,7 +663,7 @@ public class AttachedJavadocTests extends ModifyingResourceTests {
 								"Manifest-Version: 1.0\n" +
 								"Class-Path: test6.jar\n",
 							},
-							JavaCore.VERSION_1_4);
+							CompilerOptions.getFirstSupportedJavaVersion());
 					IPath jarPath = this.project.getPath().append("lib").append("chaining.jar");
 					entries[i] = JavaCore.newLibraryEntry(jarPath, entry.getSourceAttachmentPath(), entry.getSourceAttachmentRootPath(), entry.getAccessRules(), entry.getExtraAttributes(), entry.isExported());
 					break;
@@ -1112,7 +1096,7 @@ public class AttachedJavadocTests extends ModifyingResourceTests {
 			} catch(JavaModelException e) {
 				assertTrue("Should not happen", false);
 			}
-			assertNotNull("Shouldhave a javadoc", javadoc); //$NON-NLS-1$
+			assertNotNull("Should have a javadoc", javadoc); //$NON-NLS-1$
 			String encodedContents = new String (Util.getResourceContentsAsCharArray(sourceFile, encoding));
 			char[] charArray = encodedContents.toCharArray();
 			encodedContents = new String(CharOperation.remove(charArray, '\r'));
@@ -1138,10 +1122,12 @@ public class AttachedJavadocTests extends ModifyingResourceTests {
 		}
 	}
 	// https://bugs.eclipse.org/bugs/show_bug.cgi?id=426058
-	public void testBug426058() throws JavaModelException {
+	public void testBug426058() throws Exception {
 		IClasspathEntry[] oldClasspath = this.project.getRawClasspath();
+		String oldEncoding = this.project.getProject().getDefaultCharset();
 		try {
 			String encoding = "UTF-8";
+			this.project.getProject().setDefaultCharset("ISO-8859-1", null);
 			IResource resource = this.project.getProject().findMember("/UTF8doc2/"); //$NON-NLS-1$
 			assertNotNull("doc folder cannot be null", resource); //$NON-NLS-1$
 			URI locationURI = resource.getLocationURI();
@@ -1184,7 +1170,7 @@ public class AttachedJavadocTests extends ModifyingResourceTests {
 			} catch(JavaModelException e) {
 				assertTrue("Should not happen", false);
 			}
-			assertNotNull("Shouldhave a javadoc", javadoc); //$NON-NLS-1$
+			assertNotNull("Should have a javadoc", javadoc); //$NON-NLS-1$
 			String encodedContents = new String (Util.getResourceContentsAsCharArray(sourceFile, encoding));
 			char[] charArray = encodedContents.toCharArray();
 			encodedContents = new String(CharOperation.remove(charArray, '\r'));
@@ -1193,7 +1179,76 @@ public class AttachedJavadocTests extends ModifyingResourceTests {
 			assertTrue("Sources should be decoded the same way", encodedContents.equals(javadoc));
 		}
 		finally {
-			this.project.setRawClasspath(oldClasspath, null);
+			try {
+				this.project.getProject().setDefaultCharset(oldEncoding, null);
+			} finally {
+				this.project.setRawClasspath(oldClasspath, null);
+			}
+		}
+	}
+	public void testAttachedJavadocWithModernMetaCharset() throws Exception {
+		IClasspathEntry[] oldClasspath = this.project.getRawClasspath();
+		String oldEncoding = this.project.getProject().getDefaultCharset();
+		try {
+			String encoding = "UTF-8";
+			this.project.getProject().setDefaultCharset("ISO-8859-1", null);
+			IResource resource = this.project.getProject().findMember("/UTF8doc3/"); //$NON-NLS-1$
+			assertNotNull("doc folder cannot be null", resource); //$NON-NLS-1$
+			URI locationURI = resource.getLocationURI();
+			assertNotNull("doc folder cannot be null", locationURI); //$NON-NLS-1$
+			URL docUrl = null;
+			try {
+				docUrl = locationURI.toURL();
+			} catch (MalformedURLException e) {
+				assertTrue("Should not happen", false); //$NON-NLS-1$
+			} catch(IllegalArgumentException e) {
+				assertTrue("Should not happen", false); //$NON-NLS-1$
+			}
+			IClasspathAttribute attribute = JavaCore.newClasspathAttribute(IClasspathAttribute.JAVADOC_LOCATION_ATTRIBUTE_NAME, docUrl.toExternalForm());
+			IClasspathEntry newEntry = JavaCore.newLibraryEntry(new Path("/AttachedJavadocProject/lib/bug394382.jar"), null, null, new IAccessRule[]{}, new IClasspathAttribute[] { attribute }, false ); //$NON-NLS-1$
+			IClasspathEntry[] newClasspath = new IClasspathEntry[oldClasspath.length + 1];
+			System.arraycopy(oldClasspath, 0, newClasspath, 0, oldClasspath.length);
+			newClasspath[oldClasspath.length] = newEntry;
+			this.project.setRawClasspath(newClasspath, null);
+			waitForAutoBuild();
+
+			IPackageFragmentRoot[] roots = this.project.getAllPackageFragmentRoots();
+			IPackageFragmentRoot packageRoot = null;
+			for(int i=0; i < roots.length; i++) {
+				IPath path = roots[i].getPath();
+				if (path.segment(path.segmentCount() - 1).equals("bug394382.jar")) {
+					packageRoot = roots[i];
+				}
+			}
+
+			assertNotNull("Should not be null", packageRoot);
+			IPackageFragment packageFragment = packageRoot.getPackageFragment("p"); //$NON-NLS-1$
+			assertNotNull("Should not be null", packageFragment); //$NON-NLS-1$
+			IOrdinaryClassFile classFile = packageFragment.getOrdinaryClassFile("TestBug394382.class"); //$NON-NLS-1$
+			assertNotNull(classFile);
+			IType type = classFile.getType();
+			IFile sourceFile = (IFile) this.project.getProject().findMember("UTF8doc3/p/TestBug394382.txt");
+			assertNotNull("source file cannot be null", sourceFile); //$NON-NLS-1$
+			String javadoc = null;
+			try {
+				javadoc = type.getAttachedJavadoc(new NullProgressMonitor());
+			} catch(JavaModelException e) {
+				assertTrue("Should not happen", false);
+			}
+			assertNotNull("Should have a javadoc", javadoc); //$NON-NLS-1$
+			String encodedContents = new String (Util.getResourceContentsAsCharArray(sourceFile, encoding));
+			char[] charArray = encodedContents.toCharArray();
+			encodedContents = new String(CharOperation.remove(charArray, '\r'));
+			charArray = javadoc.toCharArray();
+			javadoc = new String(CharOperation.remove(charArray, '\r'));
+			assertEquals("Sources should be decoded the same way", encodedContents, javadoc);
+		}
+		finally {
+			try {
+				this.project.getProject().setDefaultCharset(oldEncoding, null);
+			} finally {
+				this.project.setRawClasspath(oldClasspath, null);
+			}
 		}
 	}
 	// https://bugs.eclipse.org/bugs/show_bug.cgi?id=403154
@@ -1217,14 +1272,14 @@ public class AttachedJavadocTests extends ModifyingResourceTests {
 						"package p;\n" +
 						"/** Javadoc for class X */\n" +
 						"public class X {}"	},
-					JavaCore.VERSION_1_4);
+					CompilerOptions.getFirstSupportedJavaVersion());
 			addLibrary(this.project, "invalid.jar", null,
 					new String[]{
 						"q/Y.java",
 						"package q;\n" +
 						"/** Javadoc for class Y */\n" +
 						"public class Y {}"	},
-					JavaCore.VERSION_1_4);
+					CompilerOptions.getFirstSupportedJavaVersion());
 
 			IClasspathAttribute attribute = JavaCore.newClasspathAttribute(IClasspathAttribute.JAVADOC_LOCATION_ATTRIBUTE_NAME, validUrl.toExternalForm());
 			IClasspathEntry validEntry =

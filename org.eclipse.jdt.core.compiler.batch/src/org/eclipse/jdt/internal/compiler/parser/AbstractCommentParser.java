@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2022 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -13,7 +13,9 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.parser;
 
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.TokenNameEOF;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNameEOF;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNameInvalid;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.TokenNameNotAToken;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -24,11 +26,11 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.core.compiler.InvalidInputException;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
+import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.util.Util;
 
 /**
@@ -58,7 +60,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 	public Scanner scanner;
 	public char[] source;
 	protected Parser sourceParser;
-	private int currentTokenType = -1;
+	private TerminalToken currentTokenType = TokenNameInvalid;
 
 	// Options
 	public boolean checkDocComment = false;
@@ -82,14 +84,20 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 	protected int firstTagPosition;
 	protected int index, lineEnd;
 	protected int tokenPreviousPosition, lastIdentifierEndPosition, starPosition;
-	protected int textStart, memberStart;
+	protected int textStart;
+	protected int memberStart;
 	protected int tagSourceStart, tagSourceEnd;
 	protected int inlineTagStart;
 	protected int[] lineEnds;
 
 	// Flags
+	protected boolean markdown = false;
 	protected boolean lineStarted = false;
 	protected boolean inlineTagStarted = false;
+	protected boolean parsingMarkdownLink = false;
+	protected boolean inlineReturn= false;
+	protected int inlineReturnStart= -1;
+	protected int inlineReturnOpenBraces= 0;
 	protected boolean abort = false;
 	protected int kind;
 	protected int tagValue = NO_TAG_VALUE;
@@ -97,6 +105,9 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 	protected boolean snippetInlineTagStarted = false;
 	private int nonRegionTagCount, inlineTagCount;
 	final static String SINGLE_LINE_COMMENT = "//"; //$NON-NLS-1$
+	final static String MARKDOWN_COMMENT = "///"; //$NON-NLS-1$
+
+	protected IMarkdownCommentHelper markdownHelper;
 
 	// Line pointers
 	private int linePtr, lastLinePtr;
@@ -129,7 +140,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 
 	protected AbstractCommentParser(Parser sourceParser) {
 		this.sourceParser = sourceParser;
-		this.scanner = new Scanner(false, false, false, ClassFileConstants.JDK1_3, null, null, true/*taskCaseSensitive*/,
+		this.scanner = new Scanner(false, false, false, CompilerOptions.getFirstSupportedJdkLevel(), null, null, true/*taskCaseSensitive*/,
 				sourceParser != null ? this.sourceParser.options.enablePreviewFeatures : false);
 		this.identifierStack = new char[20][];
 		this.identifierPositionStack = new long[20];
@@ -154,7 +165,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 			this.astLengthPtr = -1;
 			this.astPtr = -1;
 			this.identifierPtr = -1;
-			this.currentTokenType = -1;
+			this.currentTokenType = TokenNameInvalid;
 			setInlineTagStarted(false);
 			this.inlineTagStart = -1;
 			this.lineStarted = false;
@@ -173,11 +184,18 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 			boolean isDomParser = (this.kind & DOM_PARSER) != 0;
 			boolean isFormatterParser = (this.kind & FORMATTER_COMMENT_PARSER) != 0;
 			int lastStarPosition = -1;
+			boolean annotationAtSymbolHandling = false;
 
 			// Init scanner position
+			this.markdown = this.source[this.javadocStart + 1] == '/';
 			this.linePtr = getLineNumber(this.firstTagPosition);
-			int realStart = this.linePtr==1 ? this.javadocStart : this.scanner.getLineEnd(this.linePtr-1)+1;
-			if (realStart < this.javadocStart) realStart = this.javadocStart;
+			int realStart = this.javadocStart;
+			if (!this.markdown) {
+				realStart = this.linePtr==1 ? this.javadocStart : this.scanner.getLineEnd(this.linePtr-1)+1;
+				if (realStart < this.javadocStart) realStart = this.javadocStart;
+			} else {
+				this.linePtr = getLineNumber(realStart);
+			}
 			this.scanner.resetTo(realStart, this.javadocEnd);
 			this.index = realStart;
 			if (realStart == this.javadocStart) {
@@ -186,10 +204,13 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 			}
 			int previousPosition = this.index;
 			char nextCharacter = 0;
+			this.markdownHelper = IMarkdownCommentHelper.create(this);
 			if (realStart == this.javadocStart) {
-				nextCharacter = readChar(); // second '*'
-				while (peekChar() == '*') {
-					nextCharacter = readChar(); // read all contiguous '*'
+				nextCharacter = readChar(); // second '*' or '/'
+				if (!this.markdown) {
+					while (peekChar() == '*') {
+						nextCharacter = readChar(); // read all contiguous '*'
+					}
 				}
 				this.javadocTextStart = this.index;
 			}
@@ -216,15 +237,15 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 				}
 
 				// Read next char only if token was consumed
-				if (this.currentTokenType < 0) {
+				if (this.currentTokenType == TokenNameInvalid) {
 					nextCharacter = readChar(); // consider unicodes
 				} else {
 					previousPosition = this.scanner.getCurrentTokenStartPosition();
 					switch (this.currentTokenType) {
-						case TerminalTokens.TokenNameRBRACE:
+						case TokenNameRBRACE:
 							nextCharacter = '}';
 							break;
-						case TerminalTokens.TokenNameMULTIPLY:
+						case TokenNameMULTIPLY:
 							nextCharacter = '*';
 							break;
 					default:
@@ -233,14 +254,17 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 					consumeToken();
 				}
 
+				if (this.markdown && !Character.isWhitespace(nextCharacter) && nextCharacter != '/' && nextCharacter != '`') {
+					this.markdownHelper.recordText();
+				}
 				// Consume rules depending on the read character
 				switch (nextCharacter) {
 					case '@' :
 						// Start tag parsing only if we are on line beginning or at inline tag beginning
 						// https://bugs.eclipse.org/bugs/show_bug.cgi?id=206345: ignore all tags when inside @literal or @code tags
-						if (considerTagAsPlainText) {
+						if (considerTagAsPlainText || this.markdownHelper.isInCode()) {
 							// new tag found
-							if (!this.lineStarted) {
+							if (!this.lineStarted && !checkInlineTagForAnnotaion()) {
 								// we may want to report invalid syntax when no closing brace found,
 								// or when incoherent number of closing braces found
 								if (openingBraces > 0 && this.reportProblems) {
@@ -251,7 +275,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 								openingBraces = 0;
 							}
 						} else if ((!this.lineStarted || previousChar == '{') || lookForTagsInSnippets()) {
-							if (this.inlineTagStarted) {
+							if (this.inlineTagStarted && !this.inlineReturn) {
 								setInlineTagStarted(false);
 								// bug https://bugs.eclipse.org/bugs/show_bug.cgi?id=53279
 								// Cannot have @ inside inline comment
@@ -277,10 +301,10 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 								invalidInlineTagLineEnd = this.lineEnd;
 							} else if (this.textStart != -1 && this.textStart < invalidTagLineEnd) {
 								if(!lookForTagsInSnippets())
-								pushText(this.textStart, invalidTagLineEnd);
+									pushText(this.textStart, invalidTagLineEnd);
 							}
 							this.scanner.resetTo(this.index, this.javadocEnd);
-							this.currentTokenType = -1; // flush token cache at line begin
+							this.currentTokenType = TokenNameInvalid; // flush token cache at line begin
 							try {
 								if (!parseTag(previousPosition)) {
 									// bug https://bugs.eclipse.org/bugs/show_bug.cgi?id=51600
@@ -320,14 +344,17 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 							if (isFormatterParser && !ScannerHelper.isWhitespace(previousChar)) {
 								textEndPosition = previousPosition;
 							}
-							if (this.textStart != -1 && this.textStart < textEndPosition) {
-								pushText(this.textStart, textEndPosition);
+							if (this.textStart != -1 && this.textStart < textEndPosition
+									&& !(this.markdown && isAllWhitespace(this.textStart, textEndPosition))) {
+								pushText(annotationAtSymbolHandling ? this.textStart - 1 : this.textStart, textEndPosition);
 							}
 						}
+						annotationAtSymbolHandling = false;
 						this.lineStarted = false;
 						lineHasStar = false;
 						// Fix bug 51650
 						this.textStart = -1;
+						this.markdownHelper.resetAtLineEnd();
 						break;
 					case '}' :
 						if (verifText && this.tagValue == TAG_RETURN_VALUE && this.returnStatement != null) {
@@ -340,18 +367,41 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 								considerTagAsPlainText = false; // re-enable tag validation
 							}
 						}
+						boolean isLiteralOrCode = this.tagValue == TAG_LITERAL_VALUE || this.tagValue == TAG_CODE_VALUE;
+						boolean shouldCloseInlineTag =
+						        this.inlineTagStarted
+						        && !considerTagAsPlainText
+						        && !(isLiteralOrCode && openingBraces != 0);
 						if (this.inlineTagStarted) {
 							textEndPosition = this.index - 1;
+							boolean treatAsText= considerTagAsPlainText || (this.inlineReturn && this.inlineReturnOpenBraces > 0);
 							// https://bugs.eclipse.org/bugs/show_bug.cgi?id=206345: do not push text yet if ignoring tags
-							if (!considerTagAsPlainText) {
+							if (!treatAsText) {
 								if (this.lineStarted && this.textStart != -1 && this.textStart < textEndPosition) {
 									pushText(this.textStart, textEndPosition);
 								}
 								refreshInlineTagPosition(previousPosition);
+							} else if ((this.source[this.index] == '\n' || this.source[this.index] == '\r') && !shouldAbortDueToJavadocTag(previousPosition) ) {
+								pushText(previousPosition, this.index); // Enables adding closing curly brackets to node elements in Javadoc when the TagElement spans multiple lines
 							}
-							if (!isFormatterParser && !considerTagAsPlainText)
+							if (!isFormatterParser && !treatAsText && (!this.inlineReturn || this.inlineReturnOpenBraces <= 0))
 								this.textStart = this.index;
-							setInlineTagStarted(false);
+							if (shouldCloseInlineTag) {
+								setInlineTagStarted(false);
+								annotationAtSymbolHandling= false;
+							}
+							if (this.inlineReturn) {
+								if (this.inlineReturnOpenBraces > 0) {
+									--this.inlineReturnOpenBraces;
+									setInlineTagStarted(true);
+								} else if (this.inlineTagStart > this.inlineReturnStart) {
+									setInlineTagStarted(true);
+									this.inlineTagStart= this.inlineReturnStart;
+								} else {
+									this.inlineReturn= false;
+									this.inlineReturnStart= -1;
+								}
+							}
 						} else {
 							if (!this.lineStarted) {
 								this.textStart = previousPosition;
@@ -364,51 +414,45 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 						if (verifText && this.tagValue == TAG_RETURN_VALUE && this.returnStatement != null) {
 							refreshReturnStatement();
 						}
-												// https://bugs.eclipse.org/bugs/show_bug.cgi?id=206345: count opening braces when ignoring tags
+						boolean doNotResetInlineTagStart= considerTagAsPlainText;
+						// https://bugs.eclipse.org/bugs/show_bug.cgi?id=206345: count opening braces when ignoring tags
 						if (considerTagAsPlainText) {
 							openingBraces++;
+							if (this.source[this.index] == '\n' || this.source[this.index] == '\r') {
+								pushText(this.textStart, this.index); // Enables adding opening curly brackets to node elements in Javadoc when the TagElement spans multiple lines
+							}
 						} else if (this.inlineTagStarted) {
-							setInlineTagStarted(false);
-							// bug https://bugs.eclipse.org/bugs/show_bug.cgi?id=53279
-							// Cannot have opening brace in inline comment
-							if (this.reportProblems) {
-								int end = previousPosition<invalidInlineTagLineEnd ? previousPosition : invalidInlineTagLineEnd;
-								this.sourceParser.problemReporter().javadocUnterminatedInlineTag(this.inlineTagStart, end);
+							if (this.tagValue == TAG_RETURN_VALUE) {
+								this.inlineReturn= true;
+								this.inlineReturnStart= this.inlineTagStart;
 							}
-							if (this.lineStarted && this.textStart != -1 && this.textStart < textEndPosition) {
-								pushText(this.textStart, textEndPosition);
+							if (this.inlineReturn && peekChar() != '@') {
+								++this.inlineReturnOpenBraces;
+								doNotResetInlineTagStart= true;
+							} else {
+								if (this.lineStarted && this.textStart != -1 && this.textStart < textEndPosition) {
+									pushText(this.textStart, textEndPosition);
+								}
+								setInlineTagStarted(false);
+								// bug https://bugs.eclipse.org/bugs/show_bug.cgi?id=53279
+								// Cannot have opening brace in inline comment
+								if (this.reportProblems && !this.inlineReturn) {
+									int end = previousPosition<invalidInlineTagLineEnd ? previousPosition : invalidInlineTagLineEnd;
+									this.sourceParser.problemReporter().javadocUnterminatedInlineTag(this.inlineTagStart, end);
+								}
+								refreshInlineTagPosition(textEndPosition);
+								textEndPosition = this.index;
 							}
-							refreshInlineTagPosition(textEndPosition);
-							textEndPosition = this.index;
 						} else if (peekChar() != '@') {
 							if (this.textStart == -1) this.textStart = previousPosition;
 							textEndPosition = this.index;
 						}
-						if (!this.lineStarted) {
+						if (!this.lineStarted && !this.inlineReturn) {
 							this.textStart = previousPosition;
 						}
 						this.lineStarted = true;
 						// https://bugs.eclipse.org/bugs/show_bug.cgi?id=206345: do not update tag start position when ignoring tags
-						if (!considerTagAsPlainText) this.inlineTagStart = previousPosition;
-						break;
-					case '*' :
-						// Store the star position as text start while formatting
-						lastStarPosition = previousPosition;
-						if (previousChar != '*') {
-							this.starPosition = previousPosition;
-							if (isDomParser || isFormatterParser) {
-								if (lineHasStar) {
-									this.lineStarted = true;
-									if (this.textStart == -1) {
-										this.textStart = previousPosition;
-										if (this.index <= this.javadocTextEnd) textEndPosition = this.index;
-									}
-								}
-								if (!this.lineStarted) {
-									lineHasStar = true;
-								}
-							}
-						}
+						if (!doNotResetInlineTagStart) this.inlineTagStart = previousPosition;
 						break;
 					case '\u000c' :	/* FORM FEED               */
 					case ' ' :			/* SPACE                   */
@@ -420,15 +464,66 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 							}
 						} else if (this.lineStarted && isDomParser) {
 							textEndPosition = this.index;
+						} else if (!this.lineStarted && this.markdownHelper.recordSignificantLeadingSpace()) {
+							if (this.textStart == -1)
+								this.textStart = this.index; // first relevant whitespace is start of text
 						}
 						break;
+					case '*' :
+						// Store the star position as text start while formatting
+						if (!this.markdown) {
+							lastStarPosition = previousPosition;
+							if (previousChar != '*') {
+								this.starPosition = previousPosition;
+								if (isDomParser || isFormatterParser) {
+									if (lineHasStar) {
+										this.lineStarted = true;
+										if (this.textStart == -1) {
+											this.textStart = previousPosition;
+											if (this.index <= this.javadocTextEnd) textEndPosition = this.index;
+										}
+									}
+									if (!this.lineStarted) {
+										lineHasStar = true;
+									}
+								}
+							}
+						} else {
+							if (this.index == this.javadocEnd) {
+								pushText(this.textStart, this.javadocEnd);
+							}
+						}
+						break;
+						//$FALL-THROUGH$
 					case '/':
-						if (previousChar == '*') {
+						if (this.markdown) {
+							this.markdownHelper.recordSlash(this.index);
+							if (this.lineStarted) {
+								// a slash inside the text is text, also when it ends the text
+								textEndPosition = this.index;
+							}
+							break;
+						} else if (previousChar == '*') {
 							// End of javadoc
 							break;
 						}
 						// $FALL-THROUGH$ - fall through default case
 					default :
+						if (this.markdown) {
+							if (nextCharacter == '[' && !this.markdownHelper.isInCode()) {
+								if (this.textStart != -1) {
+									if (this.textStart < textEndPosition) {
+										pushText(this.textStart, textEndPosition);
+									}
+								}
+								if (parseMarkdownLinks(previousPosition)) {
+									this.textStart = this.index;
+									break;
+								}
+							} else if (nextCharacter == '`' || nextCharacter == '~') {
+								this.markdownHelper.recordFenceChar(previousChar, nextCharacter, this.lineStarted);
+							}
+						}
 						if (isFormatterParser && nextCharacter == '<') {
 							// html tags are meaningful for formatter parser
 							int initialIndex = this.index;
@@ -450,6 +545,9 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 						if (!this.lineStarted || this.textStart == -1) {
 							this.textStart = previousPosition;
 						}
+						if (previousChar == '@' && checkInlineTagForAnnotaion()) {
+							annotationAtSymbolHandling = true;
+						}
 						this.lineStarted = true;
 						textEndPosition = this.index;
 						break;
@@ -469,10 +567,11 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 				if (this.lineStarted && this.textStart != -1 && this.textStart < textEndPosition) {
 					pushText(this.textStart, textEndPosition);
 				}
-				refreshInlineTagPosition(textEndPosition);
+				refreshInlineTagPosition((this.markdown && this.tagValue == TAG_SNIPPET_VALUE) ? textEndPosition - 2 : textEndPosition);
 				setInlineTagStarted(false);
-			} else if (this.lineStarted && this.textStart != -1 && this.textStart <= textEndPosition && (this.textStart < this.starPosition || this.starPosition == lastStarPosition)) {
-				pushText(this.textStart, textEndPosition);
+			} else if (this.lineStarted && this.textStart != -1 && this.textStart <= textEndPosition && (this.textStart < this.starPosition || this.starPosition == lastStarPosition || this.markdown)) {
+				if (!(invalidInlineTagLineEnd > 0 && nextCharacter == '}' && this.markdown && this.index == this.javadocEnd))
+					pushText(this.textStart, textEndPosition);
 			}
 			updateDocComment();
 		} catch (Exception ex) {
@@ -481,8 +580,45 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 		return validComment;
 	}
 
+	/**
+	 * Scans backwards from current position to find if `{ @` pattern exists
+	 * before a newline. Returns true immediately when pattern is found.
+	 */
+	protected boolean shouldAbortDueToJavadocTag(int currPos) {
+	    int pos = currPos - 1;
+	    if (this.source == null || pos < 0 || pos >= this.source.length) {
+	        return false;
+	    }
+
+	    while (pos >= 0) {
+	        char currentChar = this.source[pos];
+
+	        // If encounter a newline, stop scanning
+	        if (currentChar == '\n' || currentChar == '\r') {
+	        	pos--;
+	            break;
+	        }
+
+	        // Check for pattern
+	        if (currentChar == '@' && pos > 0 && this.source[pos - 1] == '{') {
+	            return true;
+	        }
+
+	        pos--;
+	    }
+	    return false;
+	}
+
+	protected boolean checkInlineTagForAnnotaion() {
+		return (this.tagValue == TAG_SNIPPET_VALUE || this.tagValue == TAG_CODE_VALUE || this.tagValue == TAG_LITERAL_VALUE);
+	}
+
+	protected void addFragmentToInlineReturn() {
+		// do nothing
+	}
+
 	protected void consumeToken() {
-		this.currentTokenType = -1; // flush token cache
+		this.currentTokenType = TokenNameInvalid; // flush token cache
 		updateLineEnd();
 	}
 
@@ -495,9 +631,9 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 	protected abstract Object createMethodReference(Object receiver, List arguments) throws InvalidInputException;
 	protected Object createReturnStatement() { return null; }
 	protected abstract void createTag();
-	protected abstract Object createTypeReference(int primitiveToken);
-	protected abstract Object createTypeReference(int primitiveToken, boolean canBeModule);
-	protected abstract Object createModuleTypeReference(int primitiveToken, int moduleRefTokenCount);
+	protected abstract Object createTypeReference(TerminalToken primitiveToken);
+	protected abstract Object createTypeReference(TerminalToken primitiveToken, boolean canBeModule);
+	protected abstract Object createModuleTypeReference(TerminalToken primitiveToken, int moduleRefTokenCount);
 
 	private int getIndexPosition() {
 		if (this.index > this.lineEnd) {
@@ -513,7 +649,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 	 * @see Scanner#getLineNumber(int) We cannot directly use this method
 	 * when linePtr field is not initialized.
 	 */
-	private int getLineNumber(int position) {
+	protected int getLineNumber(int position) {
 
 		if (this.scanner.linePtr != -1) {
 			return Util.getLineNumber(position, this.scanner.lineEnds, 0, this.scanner.linePtr);
@@ -534,7 +670,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 	/**
 	 * @return Returns the currentTokenType.
 	 */
-	protected int getCurrentTokenType() {
+	protected TerminalToken getCurrentTokenType() {
 		return this.currentTokenType;
 	}
 
@@ -584,7 +720,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 						break nextArg;
 				}
 				if (typeRef == null) {
-					if (firstArg && this.currentTokenType == TerminalTokens.TokenNameRPAREN) {
+					if (firstArg && this.currentTokenType == TerminalToken.TokenNameRPAREN) {
 						// verify characters after arguments declaration (expecting white space or end comment)
 						if (!verifySpaceOrEndComment()) {
 							int end = this.starPosition == -1 ? this.lineEnd : this.starPosition;
@@ -602,18 +738,18 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 				// Read possible additional type info
 				dim = 0;
 				isVarargs = false;
-				if (readToken() == TerminalTokens.TokenNameLBRACKET) {
+				if (readMarkdownEscapedToken(TerminalToken.TokenNameLBRACKET)) {
 					// array declaration
-					while (readToken() == TerminalTokens.TokenNameLBRACKET) {
+					while (readMarkdownEscapedToken(TerminalToken.TokenNameLBRACKET)) {
 						int dimStart = this.scanner.getCurrentTokenStartPosition();
 						consumeToken();
-						if (readToken() != TerminalTokens.TokenNameRBRACKET) {
+						if (!readMarkdownEscapedToken(TerminalToken.TokenNameRBRACKET)) {
 							break nextArg;
 						}
 						consumeToken();
 						dimPositions[dim++] = (((long) dimStart) << 32) + this.scanner.getCurrentTokenEndPosition();
 					}
-				} else if (readToken() == TerminalTokens.TokenNameELLIPSIS) {
+				} else if (readToken() == TerminalToken.TokenNameELLIPSIS) {
 					// ellipsis declaration
 					int dimStart = this.scanner.getCurrentTokenStartPosition();
 					dimPositions[dim++] = (((long) dimStart) << 32) + this.scanner.getCurrentTokenEndPosition();
@@ -623,8 +759,8 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 
 				// Read argument name
 				argNamePos = -1;
-				int argumentName = readToken();
-				if (argumentName == TerminalTokens.TokenNameIdentifier || argumentName == TerminalTokens.TokenNameUNDERSCORE) {
+				TerminalToken argumentName = readToken();
+				if (argumentName == TerminalToken.TokenNameIdentifier || argumentName == TerminalToken.TokenNameUNDERSCORE) {
 					consumeToken();
 					if (firstArg) { // verify position
 						if (iToken != 1)
@@ -654,16 +790,16 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 				}
 
 				// Read separator or end arguments declaration
-				int token = readToken();
+				TerminalToken token = readToken();
 				name = argName == null ? CharOperation.NO_CHAR : argName;
-				if (token == TerminalTokens.TokenNameCOMMA) {
+				if (token == TerminalToken.TokenNameCOMMA) {
 					// Create new argument
 					Object argument = createArgumentReference(name, dim, isVarargs, typeRef, dimPositions, argNamePos);
 					if (this.abort) return null; // May be aborted by specialized parser
 					arguments.add(argument);
 					consumeToken();
 					iToken++;
-				} else if (token == TerminalTokens.TokenNameRPAREN) {
+				} else if (token == TerminalToken.TokenNameRPAREN) {
 					// verify characters after arguments declaration (expecting white space or end comment)
 					if (checkVerifySpaceOrEndComment && !verifySpaceOrEndComment()) {
 						int end = this.starPosition == -1 ? this.lineEnd : this.starPosition;
@@ -683,6 +819,10 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 			}
 
 			// Something wrong happened => Invalid input
+			if (this.markdown) {
+				// skip over bogus token
+				this.currentTokenType = TokenNameInvalid;
+			}
 			throw Scanner.invalidInput();
 		} finally {
 			// we have to make sure that this is reset to the previous value even if an exception occurs
@@ -727,40 +867,40 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 			char currentChar = readChar();
 			if (currentChar == 'a' || currentChar == 'A') {
 				this.scanner.currentPosition = this.index;
-				int token = readToken();
-				if (token == TerminalTokens.TokenNameIdentifier || token == TerminalTokens.TokenNameUNDERSCORE) {
+				TerminalToken token = readToken();
+				if (token == TerminalToken.TokenNameIdentifier || token == TerminalToken.TokenNameUNDERSCORE) {
 					consumeToken();
 					try {
 						if (CharOperation.equals(this.scanner.getCurrentIdentifierSource(), HREF_TAG, false) &&
-							readToken() == TerminalTokens.TokenNameEQUAL) {
+							readToken() == TerminalToken.TokenNameEQUAL) {
 							consumeToken();
-							if (readToken() == TerminalTokens.TokenNameStringLiteral) {
+							if (readToken() == TerminalToken.TokenNameStringLiteral) {
 								consumeToken();
 								while (this.index < this.javadocEnd) { // main loop to search for the </a> pattern
 									// Skip all characters after string literal until closing '>' (see bug 68726)
-									while (readToken() != TerminalTokens.TokenNameGREATER) {
+									while (readToken() != TerminalToken.TokenNameGREATER) {
 										if (this.scanner.currentPosition >= this.scanner.eofPosition || this.scanner.currentCharacter == '@' ||
 												(this.inlineTagStarted && this.scanner.currentCharacter == '}')) {
 											// Reset position: we want to rescan last token
 											this.index = this.tokenPreviousPosition;
 											this.scanner.currentPosition = this.tokenPreviousPosition;
-											this.currentTokenType = -1;
+											this.currentTokenType = TokenNameInvalid;
 											// Signal syntax error
 											if (this.tagValue != TAG_VALUE_VALUE) { // do not report error for @value tag, this will be done after...
 												if (this.reportProblems) this.sourceParser.problemReporter().javadocInvalidSeeHref(start, this.lineEnd);
 											}
 											return false;
 										}
-										this.currentTokenType = -1; // consume token without updating line end
+										this.currentTokenType = TokenNameInvalid; // consume token without updating line end
 									}
 									consumeToken(); // update line end as new lines are allowed in URL description
-									while (readToken() != TerminalTokens.TokenNameLESS) {
+									while (readToken() != TerminalToken.TokenNameLESS) {
 										if (this.scanner.currentPosition >= this.scanner.eofPosition || this.scanner.currentCharacter == '@' ||
 												(this.inlineTagStarted && this.scanner.currentCharacter == '}')) {
 											// Reset position: we want to rescan last token
 											this.index = this.tokenPreviousPosition;
 											this.scanner.currentPosition = this.tokenPreviousPosition;
-											this.currentTokenType = -1;
+											this.currentTokenType = TokenNameInvalid;
 											// Signal syntax error
 											if (this.tagValue != TAG_VALUE_VALUE) { // do not report error for @value tag, this will be done after...
 												if (this.reportProblems) this.sourceParser.problemReporter().javadocInvalidSeeHref(start, this.lineEnd);
@@ -797,7 +937,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 			// Reset position: we want to rescan last token
 			this.index = this.tokenPreviousPosition;
 			this.scanner.currentPosition = this.tokenPreviousPosition;
-			this.currentTokenType = -1;
+			this.currentTokenType = TokenNameInvalid;
 			// Signal syntax error
 			if (this.tagValue != TAG_VALUE_VALUE) { // do not report error for @value tag, this will be done after...
 				if (this.reportProblems) this.sourceParser.problemReporter().javadocInvalidSeeHref(start, this.lineEnd);
@@ -814,12 +954,14 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 	 * Parse tag followed by an identifier
 	 */
 	protected boolean parseIdentifierTag(boolean report) {
-		int token = readTokenSafely();
+		TerminalToken token = readTokenSafely();
 		switch (token) {
-			case TerminalTokens.TokenNameUNDERSCORE:
-			case TerminalTokens.TokenNameIdentifier:
+			case TokenNameUNDERSCORE:
+			case TokenNameIdentifier:
 				pushIdentifier(true, false);
 				return true;
+			default:
+				break;
 		}
 		if (report) {
 			this.sourceParser.problemReporter().javadocMissingIdentifier(this.tagSourceStart, this.tagSourceEnd, this.sourceParser.modifiers);
@@ -842,8 +984,8 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 		this.memberStart = start;
 
 		// Get member identifier
-		int memberIdentifier = readToken();
-		if (memberIdentifier == TerminalTokens.TokenNameIdentifier || memberIdentifier == TerminalTokens.TokenNameUNDERSCORE) {
+		TerminalToken memberIdentifier = readToken();
+		if (memberIdentifier == TerminalToken.TokenNameIdentifier || memberIdentifier == TerminalToken.TokenNameUNDERSCORE) {
 			if (this.scanner.currentCharacter == '.') { // member name may be qualified (inner class constructor reference)
 				parseQualifiedName(true);
 			} else {
@@ -856,8 +998,8 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 				// Look for next token to know whether it's a field or method reference
 				int previousPosition = this.index;
 				try {
-					int token = readToken();
-					if (token == TerminalTokens.TokenNameLPAREN) {
+					TerminalToken token = readToken();
+					if (token == TerminalToken.TokenNameLPAREN) {
 						consumeToken();
 						start = this.scanner.getCurrentTokenStartPosition();
 						try {
@@ -881,7 +1023,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 				// Reset position: we want to rescan last token
 				this.index = previousPosition;
 				this.scanner.currentPosition = previousPosition;
-				this.currentTokenType = -1;
+				this.currentTokenType = TokenNameInvalid;
 
 				// Verify character(s) after identifier (expecting space or end comment)
 				if (!refInStringLiteral && !verifySpaceOrEndComment()) {
@@ -901,7 +1043,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 		// Reset position: we want to rescan last token
 		this.index = this.tokenPreviousPosition;
 		this.scanner.currentPosition = this.tokenPreviousPosition;
-		this.currentTokenType = -1;
+		this.currentTokenType = TokenNameInvalid;
 		return null;
 	}
 
@@ -925,7 +1067,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 					this.scanner.currentPosition = start;
 					this.index = start;
 				}
-				this.currentTokenType = -1;
+				this.currentTokenType = TokenNameInvalid;
 				return false;
 			}
 
@@ -935,18 +1077,17 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 			boolean hasMultiLines = this.scanner.currentPosition > (this.lineEnd+1);
 			boolean isTypeParam = false;
 			boolean valid = true, empty = true;
-			boolean mayBeGeneric = this.sourceLevel >= ClassFileConstants.JDK1_5;
-			int token = -1;
+			TerminalToken token = TokenNameInvalid;
 			nextToken: while (true) {
-				this.currentTokenType = -1;
+				this.currentTokenType = TokenNameInvalid;
 				try {
 					token = readToken();
 				} catch (InvalidInputException e) {
 					valid = false;
 				}
 				switch (token) {
-					case TerminalTokens.TokenNameUNDERSCORE:
-					case TerminalTokens.TokenNameIdentifier :
+					case TokenNameUNDERSCORE:
+					case TokenNameIdentifier :
 						if (valid) {
 							// store param name id
 							pushIdentifier(true, false);
@@ -955,8 +1096,8 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 							break nextToken;
 						}
 						// $FALL-THROUGH$ - fall through next case to report error
-					case TerminalTokens.TokenNameLESS:
-						if (valid && mayBeGeneric) {
+					case TokenNameLESS:
+						if (valid) {
 							// store '<' in identifiers stack as we need to add it to tag element (bug 79809)
 							pushIdentifier(true, true);
 							start = this.scanner.getCurrentTokenStartPosition();
@@ -966,7 +1107,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 						}
 						// $FALL-THROUGH$ - fall through next case to report error
 					default:
-						if (token == TerminalTokens.TokenNameLEFT_SHIFT) isTypeParam = true;
+						if (token == TerminalToken.TokenNameLEFT_SHIFT) isTypeParam = true;
 						if (valid && !hasMultiLines) start = this.scanner.getCurrentTokenStartPosition();
 						valid = false;
 						if (!hasMultiLines) {
@@ -976,15 +1117,15 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 						}
 						end = this.lineEnd;
 						// $FALL-THROUGH$ - when several lines, fall through next case to report problem immediately
-					case TerminalTokens.TokenNameWHITESPACE:
+					case TokenNameWHITESPACE:
 						if (this.scanner.currentPosition > (this.lineEnd+1)) hasMultiLines = true;
 						if (valid) break;
 						// $FALL-THROUGH$ - if not valid fall through next case to report error
-					case TerminalTokens.TokenNameEOF:
+					case TokenNameEOF:
 						if (this.reportProblems)
 							if (empty)
 								this.sourceParser.problemReporter().javadocMissingParamName(start, end, this.sourceParser.modifiers);
-							else if (mayBeGeneric && isTypeParam)
+							else if (isTypeParam)
 								this.sourceParser.problemReporter().javadocInvalidParamTypeParameter(start, end);
 							else
 								this.sourceParser.problemReporter().javadocInvalidParamTagName(start, end);
@@ -992,37 +1133,37 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 							this.scanner.currentPosition = start;
 							this.index = start;
 						}
-						this.currentTokenType = -1;
+						this.currentTokenType = TokenNameInvalid;
 						return false;
 				}
 			}
 
 			// Scan more tokens for type parameter declaration
-			if (isTypeParam && mayBeGeneric) {
+			if (isTypeParam) {
 				// Get type parameter name
 				nextToken: while (true) {
-					this.currentTokenType = -1;
+					this.currentTokenType = TokenNameInvalid;
 					try {
 						token = readToken();
 					} catch (InvalidInputException e) {
 						valid = false;
 					}
 					switch (token) {
-						case TerminalTokens.TokenNameWHITESPACE:
+						case TokenNameWHITESPACE:
 							if (valid && this.scanner.currentPosition <= (this.lineEnd+1)) {
 								break;
 							}
 							// $FALL-THROUGH$ - if not valid fall through next case to report error
-						case TerminalTokens.TokenNameEOF:
+						case TokenNameEOF:
 							if (this.reportProblems) this.sourceParser.problemReporter().javadocInvalidParamTypeParameter(start, end);
 							if (!isCompletionParser) {
 								this.scanner.currentPosition = start;
 								this.index = start;
 							}
-							this.currentTokenType = -1;
+							this.currentTokenType = TokenNameInvalid;
 							return false;
-						case TerminalTokens.TokenNameUNDERSCORE:
-						case TerminalTokens.TokenNameIdentifier :
+						case TokenNameUNDERSCORE:
+						case TokenNameIdentifier :
 							end = hasMultiLines ? this.lineEnd: this.scanner.getCurrentTokenEndPosition();
 							if (valid) {
 								// store param name id
@@ -1040,14 +1181,14 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 				// Get last character of type parameter declaration
 				boolean spaces = false;
 				nextToken: while (true) {
-					this.currentTokenType = -1;
+					this.currentTokenType = TokenNameInvalid;
 					try {
 						token = readToken();
 					} catch (InvalidInputException e) {
 						valid = false;
 					}
 					switch (token) {
-						case TerminalTokens.TokenNameWHITESPACE:
+						case TokenNameWHITESPACE:
 							if (this.scanner.currentPosition > (this.lineEnd+1)) {
 								// do not accept type parameter declaration on several lines
 								hasMultiLines = true;
@@ -1056,15 +1197,15 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 							spaces = true;
 							if (valid) break;
 							// $FALL-THROUGH$ - if not valid fall through next case to report error
-						case TerminalTokens.TokenNameEOF:
+						case TokenNameEOF:
 							if (this.reportProblems) this.sourceParser.problemReporter().javadocInvalidParamTypeParameter(start, end);
 							if (!isCompletionParser) {
 								this.scanner.currentPosition = start;
 								this.index = start;
 							}
-							this.currentTokenType = -1;
+							this.currentTokenType = TokenNameInvalid;
 							return false;
-						case TerminalTokens.TokenNameGREATER:
+						case TokenNameGREATER:
 							end = hasMultiLines ? this.lineEnd: this.scanner.getCurrentTokenEndPosition();
 							if (valid) {
 								// store '>' in identifiers stack as we need to add it to tag element (bug 79809)
@@ -1082,41 +1223,41 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 
 			// Verify that tag name is well followed by white spaces
 			if (valid) {
-				this.currentTokenType = -1;
+				this.currentTokenType = TokenNameInvalid;
 				int restart = this.scanner.currentPosition;
 				try {
 					token = readTokenAndConsume();
 				} catch (InvalidInputException e) {
 					valid = false;
 				}
-				if (token == TerminalTokens.TokenNameWHITESPACE) {
+				if (token == TerminalToken.TokenNameWHITESPACE) {
 					this.scanner.resetTo(restart, this.javadocEnd);
 					this.index = restart;
 					return pushParamName(isTypeParam);
 				}
 			}
 			// Report problem
-			this.currentTokenType = -1;
+			this.currentTokenType = TokenNameInvalid;
 			if (isCompletionParser) return false;
 			if (this.reportProblems) {
 				// we only need end if we report problems
 				end = hasMultiLines ? this.lineEnd: this.scanner.getCurrentTokenEndPosition();
 				try {
-					while ((token=readToken()) != TerminalTokens.TokenNameWHITESPACE && token != TerminalTokens.TokenNameEOF) {
-						this.currentTokenType = -1;
+					while ((token=readToken()) != TerminalToken.TokenNameWHITESPACE && token != TerminalToken.TokenNameEOF) {
+						this.currentTokenType = TokenNameInvalid;
 						end = hasMultiLines ? this.lineEnd: this.scanner.getCurrentTokenEndPosition();
 					}
 				} catch (InvalidInputException e) {
 					end = this.lineEnd;
 				}
-				if (mayBeGeneric && isTypeParam)
+				if (isTypeParam)
 					this.sourceParser.problemReporter().javadocInvalidParamTypeParameter(start, end);
 				else
 					this.sourceParser.problemReporter().javadocInvalidParamTagName(start, end);
 			}
 			this.scanner.currentPosition = start;
 			this.index = start;
-			this.currentTokenType = -1;
+			this.currentTokenType = TokenNameInvalid;
 			return false;
 		} finally {
 			// we have to make sure that this is reset to the previous value even if an exception occurs
@@ -1124,8 +1265,8 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 		}
 	}
 
-	private boolean isTokenModule(int token, int moduleRefTokenCount) {
-		return ((token == TerminalTokens.TokenNameDIVIDE)
+	private boolean isTokenModule(TerminalToken token, int moduleRefTokenCount) {
+		return ((token == TerminalToken.TokenNameDIVIDE)
 				&& (moduleRefTokenCount > 0));
 	}
 
@@ -1145,10 +1286,10 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 		}
 
 		// Scan tokens
-		int primitiveToken = -1;
+		TerminalToken primitiveToken = TokenNameInvalid;
 		int parserKind = this.kind & PARSER_KIND;
-		int prevToken = TerminalTokens.TokenNameNotAToken;
-		int curToken = TerminalTokens.TokenNameNotAToken;
+		TerminalToken prevToken = TokenNameNotAToken;
+		TerminalToken curToken = TokenNameNotAToken;
 		int moduleRefTokenCount = 0;
 		boolean lookForModule = false;
 		boolean parsingJava15Plus = this.scanner != null ? this.scanner.sourceLevel >= ClassFileConstants.JDK15 : false;
@@ -1156,7 +1297,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 		nextToken : for (int iToken = 0; ; iToken++) {
 			if (iToken == 0) {
 				lookForModule = false;
-				prevToken = TerminalTokens.TokenNameNotAToken;
+				prevToken = TokenNameNotAToken;
 			} else {
 				prevToken = curToken;
 			}
@@ -1165,11 +1306,11 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 					break;
 				}
 			}
-			int token = readTokenSafely();
+			TerminalToken token = readTokenSafely();
 			curToken= token;
 			switch (token) {
-				case TerminalTokens.TokenNameUNDERSCORE:
-				case TerminalTokens.TokenNameIdentifier :
+				case TokenNameUNDERSCORE:
+				case TokenNameIdentifier :
 					if (((iToken & 1) != 0)) { // identifiers must be odd tokens
 						break nextToken;
 					}
@@ -1180,67 +1321,67 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 					}
 					break;
 
-				case TerminalTokens.TokenNameRestrictedIdentifierYield:
+				case TokenNameRestrictedIdentifierYield:
 					throw Scanner.invalidInput(); // unexpected.
 
-				case TerminalTokens.TokenNameDOT :
+				case TokenNameDOT :
 					if ((iToken & 1) == 0) { // dots must be even tokens
 						throw Scanner.invalidInput();
 					}
 					consumeToken();
 					break;
 
-				case TerminalTokens.TokenNameabstract:
-				case TerminalTokens.TokenNameassert:
-				case TerminalTokens.TokenNameboolean:
-				case TerminalTokens.TokenNamebreak:
-				case TerminalTokens.TokenNamebyte:
-				case TerminalTokens.TokenNamecase:
-				case TerminalTokens.TokenNamecatch:
-				case TerminalTokens.TokenNamechar:
-				case TerminalTokens.TokenNameclass:
-				case TerminalTokens.TokenNamecontinue:
-				case TerminalTokens.TokenNamedefault:
-				case TerminalTokens.TokenNamedo:
-				case TerminalTokens.TokenNamedouble:
-				case TerminalTokens.TokenNameelse:
-				case TerminalTokens.TokenNameextends:
-				case TerminalTokens.TokenNamefalse:
-				case TerminalTokens.TokenNamefinal:
-				case TerminalTokens.TokenNamefinally:
-				case TerminalTokens.TokenNamefloat:
-				case TerminalTokens.TokenNamefor:
-				case TerminalTokens.TokenNameif:
-				case TerminalTokens.TokenNameimplements:
-				case TerminalTokens.TokenNameimport:
-				case TerminalTokens.TokenNameinstanceof:
-				case TerminalTokens.TokenNameint:
-				case TerminalTokens.TokenNameinterface:
-				case TerminalTokens.TokenNamelong:
-				case TerminalTokens.TokenNamenative:
-				case TerminalTokens.TokenNamenew:
-				case TerminalTokens.TokenNamenon_sealed:
-				case TerminalTokens.TokenNamenull:
-				case TerminalTokens.TokenNamepackage:
-				case TerminalTokens.TokenNameRestrictedIdentifierpermits:
-				case TerminalTokens.TokenNameprivate:
-				case TerminalTokens.TokenNameprotected:
-				case TerminalTokens.TokenNamepublic:
-				case TerminalTokens.TokenNameRestrictedIdentifiersealed:
-				case TerminalTokens.TokenNameshort:
-				case TerminalTokens.TokenNamestatic:
-				case TerminalTokens.TokenNamestrictfp:
-				case TerminalTokens.TokenNamesuper:
-				case TerminalTokens.TokenNameswitch:
-				case TerminalTokens.TokenNamesynchronized:
-				case TerminalTokens.TokenNamethis:
-				case TerminalTokens.TokenNamethrow:
-				case TerminalTokens.TokenNametransient:
-				case TerminalTokens.TokenNametrue:
-				case TerminalTokens.TokenNametry:
-				case TerminalTokens.TokenNamevoid:
-				case TerminalTokens.TokenNamevolatile:
-				case TerminalTokens.TokenNamewhile:
+				case TokenNameabstract:
+				case TokenNameassert:
+				case TokenNameboolean:
+				case TokenNamebreak:
+				case TokenNamebyte:
+				case TokenNamecase:
+				case TokenNamecatch:
+				case TokenNamechar:
+				case TokenNameclass:
+				case TokenNamecontinue:
+				case TokenNamedefault:
+				case TokenNamedo:
+				case TokenNamedouble:
+				case TokenNameelse:
+				case TokenNameextends:
+				case TokenNamefalse:
+				case TokenNamefinal:
+				case TokenNamefinally:
+				case TokenNamefloat:
+				case TokenNamefor:
+				case TokenNameif:
+				case TokenNameimplements:
+				case TokenNameimport:
+				case TokenNameinstanceof:
+				case TokenNameint:
+				case TokenNameinterface:
+				case TokenNamelong:
+				case TokenNamenative:
+				case TokenNamenew:
+				case TokenNamenon_sealed:
+				case TokenNamenull:
+				case TokenNamepackage:
+				case TokenNameRestrictedIdentifierpermits:
+				case TokenNameprivate:
+				case TokenNameprotected:
+				case TokenNamepublic:
+				case TokenNameRestrictedIdentifiersealed:
+				case TokenNameshort:
+				case TokenNamestatic:
+				case TokenNamestrictfp:
+				case TokenNamesuper:
+				case TokenNameswitch:
+				case TokenNamesynchronized:
+				case TokenNamethis:
+				case TokenNamethrow:
+				case TokenNametransient:
+				case TokenNametrue:
+				case TokenNametry:
+				case TokenNamevoid:
+				case TokenNamevolatile:
+				case TokenNamewhile:
 					if (iToken == 0) {
 						pushIdentifier(true, true);
 						primitiveToken = token;
@@ -1249,7 +1390,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 					}
 					// Fall through default case to verify that we do not leave on a dot
 					//$FALL-THROUGH$
-				case TerminalTokens.TokenNameDIVIDE:
+				case TokenNameDIVIDE:
 					if (parsingJava15Plus && lookForModule) {
 						if (((iToken & 1) == 0) || (moduleRefTokenCount > 0)) { // '/' must be even token
 							throw Scanner.invalidInput();
@@ -1282,11 +1423,11 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 								}
 								return syntaxRecoverQualifiedName(primitiveToken);
 							case DOM_PARSER:
-								if (this.currentTokenType != -1) {
+								if (this.currentTokenType != TokenNameInvalid) {
 									// Reset position: we want to rescan last token
 									this.index = this.tokenPreviousPosition;
 									this.scanner.currentPosition = this.tokenPreviousPosition;
-									this.currentTokenType = -1;
+									this.currentTokenType = TokenNameInvalid;
 								}
 								// $FALL-THROUGH$ - fall through default case to raise exception
 							default:
@@ -1297,10 +1438,10 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 			}
 		}
 		// Reset position: we want to rescan last token
-		if (parserKind != COMPLETION_PARSER && this.currentTokenType != -1) {
+		if (parserKind != COMPLETION_PARSER && this.currentTokenType != TokenNameInvalid) {
 			this.index = this.tokenPreviousPosition;
 			this.scanner.currentPosition = this.tokenPreviousPosition;
-			this.currentTokenType = -1;
+			this.currentTokenType = TokenNameInvalid;
 		}
 		if (this.identifierPtr>=0) {
 			this.lastIdentifierEndPosition = (int) this.identifierPositionStack[this.identifierPtr];
@@ -1313,6 +1454,40 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 
 	protected boolean parseReference() throws InvalidInputException {
 		return parseReference(false);
+	}
+
+	// Parses a complete URL reference starting from current position
+	protected boolean parseURLReference(int pos, boolean advanceEndPos) throws InvalidInputException {
+		char[]fullURL = null;
+		int firstTokenStartPos;
+		StringBuilder urlBuilder = new StringBuilder();
+		char c;
+		firstTokenStartPos = pos;
+		while (pos < this.source.length) {
+			c = this.source[pos];
+			if (c == '[') // invalid syntax for url
+				return false;
+			if (c == '(' || c == ' ') {
+				pos++;
+				continue;
+			}
+			if (c == '\n' || c == '\r' || c == ')') {
+	            break;
+	        }
+	        urlBuilder.append(c);
+	        pos++;
+		}
+		if (advanceEndPos)
+			this.index = pos;
+		fullURL = urlBuilder.toString().toCharArray();
+
+		this.identifierPtr = 0;
+		this.identifierStack[this.identifierPtr] =  fullURL;
+		this.identifierPositionStack[this.identifierPtr] = (((long) firstTokenStartPos) << 32) + (pos - 1);
+		this.identifierLengthStack[this.identifierLengthPtr] = 1;
+		Object typeRef = createTypeReference(TerminalToken.TokenNameInvalid, true);
+		pushSeeRef(typeRef);
+		return true;
 	}
 
 	/*
@@ -1331,10 +1506,10 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 			// Get reference tokens
 			nextToken : while (this.index < this.scanner.eofPosition) {
 				previousPosition = this.index;
-				int token = readTokenSafely();
+				TerminalToken token = readTokenSafely();
 				this.scanner.tokenizeWhiteSpace = true;
 				switch (token) {
-					case TerminalTokens.TokenNameStringLiteral : // @see "string"
+					case TokenNameStringLiteral : // @see "string"
 						// If typeRef != null we may raise a warning here to let user know there's an unused reference...
 						// Currently as javadoc 1.4.2 ignore it, we do the same (see bug 69302)
 						if (typeRef != null) break nextToken;
@@ -1352,7 +1527,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 						}
 						if (this.reportProblems) this.sourceParser.problemReporter().javadocUnexpectedText(this.scanner.currentPosition, this.lineEnd);
 						return false;
-					case TerminalTokens.TokenNameLESS : // @see <a href="URL#Value">label</a>
+					case TokenNameLESS : // @see <a href="URL#Value">label</a>
 						// If typeRef != null we may raise a warning here to let user know there's an unused reference...
 						// Currently as javadoc 1.4.2 ignore it, we do the same (see bug 69302)
 						if (typeRef != null) break nextToken;
@@ -1375,7 +1550,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 							if (this.reportProblems) this.sourceParser.problemReporter().javadocInvalidValueReference(start, getIndexPosition(), this.sourceParser.modifiers);
 						}
 						return false;
-					case TerminalTokens.TokenNameERROR :
+					case TokenNameERROR :
 						consumeToken();
 						if (this.scanner.currentCharacter == '#') { // @see ...#member
 							reference = parseMember(typeRef);
@@ -1408,8 +1583,8 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 							return false;
 						}
 						break nextToken;
-					case TerminalTokens.TokenNameUNDERSCORE:
-					case TerminalTokens.TokenNameIdentifier :
+					case TokenNameUNDERSCORE:
+					case TokenNameIdentifier :
 						if (typeRef == null) {
 							typeRefStartPosition = this.scanner.getCurrentTokenStartPosition();
 							typeRef = parseQualifiedName(true, allowModule);
@@ -1423,11 +1598,11 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 			}
 
 			// Verify that we got a reference
-			if (reference == null) reference = typeRef;
+			reference = typeRef;
 			if (reference == null) {
 				this.index = this.tokenPreviousPosition;
 				this.scanner.currentPosition = this.tokenPreviousPosition;
-				this.currentTokenType = -1;
+				this.currentTokenType = TokenNameInvalid;
 				if (this.tagValue == TAG_VALUE_VALUE) {
 					if ((this.kind & DOM_PARSER) != 0) createTag();
 					return true;
@@ -1443,7 +1618,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 				this.index = this.lastIdentifierEndPosition+1;
 				this.scanner.currentPosition = this.index;
 			}
-			this.currentTokenType = -1;
+			this.currentTokenType = TokenNameInvalid;
 
 			// In case of @value, we have an invalid reference (only static field refs are valid for this tag)
 			if (this.tagValue == TAG_VALUE_VALUE) {
@@ -1477,12 +1652,29 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 			if (!verifySpaceOrEndComment()) {
 				this.index = this.tokenPreviousPosition;
 				this.scanner.currentPosition = this.tokenPreviousPosition;
-				this.currentTokenType = -1;
+				this.currentTokenType = TokenNameInvalid;
 				int end = this.starPosition == -1 ? this.lineEnd : this.starPosition;
 				if (this.source[end]=='\n') end--;
 				if (this.reportProblems) this.sourceParser.problemReporter().javadocMalformedSeeReference(typeRefStartPosition, end);
 				return false;
 			}
+
+				if (this.tagValue == TAG_SEE_VALUE) {
+					int lookAhead = this.index;
+					while (lookAhead < this.lineEnd && ScannerHelper.isWhitespace(this.source[lookAhead])) {
+				        lookAhead++;
+				    }
+
+					if (lookAhead < this.lineEnd && (this.source[lookAhead] == '[' || this.source[lookAhead] == '{' || isQualifiedName(lookAhead))) {
+						this.index = this.tokenPreviousPosition;
+						this.scanner.currentPosition = this.tokenPreviousPosition;
+						this.currentTokenType = TokenNameInvalid;
+						int end = this.starPosition == -1 ? this.lineEnd : this.starPosition;
+						if (this.source[end]=='\n') end--;
+						if (this.reportProblems) this.sourceParser.problemReporter().javadocMalformedSeeReference(typeRefStartPosition, end);
+						return false;
+					}
+				}
 
 			// Everything is OK, store reference
 			return pushSeeRef(reference);
@@ -1497,8 +1689,27 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 		// Reset position to avoid missing tokens when new line was encountered
 		this.index = this.tokenPreviousPosition;
 		this.scanner.currentPosition = this.tokenPreviousPosition;
-		this.currentTokenType = -1;
+		this.currentTokenType = TokenNameInvalid;
 		return false;
+	}
+
+	private boolean isQualifiedName(int start) throws InvalidInputException {
+	    int pos = start;
+	    boolean hasDot = false;
+	    while (pos < this.lineEnd && ScannerHelper.isJavaIdentifierPart(this.source[pos])) {
+	        pos++;
+	    }
+	    while (pos < this.lineEnd && this.source[pos] == '.') {
+	        hasDot = true;
+	        pos++;
+	        if (pos >= this.lineEnd || !ScannerHelper.isJavaIdentifierPart(this.source[pos])) {
+	            return false;
+	        }
+	        while (pos < this.lineEnd && ScannerHelper.isJavaIdentifierPart(this.source[pos])) {
+	            pos++;
+	        }
+	    }
+	    return hasDot;
 	}
 
 	protected boolean parseSnippet() throws InvalidInputException {
@@ -1511,6 +1722,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 		int openBraces = 1;
 		boolean parsingJava18Plus = this.scanner != null ? this.scanner.sourceLevel >= ClassFileConstants.JDK18 : false;
 		boolean valid = true;
+		boolean markdownSnippetIsValid = false;
 		if (!parsingJava18Plus) {
 			throw Scanner.invalidInput();
 		}
@@ -1521,8 +1733,8 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 			snippetTag = createSnippetTag();
 			Map<String, String> snippetAttributes  = new HashMap();
 			if (!parseTillColon(snippetAttributes)) {
-				int token = readTokenSafely();
-				boolean eitherNameorClass = token == TerminalTokens.TokenNameIdentifier || token == TerminalTokens.TokenNameclass || token == TerminalTokens.TokenNameUNDERSCORE;
+				TerminalToken token = readTokenSafely();
+				boolean eitherNameorClass = token == TerminalToken.TokenNameIdentifier || token == TerminalToken.TokenNameclass || token == TerminalToken.TokenNameUNDERSCORE;
 				if (!eitherNameorClass ) {
 					this.setSnippetError(snippetTag, "Missing colon"); //$NON-NLS-1$
 					this.setSnippetIsValid(snippetTag, false);
@@ -1540,11 +1752,11 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 							consumeToken();
 							int start = this.scanner.getCurrentTokenStartPosition();
 							token = readTokenSafely();
-							if (token==TerminalTokens.TokenNameEQUAL) {
+							if (token==TerminalToken.TokenNameEQUAL) {
 								consumeToken();
 								token = readTokenSafely();
 								String regionName = null;
-								if (token==TerminalTokens.TokenNameERROR||token==TerminalTokens.TokenNameStringLiteral){
+								if (token==TerminalToken.TokenNameERROR||token==TerminalToken.TokenNameStringLiteral){
 									String fileName = this.scanner.getCurrentTokenString();
 									int lastIndex = fileName.length() - 1;
 									if ((fileName.charAt(0) =='"' && fileName.charAt(lastIndex)=='"')
@@ -1568,11 +1780,11 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 							consumeToken();
 							start = this.scanner.getCurrentTokenStartPosition();
 							token = readTokenSafely();
-							if (token==TerminalTokens.TokenNameEQUAL) {
+							if (token==TerminalToken.TokenNameEQUAL) {
 								consumeToken();
 								token = readTokenSafely();
 								String regionName = null;
-								if (token==TerminalTokens.TokenNameERROR||token==TerminalTokens.TokenNameStringLiteral){
+								if (token==TerminalToken.TokenNameERROR||token==TerminalToken.TokenNameStringLiteral){
 									String className = this.scanner.getCurrentTokenString();
 									int lastIndex = className.length() - 1;
 									if ((className.charAt(0) =='"' && className.charAt(lastIndex)=='"')
@@ -1603,8 +1815,8 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 				}
 			} else {
 				if (this.index < this.scanner.eofPosition) {
-					int token = readTokenSafely();
-					if (token == TerminalTokens.TokenNameWHITESPACE) {
+					TerminalToken token = readTokenSafely();
+					if (token == TerminalToken.TokenNameWHITESPACE) {
 						if (containsNewLine(this.scanner.getCurrentTokenString())) {
 							consumeToken();
 						} else {
@@ -1628,7 +1840,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 			}
 			int textEndPosition = this.index;
 			this.textStart = this.index;
-			int token;
+			TerminalToken token;
 			while (this.index < this.scanner.eofPosition) {
 				this.index = this.scanner.currentPosition;
 				if (openBraces == 0) {
@@ -1636,15 +1848,15 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 				}
 				previousPosition = this.index;
 				token = readTokenSafely();
-				if (token == TerminalTokens.TokenNameEOF) {
+				if (token == TerminalToken.TokenNameEOF) {
 					break;
 				}
 				switch (token) {
-					case TerminalTokens.TokenNameLBRACE:
+					case TokenNameLBRACE:
 						openBraces++;
 						textEndPosition = this.index;
 						break;
-					case TerminalTokens.TokenNameRBRACE:
+					case TokenNameRBRACE:
 						openBraces--;
 						textEndPosition = this.index;
 						lastRBracePosition = this.scanner.currentPosition;
@@ -1668,7 +1880,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 							}
 						}
 						break;
-					case TerminalTokens.TokenNameWHITESPACE:
+					case TokenNameWHITESPACE:
 						if (containsNewLine(this.scanner.getCurrentTokenString())) {
 							if (this.lineStarted) {
 								if (this.textStart != -1 && this.textStart < textEndPosition) {
@@ -1703,7 +1915,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 							this.textStart = -1;
 						}
 						break;
-					case TerminalTokens.TokenNameCOMMENT_LINE:
+					case TokenNameCOMMENT_LINE:
 						String tokenString = this.scanner.getCurrentTokenString();
 						boolean handleNow = handleCommentLineForCurrentLine(tokenString);
 						boolean lvalid = false;
@@ -1746,7 +1958,6 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 								addSnippetInnerTag(innerTag, snippetTag);
 							this.snippetInlineTagStarted = true;
 						}
-						//valid = valid & lvalid;
 						break;
 					default:
 						if (!this.lineStarted || this.textStart == -1) {
@@ -1784,9 +1995,215 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 			this.index = lastRBracePosition - 1;
 		}
 		if (snippetTag != null) {
-			this.setSnippetIsValid(snippetTag, retVal);
+			if (this.markdown) {
+				this.setSnippetIsValid(snippetTag, markdownSnippetIsValid);
+			} else {
+				this.setSnippetIsValid(snippetTag, retVal);
+			}
 		}
 		return retVal;
+	}
+
+	protected boolean parseSnippetForMarkdown() throws InvalidInputException {
+		boolean tokenWhiteSpace = this.scanner.tokenizeWhiteSpace;
+		boolean tokenizeComments = this.scanner.tokenizeComments;
+		this.scanner.tokenizeWhiteSpace = true;
+		this.scanner.tokenizeComments = true;
+		boolean parsingJava23Plus = this.scanner != null ? this.scanner.sourceLevel >= ClassFileConstants.JDK23 : false;
+		boolean valid = true;
+		boolean markdownSnippetIsValid = false;
+		int closingBracePosition = -1;
+		int openBraces = 0;
+		if (!parsingJava23Plus) {
+			throw Scanner.invalidInput();
+		}
+		Object snippetTag = null;
+		this.nonRegionTagCount = 0;
+		this.inlineTagCount = 0;
+		try {
+			snippetTag = createSnippetTag();
+			Map<String, String> snippetAttributes = new HashMap();
+			if (!parseTillColon(snippetAttributes)) {
+				valid = false;
+			} else {
+				if (this.index < this.scanner.eofPosition) {
+					TerminalToken token = readTokenSafely();
+					if (token == TerminalToken.TokenNameWHITESPACE) {
+						if (containsNewLine(this.scanner.getCurrentTokenString())) {
+							consumeToken();
+						} else {
+							valid = false;
+							if (this.reportProblems) {
+								this.sourceParser.problemReporter().javadocInvalidSnippetContentNewLine(this.index, this.lineEnd);
+							}
+							this.setSnippetIsValid(snippetTag, false);
+							this.setSnippetError(snippetTag, "Snippet content should be in a new line"); //$NON-NLS-1$
+						}
+					}
+				} else {
+					valid = false;
+				}
+			}
+			if (hasID(snippetAttributes)) {
+				this.setSnippetID(snippetTag, getID(snippetAttributes));
+			}
+			TerminalToken token;
+			while (this.index < this.scanner.eofPosition) {
+				this.index = this.scanner.currentPosition;
+				token = readTokenSafely();
+				if (token == TerminalToken.TokenNameEOF) {
+					break;
+				}
+				boolean closingBraceFound = false;
+				// state[0] = openBraces, state[1] = closingBracePosition
+				int[] state = { openBraces, closingBracePosition };
+				switch (token) {
+					case TokenNameCOMMENT_LINE:
+						// JavadocParser path: each "/// ..." line is a separate COMMENT_LINE token.
+						try {
+							String rawLine = this.scanner.getCurrentTokenString();
+							int slashPos = rawLine.indexOf(MARKDOWN_COMMENT);
+							if (slashPos == -1) {
+								break;
+							}
+							String lineContent = rawLine.substring(slashPos + 3);
+							int lineContentEnd = lineContent.length();
+							while (lineContentEnd > 0) {
+								char c = lineContent.charAt(lineContentEnd - 1);
+								if (c == '\n' || c == '\r') lineContentEnd--;
+								else break;
+							}
+							lineContent = lineContent.substring(0, lineContentEnd);
+							int contentStart = this.scanner.getCurrentTokenStartPosition() + slashPos + 3;
+							int contentEnd = contentStart + lineContentEnd;
+							closingBraceFound = processSnippetLine(lineContent, contentStart, contentEnd, snippetTag, state);
+							markdownSnippetIsValid = true;
+						} catch (Exception e) {
+							markdownSnippetIsValid = false;
+						}
+						break;
+
+					case TokenNameCOMMENT_MARKDOWN:
+						// DocCommentParser path: the entire markdown block is one token.
+						try {
+							String markdownBlock = this.scanner.getCurrentTokenString();
+							String[] lines = markdownBlock.split("\\r?\\n", -1); //$NON-NLS-1$
+							int lineStart = this.scanner.getCurrentTokenStartPosition();
+							for (int i = 0; i < lines.length; i++) {
+								if (i > 0) {
+									lineStart += lines[i - 1].length();
+									if (lineStart < this.scanner.getCurrentTokenEndPosition()
+											&& this.source[lineStart] == '\r') {
+										lineStart++;
+									}
+									lineStart++;
+								}
+								String rawLine = lines[i];
+								int slashPos = rawLine.indexOf(MARKDOWN_COMMENT);
+								if (slashPos == -1) {
+									continue;
+								}
+								String lineContent = rawLine.substring(slashPos + 3);
+								int contentStart = lineStart + slashPos + 3;
+								int contentEnd = lineStart + rawLine.length();
+								closingBraceFound = processSnippetLine(lineContent, contentStart, contentEnd, snippetTag, state);
+								markdownSnippetIsValid = true;
+								if (closingBraceFound) {
+									break;
+								}
+							}
+						} catch (Exception e) {
+							markdownSnippetIsValid = false;
+						}
+						break;
+
+					default:
+						break;
+				}
+				openBraces = state[0];
+				closingBracePosition = state[1];
+				consumeToken();
+				if (closingBraceFound) {
+					break;
+				}
+			}
+			if (closingBracePosition < 0) {
+				markdownSnippetIsValid = false;
+				if (this.reportProblems) {
+					this.sourceParser.problemReporter().javadocInvalidSnippet(this.index, this.lineEnd);
+				}
+
+			}
+		} finally {
+			if (!areRegionsClosed()) {
+				if (this.reportProblems) {
+					this.sourceParser.problemReporter().javadocInvalidSnippetRegionNotClosed(this.index, this.lineEnd);
+				}
+				this.setSnippetError(snippetTag, "Region not closed"); //$NON-NLS-1$
+				this.setSnippetIsValid(snippetTag, false);
+			}
+			this.scanner.tokenizeWhiteSpace = tokenWhiteSpace;
+			this.scanner.tokenizeComments = tokenizeComments;
+		}
+		boolean retVal = valid && markdownSnippetIsValid;
+		if (snippetTag != null) {
+			this.setSnippetIsValid(snippetTag, retVal);
+		}
+		// Reposition to the '}' so commentParse() can close the inline tag naturally
+		if (retVal && closingBracePosition >= 0) {
+			this.index = closingBracePosition;
+			this.scanner.currentPosition = closingBracePosition;
+		}
+		return retVal;
+	}
+
+	private void processMarkdownSnippetLine(String lineContent, int contentStart, int contentEnd,
+			Object snippetTag) {
+		int noSingleLineComm = getNumberOfSingleLineCommentInSnippetTag(lineContent);
+		int indexOfLastComment = -1;
+		if (noSingleLineComm > 0) {
+			indexOfLastComment = indexOfLastSingleComment(lineContent, noSingleLineComm);
+		}
+		boolean handleNow = handleCommentLineForCurrentLine(SINGLE_LINE_COMMENT + lineContent);
+		if (!handleNow) {
+			this.nonRegionTagCount = 0;
+			this.inlineTagCount = 0;
+		}
+		String inlineTagStr = indexOfLastComment == -1
+				? (SINGLE_LINE_COMMENT + lineContent)
+				: (SINGLE_LINE_COMMENT + lineContent.substring(indexOfLastComment + 2));
+		int savedStartPosition = this.scanner.startPosition;
+		this.scanner.startPosition = indexOfLastComment >= 0
+				? contentStart + indexOfLastComment
+				: contentStart - 1;
+		Object innerTag = parseSnippetInlineTags(inlineTagStr, snippetTag, this.scanner);
+		this.scanner.startPosition = savedStartPosition;
+		boolean lvalid = innerTag != null;
+		// TextElement spans from contentStart up to (but not including) the "// @tag"
+		int textEnd = contentEnd;
+		if (lvalid && indexOfLastComment >= 0) {
+			textEnd = contentStart + indexOfLastComment;
+		}
+		if (lvalid && handleNow && innerTag != snippetTag) {
+			addSnippetInnerTag(innerTag, snippetTag);
+			this.snippetInlineTagStarted = true;
+		}
+		if (contentStart < textEnd) {
+			pushSnippetText(this.source, contentStart, textEnd, true, snippetTag);
+			if (handleNow) {
+				this.nonRegionTagCount = 0;
+				this.inlineTagCount = 0;
+			}
+		}
+		if (lvalid && innerTag != snippetTag) {
+			setSnippetInnerTagRange(innerTag, contentStart, contentEnd);
+		}
+		if (lvalid && !handleNow) {
+			if (innerTag != snippetTag) {
+				addSnippetInnerTag(innerTag, snippetTag);
+			}
+			this.snippetInlineTagStarted = true;
+		}
 	}
 
 	private Path getFilePathFromFileName(String fileName) {
@@ -1802,9 +2219,45 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 		return filePath;
 	}
 
+	private boolean processSnippetLine(String lineContent, int contentStart, int contentEnd,
+			Object snippetTag, int[] state) {
+		int closeIdx = findSnippetClosingBrace(lineContent, state[0]);
+		if (closeIdx >= 0) {
+			// If there is non-blank content before the closing '}', it is still part of the snippet.
+			String beforeBrace = lineContent.substring(0, closeIdx);
+			if (!beforeBrace.isBlank()) {
+				processMarkdownSnippetLine(beforeBrace, contentStart, contentStart + closeIdx, snippetTag);
+			}
+			// Record the absolute position of '}' so commentParse() can close the inline tag naturally.
+			state[1] = contentStart + closeIdx;
+			return true;
+		}
+		state[0] = updateBraceDepth(state[0], lineContent);
+		processMarkdownSnippetLine(lineContent, contentStart, contentEnd, snippetTag);
+		return false;
+	}
+
+	private static int findSnippetClosingBrace(String line, int depth) {
+		for (int i = 0; i < line.length(); i++) {
+			char ch = line.charAt(i);
+			if (ch == '{') depth++;
+			else if (ch == '}' && --depth < 0) return i;
+		}
+		return -1;
+	}
+
+	private static int updateBraceDepth(int depth, String line) {
+	    for (int i = 0; i < line.length(); i++) {
+	        char ch = line.charAt(i);
+	        if (ch == '{') depth++;
+	        else if (ch == '}') depth--;
+	    }
+	    return depth;
+	}
+
 	private boolean readFileWithRegions(int start, String regionName, Path filePath, Object snippetTag) throws IOException {
 		boolean valid = false;
-		int token;
+		TerminalToken token;
 		int lastIndex;
 		String contents = Files.readString(filePath);
 		int end = this.scanner.getCurrentTokenEndPosition();
@@ -1813,11 +2266,11 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 		final String REGION = "region"; //$NON-NLS-1$
 		while (this.index<this.scanner.eofPosition) {
 			token = readTokenSafely();
-			if (token == TerminalTokens.TokenNameRBRACE) {
+			if (token == TerminalToken.TokenNameRBRACE) {
 				end = this.index;
 				valid = true;
 				break;
-			} else if (token == TerminalTokens.TokenNameIdentifier || token == TerminalTokens.TokenNameUNDERSCORE) {
+			} else if (token == TerminalToken.TokenNameIdentifier || token == TerminalToken.TokenNameUNDERSCORE) {
 				consumeToken();
 				if (this.scanner.getCurrentTokenString().equals(REGION)) {
 					foundRegionDef = true;
@@ -1830,15 +2283,15 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 
 		if (foundRegionDef) {
 			token = readTokenSafely();
-			if (token!= TerminalTokens.TokenNameEQUAL) {
+			if (token!= TerminalToken.TokenNameEQUAL) {
 				valid = false;
 			}
 			consumeToken();
 			token = readTokenSafely();
-			if (token==TerminalTokens.TokenNameERROR
-					|| token==TerminalTokens.TokenNameStringLiteral
-					|| token==TerminalTokens.TokenNameIdentifier
-					|| token==TerminalTokens.TokenNameUNDERSCORE){
+			if (token==TerminalToken.TokenNameERROR
+					|| token==TerminalToken.TokenNameStringLiteral
+					|| token==TerminalToken.TokenNameIdentifier
+					|| token==TerminalToken.TokenNameUNDERSCORE){
 				regionName = this.scanner.getCurrentTokenString();
 				consumeToken();
 				lastIndex = regionName.length() - 1;
@@ -1849,7 +2302,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 				}
 				while (this.index<this.scanner.eofPosition) {
 					token = readTokenSafely();
-					if (token == TerminalTokens.TokenNameRBRACE) {
+					if (token == TerminalToken.TokenNameRBRACE) {
 						end = this.index;
 						valid = true;
 						break;
@@ -1882,7 +2335,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 		boolean newLineStarted = false;
 		try {
 			while (true) {
-				int tokenType;
+				TerminalToken tokenType;
 				previousPosition = indexPos;
 				tokenType = snippetScanner.getNextToken();
 
@@ -1901,14 +2354,14 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 					resetTextStartPos = false;
 				}
 				switch (tokenType) {
-					case TerminalTokens.TokenNameWHITESPACE:
+					case TokenNameWHITESPACE:
 						if (containsNewLine(snippetScanner.getCurrentTokenString())) {
 							pushExternalSnippetText(snippetScanner.source, textStartPosition, textEndPosition, false, snippetTag);
 							resetTextStartPos = true;
 							newLineStarted = false;
 						}
 						break;
-					case TerminalTokens.TokenNameCOMMENT_LINE:
+					case TokenNameCOMMENT_LINE:
 						String tokenString = snippetScanner.getCurrentTokenString();
 						boolean handleNow = handleCommentLineForCurrentLine(tokenString);
 						boolean lvalid = false;
@@ -1987,7 +2440,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 		}
 		int count = 0;
 		while (true) {
-			int tokenType = 0;
+			TerminalToken tokenType = TokenNameNotAToken;
 			try {
 				tokenType = snippetScanner.getNextToken();
 				if (!insideRegion && regionStarted) {
@@ -1995,7 +2448,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 				}
 				if (tokenType == TokenNameEOF)
 					break;
-				if (tokenType == TerminalTokens.TokenNameCOMMENT_LINE) {
+				if (tokenType == TerminalToken.TokenNameCOMMENT_LINE) {
 					String commentLine = snippetScanner.getCurrentTokenString();
 					int noSingleLineComm = getNumberOfSingleLineCommentInSnippetTag(commentLine.substring(2));
 					int indexOfLastComment = 0;
@@ -2017,20 +2470,20 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 					boolean getRegionValue = false;
 					String attribute = null;
 					while (true) {
-						int cType = commentScanner.getNextToken();
+						TerminalToken cType = commentScanner.getNextToken();
 						if (cType == TokenNameEOF) {
 							break;
 						}
 						switch (cType) {
-							case TerminalTokens.TokenNameAT :
+							case TokenNameAT :
 								atTokenStarted = true;
 								insideValid = false;
 								isRegion = false;
 								getRegionValue = false;
 								attribute = null;
 								break;
-							case TerminalTokens.TokenNameUNDERSCORE:
-							case TerminalTokens.TokenNameIdentifier :
+							case TokenNameUNDERSCORE:
+							case TokenNameIdentifier :
 								if (atTokenStarted) {
 									String tokenStr = commentScanner.getCurrentTokenString();
 									insideValid = false;
@@ -2088,13 +2541,13 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 								}
 								atTokenStarted = false;
 								break;
-							case TerminalTokens.TokenNameEQUAL:
+							case TokenNameEQUAL:
 								if (isRegion) {
 									getRegionValue = true;
 								}
 								break;
-							case TerminalTokens.TokenNameStringLiteral:
-							case TerminalTokens.TokenNameSingleQuoteStringLiteral:
+							case TokenNameStringLiteral:
+							case TokenNameSingleQuoteStringLiteral:
 								if (getRegionValue) {
 									String regionStr = commentScanner.getCurrentTokenString();
 									regionStr = stripQuotes(regionStr);
@@ -2186,20 +2639,21 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 	private boolean parseTillColon(Map<String, String> snippetAttributes) {
 		boolean isValid =  true;
 		boolean colonTokenFound = false;
-		int token;
+		TerminalToken token;
 		String key = null;
 		boolean lookForValue = false;
 		while (this.index < this.scanner.eofPosition) {
 			token = readTokenSafely();
 			switch(token) {
-				case TerminalTokens.TokenNameWHITESPACE :
+				case TokenNameWHITESPACE :
 					if (containsNewLine(this.scanner.getCurrentTokenString())) {
 						consumeToken();
 						if (this.index < this.scanner.eofPosition) {
 							token = readTokenSafely();
-							if (token == TerminalTokens.TokenNameMULTIPLY) {
+							if (token == TerminalToken.TokenNameMULTIPLY) {
 								consumeToken();
-							} else {
+							} else if (!this.markdown) {
+								// markdown: no * expected after newline, leave token unconsumed
 								isValid = false;
 							}
 						} else {
@@ -2209,19 +2663,19 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 						consumeToken();
 					}
 					break;
-				case TerminalTokens.TokenNameCOLON :
+				case TokenNameCOLON :
 					consumeToken();
 					colonTokenFound = true;
 					break;
-				case TerminalTokens.TokenNameclass:
+				case TokenNameclass:
 					if(lookForValue == false) {
 						isValid = false;
 					}
 					break;
 
-				case TerminalTokens.TokenNameUNDERSCORE:
-				case TerminalTokens.TokenNameStringLiteral:
-				case TerminalTokens.TokenNameIdentifier: // name and equal can come for attribute
+				case TokenNameUNDERSCORE:
+				case TokenNameStringLiteral:
+				case TokenNameIdentifier: // name and equal can come for attribute
 					String isFile = this.scanner.getCurrentTokenString();
 					if(isFile.equals("file") && lookForValue == false) { //$NON-NLS-1$
 						isValid = false;
@@ -2233,18 +2687,18 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 					if (lookForValue && key != null) {
 						String value = this.scanner.getCurrentTokenString();
 						snippetAttributes.put(key,
-								token == TerminalTokens.TokenNameStringLiteral ? value.substring(1, value.length() - 1)
+								token == TerminalToken.TokenNameStringLiteral ? value.substring(1, value.length() - 1)
 										: value);
 						lookForValue = false;
 						key = null;
 					}
 
 				 	break;
-				case TerminalTokens.TokenNameEQUAL :
+				case TokenNameEQUAL :
 					consumeToken();
 					lookForValue=true;
 					break;
-				case TerminalTokens.TokenNameERROR:
+				case TokenNameERROR:
 					String currentTokenString = this.scanner.getCurrentTokenString();
 					if(currentTokenString.length()> 1 && currentTokenString.charAt(0) =='\'' && currentTokenString.charAt(currentTokenString.length()-1) =='\'') {
 						if (lookForValue && key != null) {
@@ -2316,13 +2770,15 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 			slScanner.setSource(tokenStringStripped.toCharArray());
 			while (true) {
 				try {
-					int tokenType = slScanner.getNextToken();
+					TerminalToken tokenType = slScanner.getNextToken();
 					if (tokenType == TokenNameEOF)
 						break;
 					switch (tokenType) {
-						case TerminalTokens.TokenNameCOMMENT_LINE:
+						case TokenNameCOMMENT_LINE:
 							return 1 + getNumberOfSingleLineCommentInSnippetTag(tokenStringStripped
 									.substring(2 + tokenStringStripped.indexOf(SINGLE_LINE_COMMENT)));
+						default:
+							break;
 					}
 				} catch (InvalidInputException e) {
 					// do nothing
@@ -2365,16 +2821,16 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 				boolean firstTagProcessed = false;
 				while (true) {
 					try {
-						int tokenType = slScanner.getNextToken();
+						TerminalToken tokenType = slScanner.getNextToken();
 						if (tokenType == TokenNameEOF)
 							break;
 						mainSwitch : switch (tokenType) {
-							case TerminalTokens.TokenNameAT :
+							case TokenNameAT :
 								atTokenStarted = true;
 								atTokenPos = slScanner.getCurrentTokenStartPosition();
 								break;
-							case TerminalTokens.TokenNameUNDERSCORE:
-							case TerminalTokens.TokenNameIdentifier :
+							case TokenNameUNDERSCORE:
+							case TokenNameIdentifier :
 								if(atTokenStarted==false) //invalid snippet inline, treat it like text
 									return null;
 								if (atTokenStarted) {
@@ -2405,22 +2861,22 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 													case TokenNameEOF:
 														createTag = true;
 														break;
-													case TerminalTokens.TokenNameAT:
+													case TokenNameAT:
 														if (!processValue) {
 															breakToMainSwitch = true;
 															createTag = true;
 														}
 														processValue= false;
 														break;
-													case TerminalTokens.TokenNameCOLON:
+													case TokenNameCOLON:
 														tokenType = slScanner.getNextToken();
 														if (tokenType == TokenNameEOF) {
 															break;
 														} else {
 															return inlineTag;
 														}
-													case TerminalTokens.TokenNameUNDERSCORE:
-													case TerminalTokens.TokenNameIdentifier:
+													case TokenNameUNDERSCORE:
+													case TokenNameIdentifier:
 														if (processValue) {
 															value = slScanner.getCurrentTokenString();
 															if (REGION.equals(attribute)) {
@@ -2451,13 +2907,13 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 															}
 														}
 														break;
-													case TerminalTokens.TokenNameEQUAL:
+													case TokenNameEQUAL:
 														if (attribute != null) {
 															processValue = true;
 														}
 														break;
-													case TerminalTokens.TokenNameStringLiteral:
-													case TerminalTokens.TokenNameSingleQuoteStringLiteral:
+													case TokenNameStringLiteral:
+													case TokenNameSingleQuoteStringLiteral:
 														if (processValue) {
 															value = slScanner.getCurrentTokenString();
 															value = stripQuotes(value);
@@ -2475,6 +2931,8 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 															attribute = null;
 														}
 														break;
+													default:
+//														break;
 												}
 												if (createTag) {
 													break;
@@ -2516,22 +2974,22 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 													case TokenNameEOF:
 														createTag = true;
 														break;
-													case TerminalTokens.TokenNameAT:
+													case TokenNameAT:
 														if (!processValue) {
 															breakToMainSwitch = true;
 															createTag = true;
 														}
 														processValue= false;
 														break;
-													case TerminalTokens.TokenNameCOLON:
+													case TokenNameCOLON:
 														tokenType = slScanner.getNextToken();
 														if (tokenType == TokenNameEOF) {
 															break;
 														} else {
 															return inlineTag;
 														}
-													case TerminalTokens.TokenNameUNDERSCORE:
-													case TerminalTokens.TokenNameIdentifier:
+													case TokenNameUNDERSCORE:
+													case TokenNameIdentifier:
 														if (processValue) {
 															value = slScanner.getCurrentTokenString();
 															if (REGION.equals(attribute)) {
@@ -2565,13 +3023,13 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 															}
 														}
 														break;
-													case TerminalTokens.TokenNameEQUAL:
+													case TokenNameEQUAL:
 														if (attribute != null) {
 															processValue = true;
 														}
 														break;
-													case TerminalTokens.TokenNameStringLiteral:
-													case TerminalTokens.TokenNameSingleQuoteStringLiteral:
+													case TokenNameStringLiteral:
+													case TokenNameSingleQuoteStringLiteral:
 														if (processValue) {
 															value = slScanner.getCurrentTokenString();
 															value = stripQuotes(value);
@@ -2591,6 +3049,8 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 															processValue= false;
 															attribute = null;
 														}
+														break;
+													default:
 														break;
 												}
 												if (createTag) {
@@ -2637,22 +3097,22 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 													case TokenNameEOF:
 														createTag = true;
 														break;
-													case TerminalTokens.TokenNameAT:
+													case TokenNameAT:
 														if (!processValue) {
 															breakToMainSwitch = true;
 															createTag = true;
 														}
 														processValue= false;
 														break;
-													case TerminalTokens.TokenNameCOLON:
+													case TokenNameCOLON:
 														tokenType = slScanner.getNextToken();
 														if (tokenType == TokenNameEOF) {
 															break;
 														} else {
 															return inlineTag;
 														}
-													case TerminalTokens.TokenNameUNDERSCORE:
-													case TerminalTokens.TokenNameIdentifier:
+													case TokenNameUNDERSCORE:
+													case TokenNameIdentifier:
 														if (processValue) {
 															value = slScanner.getCurrentTokenString();
 															if (map.get(attribute) == null) {
@@ -2699,13 +3159,13 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 															}
 														}
 														break;
-													case TerminalTokens.TokenNameEQUAL:
+													case TokenNameEQUAL:
 														if (attribute != null) {
 															processValue = true;
 														}
 														break;
-													case TerminalTokens.TokenNameStringLiteral:
-													case TerminalTokens.TokenNameSingleQuoteStringLiteral:
+													case TokenNameStringLiteral:
+													case TokenNameSingleQuoteStringLiteral:
 														if (processValue) {
 															value = slScanner.getCurrentTokenString();
 															if (map.get(attribute) == null) {
@@ -2738,6 +3198,8 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 															processValue= false;
 															attribute = null;
 														}
+														break;
+													default:
 														break;
 												}
 												if (createTag) {
@@ -2775,22 +3237,22 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 													case TokenNameEOF:
 														closeRegion = true;
 														break;
-													case TerminalTokens.TokenNameAT:
+													case TokenNameAT:
 														if (!processValue) {
 															breakToMainSwitch = true;
 															closeRegion = true;
 														}
 														processValue= false;
 														break;
-													case TerminalTokens.TokenNameCOLON:
+													case TokenNameCOLON:
 														tokenType = slScanner.getNextToken();
 														if (tokenType == TokenNameEOF) {
 															break;
 														} else {
 															return inlineTag;
 														}
-													case TerminalTokens.TokenNameUNDERSCORE:
-													case TerminalTokens.TokenNameIdentifier:
+													case TokenNameUNDERSCORE:
+													case TokenNameIdentifier:
 														if (processValue && REGION.equals(attribute)) {
 															regionName = slScanner.getCurrentTokenString();
 															processValue= false;
@@ -2806,19 +3268,21 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 															}
 														}
 														break;
-													case TerminalTokens.TokenNameEQUAL:
+													case TokenNameEQUAL:
 														if (attribute != null) {
 															processValue = true;
 														}
 														break;
-													case TerminalTokens.TokenNameStringLiteral:
-													case TerminalTokens.TokenNameSingleQuoteStringLiteral:
+													case TokenNameStringLiteral:
+													case TokenNameSingleQuoteStringLiteral:
 														if (processValue && REGION.equals(attribute)) {
 															regionName = slScanner.getCurrentTokenString();
 															regionName = stripQuotes(regionName);
 														}
 														processValue= false;
 														attribute = null;
+														break;
+													default:
 														break;
 												}
 												if (closeRegion) {
@@ -2895,23 +3359,23 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 		sScanner.currentPosition = sScanner.getCurrentTokenStartPosition() + curPosition  + additionalIndex;
 		int allowedLength = sScanner.getCurrentTokenStartPosition() + curPosition + value.length();
 		this.index = sScanner.startPosition;
-		int oldToken = this.currentTokenType;
-		this.currentTokenType = -1;
+		TerminalToken oldToken = this.currentTokenType;
+		this.currentTokenType = TokenNameInvalid;
 		boolean tokenizeWhiteSpaces = this.scanner.tokenizeWhiteSpace;
 		this.scanner.tokenizeWhiteSpace = false;
 		try {
 			while (this.scanner.currentPosition < allowedLength) {
-				int token = readTokenSafely();
+				TerminalToken token = readTokenSafely();
 				this.scanner.tokenizeWhiteSpace = true;
 				switch (token) {
-					case TerminalTokens.TokenNameERROR :
+					case TokenNameERROR :
 						consumeToken();
 						if (this.scanner.currentCharacter == '#') { // @see ...#member
 							reference = parseMember(typeRef, true);
 						}
 						break;
-					case TerminalTokens.TokenNameUNDERSCORE:
-					case TerminalTokens.TokenNameIdentifier :
+					case TokenNameUNDERSCORE:
+					case TokenNameIdentifier :
 						typeRef = parseQualifiedName(true, true);
 						break;
 					default :
@@ -2935,6 +3399,15 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 		return typeRef;
 	}
 
+	private boolean isAllWhitespace(int start, int end) {
+		for (int i = start; i < end; i++) {
+			if (!ScannerHelper.isWhitespace(this.source[i])) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	private boolean containsNewLine(String str) {
 		boolean consider = false;
 		if(str != null
@@ -2945,6 +3418,10 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 		return consider;
 	}
 
+	/*
+	 * Parse markdown links that are replacing @link and @linkplain
+	 */
+	protected abstract boolean parseMarkdownLinks(int previousPosition) throws InvalidInputException;
 	/*
 	 * Parse tag declaration
 	 */
@@ -2972,7 +3449,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 			this.scanner.currentPosition = start;
 			this.index = start;
 		}
-		this.currentTokenType = -1;
+		this.currentTokenType = TokenNameInvalid;
 		return false;
 	}
 
@@ -3110,6 +3587,10 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 
 	protected abstract void addSnippetInnerTag(Object tag, Object snippetTag);
 
+	protected void setSnippetInnerTagRange(Object tag, int start, int end) {
+		// do nothing
+	}
+
 	protected abstract void setSnippetError(Object tag, String value);
 
 	protected abstract void setSnippetIsValid(Object tag, boolean value);
@@ -3193,16 +3674,85 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 		return consider;
 	}
 
+	/** compute the amount of indentation common to all non-blank lines of this markdown comment. */
+	int peekMarkdownCommonIndent(int start) {
+		final int START = 0;
+		final int TEXT = 1;
+		final int NEWLINE = 2;
+		int slashesSeen = 3;
+		int min = Integer.MAX_VALUE;
+		int textLineStart = start;
+		int state = START;
+		int idxSave = this.index;
+		this.index = start;
+		char nlChar = '\0';
+		try {
+			while (true) {
+				if (this.index >= this.scanner.eofPosition)
+					return min;
+				char c = readChar();
+				switch (state) {
+					case START -> {
+						if (c != ' ') {
+							if (c == '\r' || c == '\n') {
+								// "blank" line, i.e., no text after "///"
+								state = NEWLINE;
+								nlChar = c;
+								slashesSeen = 0;
+							} else {
+								min = Math.min(min, this.index - 1 - textLineStart);
+								state = TEXT;
+							}
+						}
+					}
+					case TEXT -> {
+						if (c == '\r' || c == '\n') {
+							state = NEWLINE;
+							nlChar = c;
+							slashesSeen = 0;
+						}
+					}
+					case NEWLINE -> {
+						switch (c) {
+							case '\n' -> {
+								if (nlChar == '\r') {
+									// saw "\r\n" -> no change
+								} else {
+									return min; // blank line seen
+								}
+							}
+							case ' ', '\t' -> {
+								nlChar = '\0';
+							}
+							case '/' -> {
+								if (++slashesSeen == 3) {
+									textLineStart = this.index;
+									state = START;
+									slashesSeen = 0;
+								}
+							}
+							default -> {
+								return min; // not a markdown line
+							}
+						}
+					}
+				}
+			}
+		} finally {
+			this.index = idxSave;
+		}
+	}
+
 	/*
 	 * Read token only if previous was consumed
 	 */
-	protected int readToken() throws InvalidInputException {
-		if (this.currentTokenType < 0) {
+	protected TerminalToken readToken() throws InvalidInputException {
+		if (this.currentTokenType == TokenNameInvalid) {
 			this.tokenPreviousPosition = this.scanner.currentPosition;
 			this.currentTokenType = this.scanner.getNextToken();
 			if (this.scanner.currentPosition > (this.lineEnd+1)) { // be sure to be on next line (lineEnd is still on the same line)
 				this.lineStarted = false;
-				while (this.currentTokenType == TerminalTokens.TokenNameMULTIPLY) {
+				while (this.currentTokenType == TerminalToken.TokenNameMULTIPLY) {
 					this.currentTokenType = this.scanner.getNextToken();
 				}
 			}
@@ -3212,8 +3762,28 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 		return this.currentTokenType;
 	}
 
-	protected int readTokenAndConsume() throws InvalidInputException {
-		int token = readToken();
+	protected boolean readMarkdownEscapedToken(TerminalToken expectedToken) throws InvalidInputException {
+		if (!this.markdown || !this.parsingMarkdownLink || (this.tagValue != TAG_LINK_VALUE && this.tagValue != TAG_LINKPLAIN_VALUE))
+			return readToken() == expectedToken;
+		if (this.currentTokenType == TokenNameInvalid) {
+			this.tokenPreviousPosition = this.scanner.currentPosition;
+			if (peekChar() != '\\')
+				return false;
+			this.scanner.currentPosition++;
+			this.currentTokenType = this.scanner.getNextToken();
+			if (this.currentTokenType != expectedToken) {
+				this.scanner.currentPosition = this.tokenPreviousPosition;
+				this.currentTokenType = TokenNameInvalid;
+				return false;
+			}
+			this.index = this.scanner.currentPosition;
+			this.lineStarted = true; // after having read a token, line is obviously started...
+		}
+		return this.currentTokenType == expectedToken;
+	}
+
+	protected TerminalToken readTokenAndConsume() throws InvalidInputException {
+		TerminalToken token = readToken();
 		consumeToken();
 		return token;
 	}
@@ -3222,8 +3792,8 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 	 * Read token without throwing any InvalidInputException exception.
 	 * Returns TerminalTokens.TokenNameERROR instead.
 	 */
-	protected int readTokenSafely() {
-		int token = TerminalTokens.TokenNameERROR;
+	protected TerminalToken readTokenSafely() {
+		TerminalToken token = TerminalToken.TokenNameERROR;
 		try {
 			token = readToken();
 		}
@@ -3272,7 +3842,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 	/*
 	 * Entry point for recovery on invalid syntax
 	 */
-	protected Object syntaxRecoverQualifiedName(int primitiveToken) throws InvalidInputException {
+	protected Object syntaxRecoverQualifiedName(TerminalToken primitiveToken) throws InvalidInputException {
 		// do nothing, just an entry point for recovery
 		return null;
 	}
@@ -3280,7 +3850,7 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 	/*
 	 * Entry point for recovery on invalid syntax
 	 */
-	protected Object syntaxRecoverModuleQualifiedName(int primitiveToken, int moduleTokenCount) throws InvalidInputException {
+	protected Object syntaxRecoverModuleQualifiedName(TerminalToken primitiveToken, int moduleTokenCount) throws InvalidInputException {
 		// do nothing, just an entry point for recovery
 		return null;
 	}
@@ -3431,6 +4001,12 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 		// Whitespace or inline tag closing brace
 		char ch = peekChar();
 		switch (ch) {
+			case ')':
+			case ']':
+				// TODO: Check if we need to exclude escaped ]
+				if (this.markdown)
+					return true;
+				break;
 			case '}':
 				return this.inlineTagStarted;
 			default:

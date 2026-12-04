@@ -13,15 +13,13 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.tests.compiler.regression;
 
-import java.util.List;
+import java.io.File;
 import java.util.Map;
-
-import org.eclipse.jdt.core.tests.util.AbstractCompilerTest;
-import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
-import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
-
 import junit.framework.Test;
 import junit.framework.TestSuite;
+import org.eclipse.jdt.core.tests.util.Util;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
+import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 
 public class ResourceLeakAnnotatedTests extends ResourceLeakTests {
 
@@ -38,72 +36,9 @@ public ResourceLeakAnnotatedTests(String name) {
 }
 public static Test suite() {
 	TestSuite suite = new TestSuite(ResourceLeakAnnotatedTests.class.getName());
-	// argument 'inheritedDepth' is not exposed in original API, therefore these helpers are copied below with this arg added
-	buildMinimalComplianceTestSuite(F_1_7, 1, suite, ResourceLeakAnnotatedTests.class);
+	buildMinimalComplianceTestSuite(FIRST_SUPPORTED_JAVA_VERSION, 1, suite, ResourceLeakAnnotatedTests.class);
 	return suite;
 }
-
-private static void buildMinimalComplianceTestSuite(int minimalCompliance, int inheritedDepth, TestSuite suite, Class<?> evaluationTestClass) {
-	int complianceLevels = AbstractCompilerTest.getPossibleComplianceLevels();
-	for (int[] map : complianceTestLevelMapping) {
-		if ((complianceLevels & map[0]) != 0) {
-			long complianceLevelForJavaVersion = ClassFileConstants.getComplianceLevelForJavaVersion(map[1]);
-			checkCompliance(evaluationTestClass, minimalCompliance, suite, complianceLevels, inheritedDepth, map[0], map[1], getVersionString(complianceLevelForJavaVersion));
-		}
-	}
-}
-protected static void checkCompliance(Class<?> evaluationTestClass, int minimalCompliance, TestSuite suite, int complianceLevels,
-		int inheritedDepth, int abstractCompilerTestCompliance, int classFileConstantsVersion, String release) {
-	int lev = complianceLevels & abstractCompilerTestCompliance;
-	if (lev != 0) {
-		if (lev < minimalCompliance) {
-			System.err.println("Cannot run "+evaluationTestClass.getName()+" at compliance " + release + "!");
-		} else {
-			suite.addTest(buildUniqueComplianceTestSuite(evaluationTestClass, ClassFileConstants.getComplianceLevelForJavaVersion(classFileConstantsVersion), inheritedDepth));
-		}
-	}
-}
-public static Test buildUniqueComplianceTestSuite(Class<?> evaluationTestClass, long uniqueCompliance, int inheritedDepth) {
-	long highestLevel = highestComplianceLevels();
-	if (highestLevel < uniqueCompliance) {
-		String complianceString;
-		if (highestLevel == ClassFileConstants.JDK10)
-			complianceString = "10";
-		else if (highestLevel == ClassFileConstants.JDK9)
-			complianceString = "9";
-		else if (highestLevel == ClassFileConstants.JDK1_8)
-			complianceString = "1.8";
-		else if (highestLevel == ClassFileConstants.JDK1_7)
-			complianceString = "1.7";
-		else if (highestLevel == ClassFileConstants.JDK1_6)
-			complianceString = "1.6";
-		else if (highestLevel == ClassFileConstants.JDK1_5)
-			complianceString = "1.5";
-		else if (highestLevel == ClassFileConstants.JDK1_4)
-			complianceString = "1.4";
-		else if (highestLevel == ClassFileConstants.JDK1_3)
-			complianceString = "1.3";
-		else {
-			highestLevel = ClassFileConstants.getLatestJDKLevel();
-			if (highestLevel > 0) {
-				complianceString = CompilerOptions.versionFromJdkLevel(highestLevel);
-			} else {
-				complianceString = "unknown";
-			}
-
-		}
-
-		System.err.println("Cannot run "+evaluationTestClass.getName()+" at compliance "+complianceString+"!");
-		return new TestSuite();
-	}
-	TestSuite complianceSuite = new RegressionTestSetup(uniqueCompliance);
-	List<Test> tests = buildTestsList(evaluationTestClass, inheritedDepth);
-	for (int index=0, size=tests.size(); index<size; index++) {
-		complianceSuite.addTest(tests.get(index));
-	}
-	return complianceSuite;
-}
-
 
 @Override
 protected Map<String, String> getCompilerOptions() {
@@ -203,7 +138,7 @@ protected String getTest056e_log() {
 protected String getTest056y_log() {
 	return """
 			----------
-			1. ERROR in X.java (at line 4)
+			1. WARNING in X.java (at line 4)
 				final FileReader reader31 = new FileReader("file");
 				                 ^^^^^^^^
 			Mandatory close of resource 'reader31' has not been shown
@@ -262,6 +197,25 @@ protected String getTestBug440282_log() {
 		"	       ^^^^^^^^^^^^^^^\n" +
 		"Resource leak: \'<unassigned Closeable value>\' is never closed\n" +
 		"----------\n";
+}
+
+@Override
+String getBug561334_log() {
+	// 1. info is only reported when annotations are enabled
+	// 2. warning is more severe since we set OWNED_BY_DEFAULT on the resource from getFoo()
+	return	"""
+			----------
+			1. INFO in Foo.java (at line 18)
+				foo = new Foo("Hello, world!");
+				      ^^^^^^^^^^^^^^^^^^^^^^^^
+			Mandatory close of resource '<unassigned Closeable value>' has not been shown
+			----------
+			2. WARNING in Foo.java (at line 21)
+				System.out.println(getFoo().thing);
+				                   ^^^^^^^^
+			Resource leak: '<unassigned Closeable value>' is never closed
+			----------
+			""";
 }
 
 public void testBug411098_comment19_annotated() {
@@ -639,7 +593,7 @@ public void testSharedField() {
 				PrintWriter fOther;
 				@Owning PrintWriter fProper;
 				boolean useField = false;
-				A(PrintWriter writer1, PrintWriter writer2, @Owning PrintWriter writer3) {
+				A(@Owning PrintWriter writer1, PrintWriter writer2, @Owning PrintWriter writer3) {
 					fWriter = writer1;
 					fOther = writer2;
 					fProper = writer3;
@@ -649,20 +603,20 @@ public void testSharedField() {
 		},
 		"""
 		----------
-		1. WARNING in A.java (at line 5)
-			@NotOwning PrintWriter fWriter;
-			                       ^^^^^^^
-		It is recommended to mark resource fields as '@Owning' to ensure proper closing
-		----------
-		2. WARNING in A.java (at line 6)
+		1. WARNING in A.java (at line 6)
 			PrintWriter fOther;
 			            ^^^^^^
 		It is recommended to mark resource fields as '@Owning' to ensure proper closing
 		----------
-		3. WARNING in A.java (at line 7)
+		2. WARNING in A.java (at line 7)
 			@Owning PrintWriter fProper;
 			                    ^^^^^^^
 		Class with resource fields tagged as '@Owning' should implement AutoCloseable
+		----------
+		3. ERROR in A.java (at line 9)
+			A(@Owning PrintWriter writer1, PrintWriter writer2, @Owning PrintWriter writer3) {
+			                      ^^^^^^^
+		Resource leak: 'writer1' is never closed
 		----------
 		""",
 		options
@@ -1380,8 +1334,6 @@ public void testWrappingTwoResources() {
 		null);
 }
 public void testConsumingMethod_nok() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_8)
-		return;
 	runLeakTestWithAnnotations(
 		new String[] {
 			"F.java",
@@ -1408,8 +1360,6 @@ public void testConsumingMethod_nok() {
 		null);
 }
 public void testConsumingMethodUse() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_8)
-		return;
 	runLeakTestWithAnnotations(
 		new String[] {
 			"F.java",
@@ -1437,8 +1387,6 @@ public void testConsumingMethodUse() {
 		null);
 }
 public void testConsumingMethodUse_binary() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_8)
-		return;
 	runLeakTestWithAnnotations(
 			new String[] {
 				"p1/F.java",
@@ -1479,8 +1427,6 @@ public void testConsumingMethodUse_binary() {
 			false);
 }
 public void testGH2207_2() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_8)
-		return;
 	Map<String, String> options = getCompilerOptions();
 	options.put(CompilerOptions.OPTION_ReportPotentiallyUnclosedCloseable, CompilerOptions.ERROR);
 	options.put(CompilerOptions.OPTION_ReportUnclosedCloseable, CompilerOptions.ERROR);
@@ -1524,8 +1470,6 @@ public void testGH2207_2() {
 		options);
 }
 public void testGH2207_3() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_8)
-		return;
 	Map<String, String> options = getCompilerOptions();
 	options.put(CompilerOptions.OPTION_ReportPotentiallyUnclosedCloseable, CompilerOptions.ERROR);
 	options.put(CompilerOptions.OPTION_ReportUnclosedCloseable, CompilerOptions.ERROR);
@@ -1565,8 +1509,6 @@ public void testGH2207_3() {
 		options);
 }
 public void testGH2207_4() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_8)
-		return;
 	Map<String, String> options = getCompilerOptions();
 	options.put(CompilerOptions.OPTION_ReportPotentiallyUnclosedCloseable, CompilerOptions.ERROR);
 	options.put(CompilerOptions.OPTION_ReportUnclosedCloseable, CompilerOptions.ERROR);
@@ -1712,5 +1654,225 @@ public void testGH2161_initializers() {
 		----------
 		""",
 		options);
+}
+public void testGH2635() {
+	Map<String, String> options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_ReportPotentiallyUnclosedCloseable, CompilerOptions.ERROR);
+	options.put(CompilerOptions.OPTION_ReportUnclosedCloseable, CompilerOptions.ERROR);
+	options.put(CompilerOptions.OPTION_ReportExplicitlyClosedAutoCloseable, CompilerOptions.ERROR);
+	runLeakTestWithAnnotations(
+		new String[] {
+			"owning_test/OwningTest.java",
+			"""
+			package owning_test;
+
+			import java.io.FileInputStream;
+			import java.io.FileNotFoundException;
+			import java.io.IOException;
+			import java.io.InputStream;
+
+			import org.eclipse.jdt.annotation.Owning;
+
+			public class OwningTest implements AutoCloseable {
+
+				@Owning
+				private InputStream fileInputStream;
+
+				@SuppressWarnings("unused")
+				private NotOwningTest cacheUser;
+
+				public void initialise() throws FileNotFoundException {
+				  fileInputStream = new FileInputStream("test.txt");
+				  cacheUser = new NotOwningTest(fileInputStream);
+				}
+
+				@Override
+				public void close() throws IOException {
+					fileInputStream.close();
+				}
+
+			}
+			""",
+			"owning_test/NotOwningTest.java",
+			"""
+			package owning_test;
+
+			import java.io.InputStream;
+
+			import org.eclipse.jdt.annotation.NotOwning;
+
+			public class NotOwningTest {
+
+				// If get a warning here - "It is recommended to mark resource fields as '@Owning' to ensure proper closing"
+				@NotOwning
+				private InputStream cacheInputStream;
+
+				NotOwningTest(InputStream aCacheInputStream) {
+					cacheInputStream = aCacheInputStream;
+				}
+
+			}
+			"""
+		},
+		"",
+		options);
+}
+public void testGH3278_OK() {
+	Map<String, String> options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_ReportPotentiallyUnclosedCloseable, CompilerOptions.ERROR);
+	options.put(CompilerOptions.OPTION_ReportUnclosedCloseable, CompilerOptions.ERROR);
+	runLeakTestWithAnnotations(new String[] {
+			"annotated/TestNotOwning.java",
+			"""
+			package annotated;
+
+			import java.io.Closeable;
+			import java.io.IOException;
+			import java.util.ArrayList;
+			import java.util.List;
+
+			import org.eclipse.jdt.annotation.NotOwning;
+			import org.eclipse.jdt.annotation.Owning;
+
+			public class TestNotOwning implements Closeable {
+			    private final List<Closeable> toClose = new ArrayList<>();
+
+			    @NotOwning
+			    public <T extends Closeable> T register(@Owning
+			    T closeable) throws IOException {
+			        closeable.close();
+			        return closeable;
+			    }
+
+			    @Override
+			    public void close() throws IOException {
+			        for (Closeable closeable : toClose) {
+			            closeable.close(); // Ignore error handling for this demonstration
+			        }
+			    }
+
+				public static void client() throws IOException {
+					try (TestNotOwning t = new TestNotOwning()) {
+						Closeable a = () -> {} ; // produces warning
+						Closeable b = t.register(() -> {} ); // produces no warning
+						assert a != null;
+						assert b != null;
+					}
+				}
+			}
+			"""
+		},
+		"----------\n" +
+		"1. ERROR in annotated\\TestNotOwning.java (at line 30)\n" +
+		"	Closeable a = () -> {} ; // produces warning\n" +
+		"	          ^\n" +
+		"Resource leak: \'a\' is never closed\n" +
+		"----------\n",
+		options);
+}
+public void testGH3278_missingAnnotations() {
+	runLeakTestWithAnnotations(new String[] {
+			"annotated/TestNotOwning.java",
+			"""
+			package annotated;
+
+			import java.io.Closeable;
+			import java.io.IOException;
+			import java.util.ArrayList;
+			import java.util.List;
+
+			import org.eclipse.jdt.annotation.NotOwning;
+			import org.eclipse.jdt.annotation.Owning;
+
+			public class TestNotOwning implements Closeable {
+				private final List<Closeable> toClose = new ArrayList<>();
+
+				@NotOwning
+				public <T extends Closeable> T register(@Owning
+				T closeable) throws IOException {
+					closeable.close();
+					return closeable;
+				}
+
+				@Override
+				public void close() throws IOException {
+					for (Closeable closeable : toClose) {
+						closeable.close(); // Ignore error handling for this demonstration
+					}
+				}
+			}
+			"""
+		},
+		"",
+		getCompilerOptions());
+	Util.delete(new File(OUTPUT_DIR, "org/eclipse/jdt/annotation/Owning.class".replace('/', File.separatorChar)));
+	Util.delete(new File(OUTPUT_DIR, "org/eclipse/jdt/annotation/NotOwning.class".replace('/', File.separatorChar)));
+
+	Map<String, String> options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_ReportPotentiallyUnclosedCloseable, CompilerOptions.ERROR);
+	options.put(CompilerOptions.OPTION_ReportUnclosedCloseable, CompilerOptions.ERROR);
+	options.put(CompilerOptions.OPTION_AnnotationBasedResourceAnalysis, CompilerOptions.ENABLED);
+	runLeakTest(new String[] {
+			"client/TestingAnnotated.java",
+			"""
+			package client;
+
+			import java.io.Closeable;
+			import java.io.IOException;
+
+			import annotated.TestNotOwning;
+
+			public class TestingAnnotated {
+
+				public static void client() throws IOException {
+					try (TestNotOwning t = new TestNotOwning()) {
+						Closeable a = () -> {} ; // produces warning
+						Closeable b = t.register(() -> {} ); // produces no warning
+						assert a != null;
+						assert b != null;
+					}
+				}
+			}
+			"""
+		},
+		"----------\n" +
+		"1. ERROR in client\\TestingAnnotated.java (at line 12)\n" +
+		"	Closeable a = () -> {} ; // produces warning\n" +
+		"	          ^\n" +
+		"Resource leak: \'a\' is never closed\n" +
+		"----------\n",
+		options,
+		false);
+}
+public void testGH4899() {
+	runLeakTestWithAnnotations(new String[] {
+			"X.java",
+			"""
+			import org.eclipse.jdt.annotation.Owning;
+
+			@interface NonNull {}
+
+			interface AC extends AutoCloseable {
+
+			  @Owning
+			  public static @NonNull AC acquire() {
+			    return new AC() {
+			      {
+			        // this initializer is causing the crash
+			      }
+
+			      @Override
+			      public void close() {
+			        throw new UnsupportedOperationException();
+			      }
+			    };
+			  }
+			}
+			public class X {
+			}
+			"""
+		},
+		"",
+		getCompilerOptions());
 }
 }

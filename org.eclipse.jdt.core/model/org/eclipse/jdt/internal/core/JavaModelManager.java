@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2020 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -25,37 +25,13 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.core;
 
-import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
-import java.io.DataInputStream;
-import java.io.DataOutputStream;
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileNotFoundException;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
-import java.io.StringReader;
+import java.io.*;
 import java.net.URI;
+import java.nio.file.NoSuchFileException;
 import java.text.MessageFormat;
 import java.time.Instant;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.Deque;
-import java.util.Enumeration;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Hashtable;
-import java.util.Iterator;
-import java.util.LinkedHashSet;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 import java.util.Map.Entry;
-import java.util.Objects;
-import java.util.Set;
-import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ForkJoinPool;
@@ -63,42 +39,10 @@ import java.util.concurrent.ForkJoinWorkerThread;
 import java.util.stream.Collectors;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
-
 import javax.xml.parsers.DocumentBuilder;
 import javax.xml.parsers.ParserConfigurationException;
-
-import org.eclipse.core.resources.IFile;
-import org.eclipse.core.resources.IFolder;
-import org.eclipse.core.resources.IProject;
-import org.eclipse.core.resources.IResource;
-import org.eclipse.core.resources.IResourceChangeEvent;
-import org.eclipse.core.resources.ISaveContext;
-import org.eclipse.core.resources.ISaveParticipant;
-import org.eclipse.core.resources.ISavedState;
-import org.eclipse.core.resources.IWorkspace;
-import org.eclipse.core.resources.IWorkspaceDescription;
-import org.eclipse.core.resources.IWorkspaceRoot;
-import org.eclipse.core.resources.IWorkspaceRunnable;
-import org.eclipse.core.resources.ResourcesPlugin;
-import org.eclipse.core.resources.WorkspaceJob;
-import org.eclipse.core.runtime.CoreException;
-import org.eclipse.core.runtime.IConfigurationElement;
-import org.eclipse.core.runtime.IExtension;
-import org.eclipse.core.runtime.IExtensionPoint;
-import org.eclipse.core.runtime.IPath;
-import org.eclipse.core.runtime.IProgressMonitor;
-import org.eclipse.core.runtime.ISafeRunnable;
-import org.eclipse.core.runtime.IStatus;
-import org.eclipse.core.runtime.MultiStatus;
-import org.eclipse.core.runtime.OperationCanceledException;
-import org.eclipse.core.runtime.Path;
-import org.eclipse.core.runtime.PerformanceStats;
-import org.eclipse.core.runtime.Platform;
-import org.eclipse.core.runtime.Plugin;
-import org.eclipse.core.runtime.QualifiedName;
-import org.eclipse.core.runtime.SafeRunner;
-import org.eclipse.core.runtime.Status;
-import org.eclipse.core.runtime.SubMonitor;
+import org.eclipse.core.resources.*;
+import org.eclipse.core.runtime.*;
 import org.eclipse.core.runtime.content.IContentTypeManager;
 import org.eclipse.core.runtime.content.IContentTypeManager.ContentTypeChangeEvent;
 import org.eclipse.core.runtime.content.IContentTypeManager.IContentTypeChangeListener;
@@ -108,28 +52,7 @@ import org.eclipse.core.runtime.preferences.IEclipsePreferences;
 import org.eclipse.core.runtime.preferences.IEclipsePreferences.PreferenceChangeEvent;
 import org.eclipse.core.runtime.preferences.IPreferencesService;
 import org.eclipse.core.runtime.preferences.InstanceScope;
-import org.eclipse.jdt.core.ClasspathContainerInitializer;
-import org.eclipse.jdt.core.IAccessRule;
-import org.eclipse.jdt.core.IClassFile;
-import org.eclipse.jdt.core.IClasspathAttribute;
-import org.eclipse.jdt.core.IClasspathContainer;
-import org.eclipse.jdt.core.IClasspathEntry;
-import org.eclipse.jdt.core.ICompilationUnit;
-import org.eclipse.jdt.core.IJavaElement;
-import org.eclipse.jdt.core.IJavaModel;
-import org.eclipse.jdt.core.IJavaModelStatus;
-import org.eclipse.jdt.core.IJavaModelStatusConstants;
-import org.eclipse.jdt.core.IJavaProject;
-import org.eclipse.jdt.core.IPackageFragment;
-import org.eclipse.jdt.core.IPackageFragmentRoot;
-import org.eclipse.jdt.core.IParent;
-import org.eclipse.jdt.core.IProblemRequestor;
-import org.eclipse.jdt.core.IType;
-import org.eclipse.jdt.core.ITypeRoot;
-import org.eclipse.jdt.core.JavaConventions;
-import org.eclipse.jdt.core.JavaCore;
-import org.eclipse.jdt.core.JavaModelException;
-import org.eclipse.jdt.core.WorkingCopyOwner;
+import org.eclipse.jdt.core.*;
 import org.eclipse.jdt.core.JavaCore.JavaCallable;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.core.compiler.CompilationParticipant;
@@ -156,6 +79,7 @@ import org.eclipse.jdt.internal.core.search.AbstractSearchScope;
 import org.eclipse.jdt.internal.core.search.BasicSearchEngine;
 import org.eclipse.jdt.internal.core.search.IRestrictedAccessTypeRequestor;
 import org.eclipse.jdt.internal.core.search.JavaWorkspaceScope;
+import org.eclipse.jdt.internal.core.search.indexing.DerivedSourceSearchParticipantRegistry;
 import org.eclipse.jdt.internal.core.search.indexing.IndexManager;
 import org.eclipse.jdt.internal.core.search.processing.IJob;
 import org.eclipse.jdt.internal.core.search.processing.JobManager;
@@ -406,6 +330,8 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 	public static final String CONTAINER_INITIALIZER_PERF = JavaCore.PLUGIN_ID + "/perf/containerinitializer" ; //$NON-NLS-1$
 	public static final String RECONCILE_PERF = JavaCore.PLUGIN_ID + "/perf/reconcile" ; //$NON-NLS-1$
 
+	public static final String DISABLE_RESTRICTED_FILE_INDEXING_PREFERENCE = "disableRestrictedFileIndexing" ; //$NON-NLS-1$
+
 	public static boolean PERF_VARIABLE_INITIALIZER = false;
 	public static boolean PERF_CONTAINER_INITIALIZER = false;
 	// Non-static, which will give it a chance to retain the default when and if JavaModelManager is restarted.
@@ -421,10 +347,17 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 	Map<String, String[]> deprecatedOptions = new HashMap<>();
 	volatile Hashtable<String, String> optionsCache;
 
+	// Only cache publication and invalidation hold this lock. In particular,
+	// preference access and callbacks must remain outside it.
+	private final Object optionsCacheLock = new Object();
+	private volatile long optionsCacheGeneration;
+
 	// Preferences
 	public final IEclipsePreferences[] preferencesLookup = new IEclipsePreferences[2];
 	static final int PREF_INSTANCE = 0;
 	static final int PREF_DEFAULT = 1;
+
+	private static volatile boolean disableRestrictedFileIndexing;
 
 	static final Object[][] NO_PARTICIPANTS = new Object[0][];
 
@@ -454,7 +387,9 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 					try {
 						iProject.touch(subMonitor.split(1));
 					} catch (CoreException e) {
-						Util.log(e, "Could not touch project " + iProject.getName()); //$NON-NLS-1$
+						if (e.getStatus().getCode() != IResourceStatus.RESOURCE_NOT_FOUND) {
+							Util.log(e, "Could not touch project " + iProject.getName()); //$NON-NLS-1$
+						}
 					}
 				}
 				return true;
@@ -464,7 +399,7 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 
 		@Override
 		public boolean belongsTo(Object family) {
-			return ResourcesPlugin.FAMILY_MANUAL_REFRESH == family;
+			return ResourcesPlugin.FAMILY_MANUAL_REFRESH == family || JavaModelManager.class == family;
 		}
 	}
 
@@ -1056,6 +991,8 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 		return null;
 	}
 
+	private static volatile String lastProjectNameUsed;
+
 	/**
 	 * Returns the package fragment or package fragment root corresponding to the given folder,
 	 * its parent or great parent being the given project.
@@ -1075,6 +1012,15 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 			project = JavaCore.create(folder.getProject());
 			element = determineIfOnClasspath(folder, project);
 			if (element == null) {
+				IJavaProject lastProject = lastProjectNameUsed == null ? null
+						: JavaModelManager.getJavaModelManager().getJavaModel().getJavaProject(lastProjectNameUsed);
+				if (lastProject != null) {
+					// try to avoid searching through all projects
+					element = determineIfOnClasspath(folder, lastProject);
+					if (element != null) {
+						return element;
+					}
+				}
 				// walk all projects and find one that have the given folder on its classpath
 				IJavaProject[] projects;
 				try {
@@ -1083,10 +1029,13 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 					return null;
 				}
 				for (IJavaProject p : projects) {
-					project = p;
-					element = determineIfOnClasspath(folder, project);
-					if (element != null)
-						break;
+					if (!p.equals(lastProject)) {
+						element = determineIfOnClasspath(folder, p);
+						if (element != null) {
+							lastProjectNameUsed = p.getElementName();
+							return element;
+						}
+					}
 				}
 			}
 		} else {
@@ -1194,8 +1143,6 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 
 			int length	= entries.length;
 			if (length > 0) {
-				String sourceLevel = project.getOption(JavaCore.COMPILER_SOURCE, true);
-				String complianceLevel = project.getOption(JavaCore.COMPILER_COMPLIANCE, true);
 				for (int i = 0; i < length; i++) {
 					IClasspathEntry entry = entries[i];
 					if (entry.getEntryKind() == IClasspathEntry.CPE_PROJECT) continue;
@@ -1227,8 +1174,12 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 							if (allPkgFragmentsCache != null && allPkgFragmentsCache.containsKey(pkgName))
 								return root.getPackageFragment(pkgName);
 
-							if (pkgName.length != 0 && JavaConventions.validatePackageName(Util.packageName(pkgPath, sourceLevel, complianceLevel), sourceLevel, complianceLevel).getSeverity() == IStatus.ERROR) {
-								return null;
+							if (pkgName.length != 0) {
+								String sourceLevel = project.getOption(JavaCore.COMPILER_SOURCE, true);
+								String complianceLevel = project.getOption(JavaCore.COMPILER_COMPLIANCE, true);
+								if (JavaConventions.validatePackageName(Util.packageName(pkgPath, sourceLevel, complianceLevel), sourceLevel, complianceLevel).getSeverity() == IStatus.ERROR) {
+									return null;
+								}
 							}
 							return root.getPackageFragment(pkgName);
 						}
@@ -1242,9 +1193,9 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 	}
 
 	/**
-	 * The singleton manager
+	 * The current JavaModelManager. Normally a singleton but alternating during junit tests
 	 */
-	private static JavaModelManager MANAGER= new JavaModelManager();
+	private static volatile JavaModelManager MANAGER= new JavaModelManager();
 
 	/**
 	 * Infos cache.
@@ -1357,34 +1308,31 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 
 		static final IJavaModelStatus NEED_RESOLUTION = new JavaModelStatus();
 
-		public IProject project;
-		public Object savedState;
-		public boolean triedRead;
-		public IClasspathEntry[] rawClasspath;
-		public IClasspathEntry[] referencedEntries;
-		public IJavaModelStatus rawClasspathStatus;
-		public int rawTimeStamp = 0;
-		public boolean writtingRawClasspath = false;
-		public IClasspathEntry[] resolvedClasspath;
-		public IJavaModelStatus unresolvedEntryStatus;
-		public Map<IPath, IClasspathEntry> rootPathToRawEntries; // reverse map from a package fragment root's path to the raw entry
-		public Map<IPath, IClasspathEntry> rootPathToResolvedEntries; // map from a package fragment root's path to the resolved entry
-		public IPath outputLocation;
-		public Map<IPath, ObjectVector> jrtRoots; // A map between a JRT file system (as a string) and the package fragment roots found in it.
+		public final IProject project;
+		public volatile Object savedState;
+		public volatile boolean triedRead;
+		public volatile IClasspathEntry[] rawClasspath;
+		public volatile IClasspathEntry[] referencedEntries;
+		public volatile IJavaModelStatus rawClasspathStatus;
+		public volatile int rawTimeStamp;
+		public volatile boolean writtingRawClasspath;
+		public volatile IClasspathEntry[] resolvedClasspath;
+		public volatile IJavaModelStatus unresolvedEntryStatus;
+		public volatile Map<IPath, IClasspathEntry> rootPathToRawEntries; // reverse map from a package fragment root's path to the raw entry
+		private Map<IPath, IClasspathEntry> rootPathToResolvedEntries; // map from a package fragment root's path to the resolved entry
+		public volatile IPath outputLocation;
+		public volatile Map<IPath, ObjectVector> jrtRoots; // A map between a JRT file system (as a string) and the package fragment roots found in it.
 
-		public IEclipsePreferences preferences;
-		public Hashtable<String, String> options;
+		public volatile IEclipsePreferences preferences;
+		public volatile Hashtable<String, String> options;
 
 		private final SecondaryTypes secondaryTypes;
 
 		// NB: PackageFragment#getAttachedJavadoc uses this map differently
 		// and stores String data, not JavadocContents as values
-		public LRUCache<IJavaElement, Object> javadocCache;
+		public volatile LRUCache<IJavaElement, Object> javadocCache;
 
 		public PerProjectInfo(IProject project) {
-
-			this.triedRead = false;
-			this.savedState = null;
 			this.project = project;
 			this.javadocCache = new LRUCache<>(JAVADOC_CACHE_INITIAL_SIZE);
 			this.secondaryTypes = new SecondaryTypes();
@@ -1394,6 +1342,14 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 			if (this.unresolvedEntryStatus == NEED_RESOLUTION)
 				return null;
 			return this.resolvedClasspath;
+		}
+
+		public synchronized Map<IPath, IClasspathEntry> getRootPathToResolvedEntries() {
+			Map<IPath, IClasspathEntry> entries = this.rootPathToResolvedEntries;
+			if (entries == null) {
+				return Map.of();
+			}
+			return entries;
 		}
 
 		public void forgetExternalTimestampsAndIndexes() {
@@ -1453,16 +1409,21 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 			}
 			ClasspathChange classpathChange = addClasspathChange ? addClasspathChange() : null;
 
-			if (referencedEntries != null)	this.referencedEntries = referencedEntries;
-			if (this.referencedEntries == null) this.referencedEntries = ClasspathEntry.NO_ENTRIES;
-			this.rawClasspath = newRawClasspath;
-			this.outputLocation = newOutputLocation;
-			this.rawClasspathStatus = newRawClasspathStatus;
-			this.resolvedClasspath = newResolvedClasspath;
-			this.rootPathToRawEntries = newRootPathToRawEntries;
-			this.rootPathToResolvedEntries = newRootPathToResolvedEntries;
-			this.unresolvedEntryStatus = newUnresolvedEntryStatus;
-			this.javadocCache = new LRUCache<>(JAVADOC_CACHE_INITIAL_SIZE);
+			synchronized (this) {
+				if (referencedEntries != null)	this.referencedEntries = referencedEntries;
+				if (this.referencedEntries == null) this.referencedEntries = ClasspathEntry.NO_ENTRIES;
+				this.rawClasspath = newRawClasspath;
+				this.outputLocation = newOutputLocation;
+				this.rawClasspathStatus = newRawClasspathStatus;
+				this.resolvedClasspath = newResolvedClasspath;
+				this.rootPathToRawEntries = newRootPathToRawEntries;
+				this.rootPathToResolvedEntries = newRootPathToResolvedEntries;
+				this.unresolvedEntryStatus = newUnresolvedEntryStatus;
+				this.javadocCache = new LRUCache<>(JAVADOC_CACHE_INITIAL_SIZE);
+			}
+
+			// e.g. entries only reordered, which no request to index follows
+			sourceEnvironmentChanged();
 
 			return classpathChange;
 		}
@@ -1624,8 +1585,8 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 
 	public static class PerWorkingCopyInfo implements IProblemRequestor {
 		int useCount = 0;
-		IProblemRequestor problemRequestor;
-		CompilationUnit workingCopy;
+		private final IProblemRequestor problemRequestor;
+		final CompilationUnit workingCopy;
 		public PerWorkingCopyInfo(CompilationUnit workingCopy, IProblemRequestor problemRequestor) {
 			this.workingCopy = workingCopy;
 			this.problemRequestor = problemRequestor;
@@ -1666,7 +1627,7 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 		public String toString() {
 			StringBuilder buffer = new StringBuilder();
 			buffer.append("Info for "); //$NON-NLS-1$
-			buffer.append(((JavaElement)this.workingCopy).toStringWithAncestors());
+			buffer.append(this.workingCopy.toStringWithAncestors());
 			buffer.append("\nUse count = "); //$NON-NLS-1$
 			buffer.append(this.useCount);
 			buffer.append("\nProblem requestor:\n  "); //$NON-NLS-1$
@@ -1816,7 +1777,9 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 					UserLibraryManager manager = JavaModelManager.getUserLibraryManager();
 	        		manager.updateUserLibrary(libName, (String)event.getNewValue());
 	        	}
-	        }
+	        } else if (propertyName.equals(DISABLE_RESTRICTED_FILE_INDEXING_PREFERENCE)) {
+				setDisableRestrictedFileIndexing();
+			}
         	// Reset all project caches (see https://bugs.eclipse.org/bugs/show_bug.cgi?id=233568 )
         	try {
         		IJavaProject[] projects = JavaModelManager.getJavaModelManager().getJavaModel().getJavaProjects();
@@ -2229,7 +2192,8 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 				continue;
 
 			IClasspathEntry persistedEntry = null;
-			if ((persistedEntry = perProjectInfo.rootPathToResolvedEntries.get(referencedEntries[index].getPath())) != null) {
+			Map<IPath, IClasspathEntry> rootPathToResolvedEntries = perProjectInfo.getRootPathToResolvedEntries();
+			if ((persistedEntry = rootPathToResolvedEntries.get(referencedEntries[index].getPath())) != null) {
 				// TODO: reconsider this - may want to copy the values instead of reference assignment?
 				referencedEntries[index] = persistedEntry;
 			}
@@ -2259,6 +2223,18 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 
 	public static IndexManager getIndexManager() {
 		return MANAGER.indexManager;
+	}
+
+	/**
+	 * Tells the index manager that the sources it resolves to index them may resolve differently from now on, see
+	 * {@link IndexManager#sourceEnvironmentChanged()}. To be called once the change is done: once a classpath is set,
+	 * a buffer has changed, a working copy was reconciled, or the Java model was updated after a resource change.
+	 */
+	public static void sourceEnvironmentChanged() {
+		IndexManager indexManager = MANAGER.indexManager;
+		if (indexManager != null) {
+			indexManager.sourceEnvironmentChanged();
+		}
 	}
 
 	/**
@@ -2469,7 +2445,32 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 		return UNKNOWN_OPTION;
 	}
 
+	/**
+	 * Publishes a writer's cache, or invalidates it. Advance the generation even
+	 * when the cache is already null: an older reader may still be building it.
+	 */
+	private void setOptionsCache(Hashtable<String, String> newCache) {
+		synchronized (this.optionsCacheLock) {
+			this.optionsCacheGeneration++;
+			this.optionsCache = newCache;
+		}
+	}
+
+	/**
+	 * A read overlapping an update may return its snapshot, but must not make
+	 * that snapshot the cache used by subsequent, non-overlapping reads.
+	 */
+	private void cacheOptions(Hashtable<String, String> options, long generation) {
+		synchronized (this.optionsCacheLock) {
+			if (this.optionsCacheGeneration == generation) {
+				this.optionsCache = options;
+			}
+		}
+	}
+
 	public Hashtable<String, String> getOptions() {
+		// Capture before reading either the cache or the preferences.
+		long generation = this.optionsCacheGeneration;
 
 		// return cached options if already computed
 		Hashtable<String, String> cachedOptions; // use a local variable to avoid race condition (see https://bugs.eclipse.org/bugs/show_bug.cgi?id=256329 )
@@ -2478,7 +2479,10 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 		}
 		if (!Platform.isRunning()) {
 			Hashtable<String, String> defaults = getDefaultOptionsNoInitialization();
-			this.optionsCache = defaults;
+			if (VERBOSE) {
+				trace("Setting Java options cache"); //$NON-NLS-1$
+			}
+			cacheOptions(defaults, generation);
 			return new Hashtable<>(defaults);
 		}
 		// init
@@ -2512,8 +2516,11 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 		addDeprecatedOptions(options);
 
 		Util.fixTaskTags(options);
+		if (VERBOSE) {
+			trace("Setting Java options cache"); //$NON-NLS-1$
+		}
 		// store built map in cache
-		this.optionsCache = new Hashtable<>(options);
+		cacheOptions(new Hashtable<>(options), generation);
 		// return built map
 		return options;
 	}
@@ -2585,6 +2592,9 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 			PerProjectInfo info= this.perProjectInfos.get(project);
 			if (info == null && create) {
 				info= new PerProjectInfo(project);
+				if (VERBOSE) {
+					trace("Created info for: " + project); //$NON-NLS-1$
+				}
 				this.perProjectInfos.put(project, info);
 			}
 			return info;
@@ -2697,17 +2707,7 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 	public HashMap<IJavaElement, IElementInfo> getTemporaryCache() {
 		HashMap<IJavaElement, IElementInfo> result = this.temporaryCache.get();
 		if (result == null) {
-			result = new HashMap<>() {
-				/**
-				 *
-				 */
-				private static final long serialVersionUID = 1L;
-
-				@Override
-				public IElementInfo put(IJavaElement key, IElementInfo value) {
-					return super.put(key, value);
-				}
-			};
+			result = new HashMap<>();
 			this.temporaryCache.set(result);
 		}
 		return result;
@@ -2873,27 +2873,23 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 	}
 
 	public static UserLibraryManager getUserLibraryManager() {
-		if (MANAGER.userLibraryManager == null) {
-			UserLibraryManager libraryManager = new UserLibraryManager();
-			synchronized(MANAGER) {
-				if (MANAGER.userLibraryManager == null) { // ensure another library manager was not set while creating the instance above
-					MANAGER.userLibraryManager = libraryManager;
-				}
+		JavaModelManager m = MANAGER;
+		synchronized(m) {
+			if (m.userLibraryManager != null) {
+				return m.userLibraryManager;
 			}
+			return (m.userLibraryManager = new UserLibraryManager());
 		}
-		return MANAGER.userLibraryManager;
 	}
 
 	public static ModuleSourcePathManager getModulePathManager() {
-		if (MANAGER.modulePathManager == null) {
-			ModuleSourcePathManager modulePathManager = new ModuleSourcePathManager();
-			synchronized(MANAGER) {
-				if (MANAGER.modulePathManager == null) { // ensure another library manager was not set while creating the instance above
-					MANAGER.modulePathManager = modulePathManager;
-				}
+		JavaModelManager m = MANAGER;
+		synchronized(m) {
+			if (m.modulePathManager != null) {
+				return m.modulePathManager;
 			}
+			return (m.modulePathManager = new ModuleSourcePathManager());
 		}
-		return MANAGER.modulePathManager;
 	}
 	/*
 	 * Returns all the working copies which have the given owner.
@@ -2987,6 +2983,7 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 	/** for tracing only **/
 	private final ThreadLocal<Instant> lastWarning = new ThreadLocal<>();
 
+	@SuppressWarnings("unused")
 	private void traceZipAccessWarning(IPath path) {
 		Instant now = Instant.now();
 		Deque<Instant> lastAcesses = this.lastAccessByPath.get().compute(path,
@@ -3009,9 +3006,8 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 					: lastInstant.until(now, java.time.temporal.ChronoUnit.MILLIS);
 			if (elapsedMs < 100 && elapsedWarningMs > 1000) {
 				this.lastWarning.set(now);
-				new Exception("Zipfile was opened multiple times wihtin " + elapsedMs + "ms in same thread " //$NON-NLS-1$ //$NON-NLS-2$
-						+ Thread.currentThread() + ", consider caching: " + path) //$NON-NLS-1$
-								.printStackTrace();
+				trace("Zipfile was opened multiple times wihtin " + elapsedMs + "ms in same thread " //$NON-NLS-1$ //$NON-NLS-2$
+						+ Thread.currentThread() + ", consider caching: " + path, new Exception()); //$NON-NLS-1$
 			}
 		}
 	}
@@ -3046,7 +3042,11 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 			// file may exist but for some reason is inaccessible
 			ArchiveValidity reason=ArchiveValidity.INVALID;
 			addInvalidArchive(path, reason);
-			throw new CoreException(new Status(IStatus.ERROR, JavaCore.PLUGIN_ID, -1, Messages.status_IOException, e));
+			int code = -1;
+			if(e instanceof FileNotFoundException || e instanceof NoSuchFileException) {
+				code = IJavaModelStatusConstants.ELEMENT_DOES_NOT_EXIST;
+			}
+			throw new JavaModelException(new JavaModelStatus(code, e));
 		}
 	}
 
@@ -3429,8 +3429,14 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 			@Override
 			public void removed(IEclipsePreferences.NodeChangeEvent event) {
 				if (event.getChild() == JavaModelManager.this.preferencesLookup[PREF_INSTANCE]) {
-					JavaModelManager.this.preferencesLookup[PREF_INSTANCE] = InstanceScope.INSTANCE.getNode(JavaCore.PLUGIN_ID);
-					JavaModelManager.this.preferencesLookup[PREF_INSTANCE].addPreferenceChangeListener(new EclipsePreferencesListener());
+					IEclipsePreferences preferences = InstanceScope.INSTANCE.getNode(JavaCore.PLUGIN_ID);
+					JavaModelManager.this.preferencesLookup[PREF_INSTANCE] = preferences;
+					preferences.addPreferenceChangeListener(JavaModelManager.this.instancePreferencesListener = new EclipsePreferencesListener());
+					// The old node's listeners are not transferred to its replacement.
+					if (JavaModelManager.this.propertyListener != null) {
+						preferences.addPreferenceChangeListener(JavaModelManager.this.propertyListener);
+					}
+					JavaModelManager.this.setOptionsCache(null);
 				}
 			}
 		};
@@ -3451,6 +3457,8 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 			}
 		};
 		((IEclipsePreferences) this.preferencesLookup[PREF_DEFAULT].parent()).addNodeChangeListener(this.defaultNodeListener);
+
+		setDisableRestrictedFileIndexing();
 	}
 
 	void touchProjectsAsync(final IProject[] projectsToTouch) throws JavaModelException {
@@ -4342,6 +4350,9 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 			PerProjectInfo info= this.perProjectInfos.get(project);
 			if (info != null) {
 				this.perProjectInfos.remove(project);
+				if (VERBOSE) {
+					trace("Removed info for: " + project); //$NON-NLS-1$
+				}
 				if (removeExtJarInfo) {
 					info.forgetExternalTimestampsAndIndexes();
 				}
@@ -4371,6 +4382,16 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 			IProject project = javaProject.getProject();
 			PerProjectInfo info= this.perProjectInfos.get(project);
 			if (info != null) {
+				if (VERBOSE) {
+					StringBuilder buffer = new StringBuilder();
+					buffer.append('(');
+					buffer.append(Thread.currentThread());
+					buffer.append(')');
+					buffer.append(" JavaModelManager.resetProjectPreferences("); //$NON-NLS-1$
+					buffer.append(project.getName());
+					buffer.append(')');
+					trace(buffer.toString());
+				}
 				info.preferences = null;
 			}
 		}
@@ -4468,8 +4489,14 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 
 	private InputStream createInputStream(File file) throws IOException {
 		InputStream in = new FileInputStream(file);
+		// Ownership of 'in' is transferred to the returned stream on success; on any abnormal
+		// exit (incl. a non-ZipException IOException such as EOFException from a truncated file)
+		// the finally block closes 'in' to avoid leaking the file descriptor.
+		boolean ownershipTransferred = false;
 		try {
-			return new BufferedInputStream(new java.util.zip.GZIPInputStream(in, 8192));
+			BufferedInputStream result = new BufferedInputStream(new java.util.zip.GZIPInputStream(in, 8192));
+			ownershipTransferred = true;
+			return result;
 		} catch (ZipException e) {
 			// probably not zipped (old format), but may also be corrupted.
 			in.close();
@@ -4481,12 +4508,26 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 				throw e; // corrupted
 			}
 			return new BufferedInputStream(new FileInputStream(file));
+		} finally {
+			if (!ownershipTransferred) {
+				in.close(); // idempotent: harmless if already closed on the ZipException path
+			}
 		}
 	}
 
 	private OutputStream createOutputStream(File file) throws IOException {
 		if (SAVE_ZIPPED) {
-			return new BufferedOutputStream(new java.util.zip.GZIPOutputStream(new FileOutputStream(file), 8192));
+			FileOutputStream fileOutput = new FileOutputStream(file);
+			boolean ownershipTransferred = false;
+			try {
+				BufferedOutputStream result = new BufferedOutputStream(new java.util.zip.GZIPOutputStream(fileOutput, 8192));
+				ownershipTransferred = true;
+				return result;
+			} finally {
+				if (!ownershipTransferred) {
+					fileOutput.close(); // avoids fd leak if GZIPOutputStream constructor throws
+				}
+			}
 		} else {
 			return new BufferedOutputStream(new FileOutputStream(file));
 		}
@@ -4753,7 +4794,14 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 	}
 
 	public static void trace(String msg, Exception e) {
-		DEBUG_TRACE.trace(null, msg, e);
+		if (TRACE_TO_STDOUT) {
+			System.out.println(msg);
+			if (e != null) {
+				e.printStackTrace();
+			}
+		} else {
+			DEBUG_TRACE.trace(null, msg, e);
+		}
 	}
 
 	public static void traceDumpStack() {
@@ -4829,6 +4877,7 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 		// Also use a custom ForkJoinWorkerThreadFactory, to prevent issues with a
 		// potential SecurityManager, since the threads created by it get no permissions.
 		// See related problem in eclipse-platform https://github.com/eclipse-platform/eclipse.platform/issues/294
+		@SuppressWarnings("resource")
 		ForkJoinPool forkJoinPool = new ForkJoinPool(parallelism, //
 				pool -> new ForkJoinWorkerThread(pool) {
 					// anonymous subclass to access protected constructor
@@ -5418,12 +5467,17 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 			}
 		}
 		if (cachedValue == null) {
-			// reset all options, optionsCache & fixTaskTags will be updated there
+			// Discard a cache built while the individual preferences were being
+			// cleared, and prevent an in-flight reader from publishing one later.
+			setOptionsCache(null);
 			getOptions();
 		} else {
 			Util.fixTaskTags(cachedValue);
+			if (VERBOSE) {
+				trace("Setting Java options cache"); //$NON-NLS-1$
+			}
 			// update cache
-			this.optionsCache = cachedValue;
+			setOptionsCache(cachedValue);
 		}
 	}
 
@@ -5442,7 +5496,10 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 			this.propertyListener = new IEclipsePreferences.IPreferenceChangeListener() {
 				@Override
 				public void preferenceChange(PreferenceChangeEvent event) {
-					JavaModelManager.this.optionsCache = null;
+					if (VERBOSE) {
+						trace("Invalidating Java options cache"); //$NON-NLS-1$
+					}
+					JavaModelManager.this.setOptionsCache(null);
 				}
 			};
 			InstanceScope.INSTANCE.getNode(JavaCore.PLUGIN_ID).addPreferenceChangeListener(this.propertyListener);
@@ -5452,7 +5509,10 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 				@Override
 				public void preferenceChange(PreferenceChangeEvent event) {
 					if (ResourcesPlugin.PREF_ENCODING.equals(event.getKey())) {
-						JavaModelManager.this.optionsCache = null;
+						if (VERBOSE) {
+							trace("Invalidating Java options cache"); //$NON-NLS-1$
+						}
+						JavaModelManager.this.setOptionsCache(null);
 					}
 				}
 			};
@@ -5559,6 +5619,9 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 			contentTypeManager.removeContentTypeChangeListener(this);
 		}
 
+		// Stop listening to search participant extension changes
+		DerivedSourceSearchParticipantRegistry.disposeInstance();
+
 		// Stop indexing
 		if (this.indexManager != null) {
 			this.indexManager.shutdown();
@@ -5576,6 +5639,7 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 
 		// wait for the initialization job to finish
 		try {
+			Job.getJobManager().wakeUp(JavaCore.PLUGIN_ID);
 			Job.getJobManager().join(JavaCore.PLUGIN_ID, null);
 		} catch (InterruptedException e) {
 			// ignore
@@ -5766,5 +5830,14 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 		} finally {
 			getJavaModelManager().flushZipFiles(instance);
 		}
+	}
+
+	private static void setDisableRestrictedFileIndexing() {
+		disableRestrictedFileIndexing =  Platform.getPreferencesService().getBoolean(
+				JavaCore.PLUGIN_ID, DISABLE_RESTRICTED_FILE_INDEXING_PREFERENCE, false, null);
+	}
+
+	public static boolean disableRestrictedFileIndexing() {
+		return disableRestrictedFileIndexing;
 	}
 }

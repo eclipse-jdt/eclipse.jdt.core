@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2023 IBM Corporation and others.
+ * Copyright (c) 2000, 2024 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -15,7 +15,6 @@ package org.eclipse.jdt.internal.core.dom;
 
 import java.util.Iterator;
 import java.util.List;
-
 import org.eclipse.jdt.core.dom.*;
 import org.eclipse.jdt.internal.compiler.parser.ScannerHelper;
 import org.eclipse.jdt.internal.core.dom.util.DOMASTUtil;
@@ -87,6 +86,20 @@ public class NaiveASTFlattener extends ASTVisitor {
 	 * @since 3.22
 	 */
 	private static final int JLS14 = AST.JLS14;
+
+	/**
+	 * Internal synonym for {@link AST#JLS21}. Use to alleviate
+	 * deprecation warnings.
+	 * @deprecated
+	 */
+	private static final int JLS21 = AST.JLS21;
+
+	/**
+	 * Internal synonym for {@link AST#JLS23}. Use to alleviate
+	 * deprecation warnings.
+	 * @deprecated
+	 */
+	private static final int JLS23 = AST.JLS23;
 
 	/**
 	 * The string buffer into which the serialized representation of the AST is
@@ -227,19 +240,6 @@ public class NaiveASTFlattener extends ASTVisitor {
 			ASTNode p = (ASTNode) element;
 			p.accept(this);
 			this.buffer.append(" ");//$NON-NLS-1$
-		}
-	}
-
-	private void printTypes(List<Type> types, String prefix) {
-		if (types.size() > 0) {
-			this.buffer.append(" " + prefix + " ");//$NON-NLS-1$ //$NON-NLS-2$
-			Type type = types.get(0);
-			type.accept(this);
-			for (int i = 1, l = types.size(); i < l; ++i) {
-				this.buffer.append(","); //$NON-NLS-1$
-				type = types.get(0);
-				type.accept(this);
-			}
 		}
 	}
 
@@ -838,7 +838,11 @@ public class NaiveASTFlattener extends ASTVisitor {
 	public boolean visit(ImportDeclaration node) {
 		printIndent();
 		this.buffer.append("import ");//$NON-NLS-1$
-		if (node.getAST().apiLevel() >= JLS3) {
+		if (node.getAST().apiLevel() >= JLS23) {
+			if (node.modifiers().size() == 1) {
+				this.buffer.append(((Modifier) node.modifiers().get(0)).getKeyword().toString()).append(' ');
+			}
+		} else if (node.getAST().apiLevel() >= JLS3) {
 			if (node.isStatic()) {
 				this.buffer.append("static ");//$NON-NLS-1$
 			}
@@ -899,7 +903,11 @@ public class NaiveASTFlattener extends ASTVisitor {
 	public boolean visit(PatternInstanceofExpression node) {
 		node.getLeftOperand().accept(this);
 		this.buffer.append(" instanceof ");//$NON-NLS-1$
-		node.getRightOperand().accept(this);
+		if (node.getAST().apiLevel() >= JLS21) {
+			node.getPattern().accept(this);
+		} else {
+			node.getRightOperand().accept(this);
+		}
 		return false;
 	}
 
@@ -1210,12 +1218,23 @@ public class NaiveASTFlattener extends ASTVisitor {
 	}
 
 	private boolean visit(ModulePackageAccess node, String keyword) {
-		printIndent();
 		this.buffer.append(keyword);
-		this.buffer.append(" ");//$NON-NLS-1$
-		node.getName().accept(this);
-		printTypes(node.modules(), "to"); //$NON-NLS-1$
-		this.buffer.append(";\n");//$NON-NLS-1$
+		if (node.getName() != null) {
+	        this.buffer.append(' ');
+	        node.getName().accept(this);
+	    }
+		// Handle target modules as Names instead of Types
+		if (!node.modules().isEmpty()) {
+	        this.buffer.append(" to "); //$NON-NLS-1$
+	        for (Iterator it = node.modules().iterator(); it.hasNext(); ) {
+	            Name moduleName = (Name) it.next();
+	            moduleName.accept(this);
+	            if (it.hasNext()) {
+	                this.buffer.append(","); //$NON-NLS-1$
+	            }
+	        }
+	        this.buffer.append(";\n"); //$NON-NLS-1$
+		}
 		return false;
 	}
 
@@ -1338,7 +1357,20 @@ public class NaiveASTFlattener extends ASTVisitor {
 		this.buffer.append("provides");//$NON-NLS-1$
 		this.buffer.append(" ");//$NON-NLS-1$
 		node.getName().accept(this);
-		printTypes(node.implementations(), "with"); //$NON-NLS-1$
+
+		// Replace printTypes() with proper Name handling
+	    List implementations = node.implementations();
+	    if (!implementations.isEmpty()) {
+	        this.buffer.append(" with ");//$NON-NLS-1$
+	        for (Iterator it = implementations.iterator(); it.hasNext(); ) {
+	            Name implName = (Name) it.next();
+	            implName.accept(this);
+	            if (it.hasNext()) {
+	                this.buffer.append(", ");//$NON-NLS-1$
+	            }
+	        }
+	    }
+
 		this.buffer.append(";\n");//$NON-NLS-1$
 		return false;
 	}
@@ -1892,6 +1924,25 @@ public class NaiveASTFlattener extends ASTVisitor {
 	}
 
 	@Override
+	public boolean visit(ImplicitTypeDeclaration node) {
+		//javaDoc
+		if (node.getJavadoc() != null) {
+			node.getJavadoc().accept(this);
+		}
+
+		//bodyDeclaration
+		this.indent++;
+		for (Object element : node.bodyDeclarations()) {
+			BodyDeclaration d = (BodyDeclaration) element;
+			d.accept(this);
+		}
+		this.indent--;
+		printIndent();
+
+		return false;
+	}
+
+	@Override
 	public boolean visit(TypeDeclaration node) {
 		if (node.getJavadoc() != null) {
 			node.getJavadoc().accept(this);
@@ -2032,7 +2083,12 @@ public class NaiveASTFlattener extends ASTVisitor {
 	@Override
 	public boolean visit(TypePattern node) {
 		if (DOMASTUtil.isPatternSupported(node.getAST())) {
-			node.getPatternVariable().accept(this);
+			if (node.getAST().apiLevel() < AST.JLS22) {
+				node.getPatternVariable().accept(this);
+			} else {
+				node.getPatternVariable2().accept(this);
+			}
+
 		}
 		return false;
 	}
@@ -2160,40 +2216,6 @@ public class NaiveASTFlattener extends ASTVisitor {
 			node.getExpression().accept(this);
 		}
 		this.buffer.append(";\n");//$NON-NLS-1$
-		return false;
-	}
-	@Override
-	public boolean visit(StringTemplateExpression node) {
-		ASTNode expression = node.getProcessor();
-		if (expression != null) {
-			expression.accept(this);
-		}
-		this.buffer.append('.');
-		this.buffer.append((node.isMultiline() ? "\"\"\"\n" : "\"")); //$NON-NLS-1$ //$NON-NLS-2$
-		expression = node.getFirstFragment();
-		expression.accept(this);
-		List<StringTemplateComponent> components = node.components();
-		int size = components.size();
-		for(int i = 0; i < size; i++) {
-			Expression comp = components.get(i);
-			comp.accept(this);
-		}
-		this.buffer.append((node.isMultiline() ? "\"\"\"" : "\"")); //$NON-NLS-1$ //$NON-NLS-2$
-		return false;
-	}
-	@Override
-	public boolean visit(StringTemplateComponent node) {
-		this.buffer.append("\\{"); //$NON-NLS-1$
-		Expression expression = node.getEmbeddedExpression();
-		expression.accept(this);
-		this.buffer.append('}');
-		StringFragment fragment = node.getStringFragment();
-		fragment.accept(this);
-		return false;
-	}
-	@Override
-	public boolean visit(StringFragment node) {
-		this.buffer.append(node.getEscapedValue());
 		return false;
 	}
 	/**

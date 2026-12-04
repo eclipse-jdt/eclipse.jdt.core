@@ -21,8 +21,6 @@ package org.eclipse.jdt.core.tests.compiler.regression;
 
 import java.util.Map;
 import junit.framework.Test;
-
-import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 
 @SuppressWarnings({ "unchecked", "rawtypes" })
@@ -44,7 +42,7 @@ public class AbstractComparableTest extends AbstractRegressionTest {
 
 	protected static final String JAVAX_INJECT_NAME = "javax/inject/Inject.java";
 	protected static final String JAVAX_INJECT_CONTENT =
-		"package jakarta.inject;\n" +
+		"package javax.inject;\n" +
 		"import static java.lang.annotation.ElementType.*;\n" +
 		"import java.lang.annotation.Retention;\n" +
 		"import static java.lang.annotation.RetentionPolicy.RUNTIME;\n" +
@@ -97,7 +95,7 @@ public class AbstractComparableTest extends AbstractRegressionTest {
 	    "}";
 
 	public static Test buildComparableTestSuite(Class evaluationTestClass) {
-		Test suite = buildMinimalComplianceTestSuite(evaluationTestClass, F_1_5);
+		Test suite = buildMinimalComplianceTestSuite(evaluationTestClass, FIRST_SUPPORTED_JAVA_VERSION);
 		TESTS_COUNTERS.put(evaluationTestClass.getName(), Integer.valueOf(suite.countTestCases()));
 		return suite;
 	}
@@ -145,8 +143,6 @@ public class AbstractComparableTest extends AbstractRegressionTest {
 				types = temp;
 			}
 		}
-		if (this.complianceLevel >= ClassFileConstants.JDK1_8)
-			return String.join(" & ", types);
-		return String.join("&", types);
+		return String.join(" & ", types);
 	}
 }

@@ -29,6 +29,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.StringWriter;
 import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.file.Paths;
 import java.util.ArrayList;
@@ -41,7 +43,6 @@ import java.util.Map;
 import java.util.zip.CRC32;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
-
 import org.eclipse.core.resources.IContainer;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IMarker;
@@ -53,17 +54,8 @@ import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Path;
-import org.eclipse.jdt.core.IAccessRule;
-import org.eclipse.jdt.core.IClasspathAttribute;
-import org.eclipse.jdt.core.IClasspathContainer;
-import org.eclipse.jdt.core.IClasspathEntry;
-import org.eclipse.jdt.core.IJavaModelMarker;
-import org.eclipse.jdt.core.IJavaModelStatus;
-import org.eclipse.jdt.core.IJavaModelStatusConstants;
-import org.eclipse.jdt.core.IJavaProject;
-import org.eclipse.jdt.core.IPackageFragmentRoot;
-import org.eclipse.jdt.core.JavaCore;
-import org.eclipse.jdt.core.JavaModelException;
+import org.eclipse.core.runtime.URIUtil;
+import org.eclipse.jdt.core.*;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.core.compiler.IProblem;
 import org.eclipse.jdt.internal.compiler.env.AccessRestriction;
@@ -252,6 +244,9 @@ public class ClasspathEntry implements IClasspathEntry {
 	 */
 	public IClasspathAttribute[] extraAttributes;
 
+	private final boolean isTest;
+	private final boolean isWithoutTestCode;
+
 	public ClasspathEntry(
 			int contentKind,
 			int entryKind,
@@ -333,6 +328,18 @@ public class ClasspathEntry implements IClasspathEntry {
 		this.combineAccessRules = combineAccessRules;
 		this.extraAttributes = extraAttributes.length > 0 ? extraAttributes : NO_EXTRA_ATTRIBUTES;
 
+		String test = null;
+		String withoutTestCode = null;
+		for (IClasspathAttribute attribute : this.extraAttributes) {
+			if (IClasspathAttribute.TEST.equals(attribute.getName())) {
+				test = attribute.getValue();
+			} else if (IClasspathAttribute.WITHOUT_TEST_CODE.equals(attribute.getName()) ) {
+				withoutTestCode = attribute.getValue();
+			}
+		}
+		this.isTest = Boolean.valueOf(test);
+		this.isWithoutTestCode = Boolean.valueOf(withoutTestCode);
+
 	    if (inclusionPatterns != INCLUDE_ALL && inclusionPatterns.length > 0) {
 			this.fullInclusionPatternChars = UNINIT_PATTERNS;
 	    }
@@ -343,6 +350,16 @@ public class ClasspathEntry implements IClasspathEntry {
 		this.sourceAttachmentRootPath = sourceAttachmentRootPath;
 		this.specificOutputLocation = specificOutputLocation;
 		this.isExported = isExported;
+	}
+
+	@Override
+	public boolean isTest() {
+		return this.isTest;
+	}
+
+	@Override
+	public boolean isWithoutTestCode() {
+		return this.isWithoutTestCode;
 	}
 
 	@Override
@@ -1024,7 +1041,7 @@ public class ClasspathEntry implements IClasspathEntry {
 		if (!(target instanceof IFile || target instanceof File))
 			return null;
 
-		List calledFileNames = null;
+		List<String> calledFileNames = null;
 		try {
 			char[] manifestContents = getManifestContents(jarPath);
 			if (manifestContents == null)
@@ -1791,8 +1808,14 @@ public class ClasspathEntry implements IClasspathEntry {
 			if (IClasspathAttribute.INDEX_LOCATION_ATTRIBUTE_NAME.equals(attrib.getName())) {
 				String value = attrib.getValue();
 				try {
-					return new URL(value);
-				} catch (MalformedURLException e) {
+					if (value.indexOf('\\') != -1) {
+						// normalize the path with '/' as URI has a problem with the format file:///c:\\abc\\etc
+						value = value.replace('\\', '/');
+					}
+					URI uri = URIUtil.fromString(value);
+					return uri.toURL();
+				} catch (MalformedURLException | URISyntaxException e) {
+					Util.log(e);
 					return null;
 				}
 			}
@@ -1845,7 +1868,7 @@ public class ClasspathEntry implements IClasspathEntry {
 
 		IProject project = javaProject.getProject();
 		IPath projectPath= project.getFullPath();
-		String projectName = javaProject.getElementName();
+		final String projectName = javaProject.getElementName();
 
 		/* validate output location */
 		if (projectOutputLocation == null) {
@@ -2165,7 +2188,7 @@ public class ClasspathEntry implements IClasspathEntry {
 						if (hasTest && !hasMain) {
 							return new JavaModelStatus(IJavaModelStatusConstants.MAIN_ONLY_PROJECT_DEPENDS_ON_TEST_ONLY_PROJECT,
 									Messages.bind(Messages.classpath_main_only_project_depends_on_test_only_project,
-											new String[] { prereqProject.getElementName() }));
+											new String[] { projectName, prereqProject.getElementName() }));
 						}
 					}
 				}
@@ -2337,7 +2360,14 @@ public class ClasspathEntry implements IClasspathEntry {
 						containerInfo = Messages.bind(Messages.classpath_containerInfo, new String[] {entryContainer.getDescription()});
 					}
 				}
-				IJavaModelStatus status = validateLibraryEntry(resolvedPath, project, containerInfo, checkSourceAttachment ? entry.getSourceAttachmentPath() : null, entryPathMsg, ((ClasspathEntry) entry).isOptional());
+				IJavaModelStatus status = validateLibraryEntry(
+						resolvedPath,
+						project,
+						containerInfo,
+						checkSourceAttachment ? entry.getSourceAttachmentPath() : null,
+						entryPathMsg,
+						((ClasspathEntry) entry).isOptional(),
+						entry.isTest());
 				if (!status.isOK())
 					return status;
 				break;
@@ -2416,7 +2446,7 @@ public class ClasspathEntry implements IClasspathEntry {
 	// https://bugs.eclipse.org/bugs/show_bug.cgi?id=232816, Now we have the facility to include a container
 	// name in diagnostics. If the parameter ``container'' is not null, it is used to point to the library
 	// more fully.
-	private static IJavaModelStatus validateLibraryEntry(IPath path, IJavaProject project, String container, IPath sourceAttachment, String entryPathMsg, boolean isOptionalLibrary) {
+	private static IJavaModelStatus validateLibraryEntry(IPath path, IJavaProject project, String container, IPath sourceAttachment, String entryPathMsg, boolean isOptionalLibrary, boolean isTestLibrary) {
 		if (path.isAbsolute() && !path.isEmpty()) {
 			boolean validateJdkLevelCompatibility = !JavaCore.IGNORE.equals(project.getOption(JavaCore.CORE_INCOMPATIBLE_JDK_LEVEL, true));
 			// https://bugs.eclipse.org/bugs/show_bug.cgi?id=412882, avoid validating optional entries
@@ -2430,7 +2460,7 @@ public class ClasspathEntry implements IClasspathEntry {
 					target = JavaModel.getTarget(path.makeRelativeTo(workspaceLocation).makeAbsolute(), true);
 				}
 			}
-			if (target != null && validateJdkLevelCompatibility) {
+			if (target != null && validateJdkLevelCompatibility && !isTestLibrary) {
 				long projectTargetJDK = CompilerOptions.versionToJdkLevel(project.getOption(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, true));
 				long libraryJDK = Util.getJdkLevel(target);
 				if (libraryJDK != 0 && libraryJDK > projectTargetJDK) {
@@ -2550,11 +2580,9 @@ public class ClasspathEntry implements IClasspathEntry {
 		try {
 			manager.verifyArchiveContent(path);
 		} catch (CoreException e) {
-			if (e.getStatus().getMessage() == Messages.status_IOException) {
-				return new JavaModelStatus(IJavaModelStatusConstants.INVALID_CLASSPATH, Messages.bind(
-						Messages.classpath_archiveReadError,
-						new String[] {entryPathMsg, project.getElementName()}));
-			}
+			return new JavaModelStatus(IJavaModelStatusConstants.INVALID_CLASSPATH, Messages.bind(
+					Messages.classpath_archiveReadError,
+					new String[] {entryPathMsg, project.getElementName()}));
 		}
 		return JavaModelStatus.VERIFIED_OK;
 	}

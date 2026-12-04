@@ -20,9 +20,7 @@ package org.eclipse.jdt.core.tests.compiler.regression;
 
 import java.io.File;
 import java.util.Map;
-
 import junit.framework.Test;
-
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.ToolFactory;
 import org.eclipse.jdt.core.tests.util.Util;
@@ -437,14 +435,9 @@ public void test010() {
 			"}"
 		},
 		"----------\n" +
-		"1. ERROR in X.java (at line 12)\n" +
+		"1. ERROR in X.java (at line 14)\n" +
 		"	case BLEU :\n" +
-		"	^^^^^^^^^\n" +
-		"Duplicate case\n" +
-		"----------\n" +
-		"2. ERROR in X.java (at line 14)\n" +
-		"	case BLEU :\n" +
-		"	^^^^^^^^^\n" +
+		"	     ^^^^\n" +
 		"Duplicate case\n" +
 		"----------\n");
 }
@@ -3893,24 +3886,40 @@ public void test112() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=93789
 public void test113() {
-	if (this.complianceLevel >= ClassFileConstants.JDK16) {
-		return;
-	}
-    this.runNegativeTest(
-        new String[] {
-            "X.java",
-			"enum BugDemo {\n" +
-			"	FOO() {\n" +
-			"		static int bar;\n" +
-			"	}\n" +
-			"}\n",
-        },
-		"----------\n" +
-		"1. ERROR in X.java (at line 3)\n" +
-		"	static int bar;\n" +
-		"	           ^^^\n" +
-		"The field bar cannot be declared static in a non-static inner type, unless initialized with a constant expression\n" +
-		"----------\n");
+	if (this.complianceLevel < ClassFileConstants.JDK16)
+	    this.runNegativeTest(
+	        new String[] {
+	            "X.java",
+				"enum BugDemo {\n" +
+				"	FOO() {\n" +
+				"		static int bar;\n" +
+				"	}\n" +
+				"}\n" +
+				"public class X {\n" +
+				"    public static void main(String [] args) {}\n" +
+				"}\n",
+	        },
+			"----------\n" +
+			"1. ERROR in X.java (at line 3)\n" +
+			"	static int bar;\n" +
+			"	           ^^^\n" +
+			"The field bar cannot be declared static in a non-static inner type, unless initialized with a constant expression\n" +
+			"----------\n");
+	else
+		this.runConformTest(
+	        new String[] {
+		            "X.java",
+					"enum BugDemo {\n" +
+					"	FOO() {\n" +
+					"		static int bar;\n" +
+					"	}\n" +
+					"}\n" +
+					"public class X {\n" +
+					"    public static void main(String [] args) {}\n" +
+					"}\n",
+		        },
+				"");
+
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=99428 and https://bugs.eclipse.org/bugs/show_bug.cgi?id=99655
 public void test114() {
@@ -5077,17 +5086,37 @@ public void test139() {
 }
 //check final modifier
 public void test140() {
- this.runConformTest(
-     new String[] {
-    	        "X.java",
-    			"public enum X {\n" +
-    			"	PLUS {/*ANONYMOUS*/}, MINUS;\n" +
-    			"	void bar(X x) {\n" +
-    			"		Runnable r = (Runnable)x;\n" +
-    			"	}\n" +
-    			"}", // =================
-     },
-	"");
+	if (this.complianceLevel < ClassFileConstants.JDK17) {
+		this.runConformTest(
+			     new String[] {
+			    	        "X.java",
+			    			"public enum X {\n" +
+			    			"	PLUS {/*ANONYMOUS*/}, MINUS;\n" +
+			    			"	void bar(X x) {\n" +
+			    			"		Runnable r = (Runnable)x;\n" +
+			    			"	}\n" +
+			    			"}", // =================
+			     },
+				"");
+	} else {
+		// An enum class E is implicitly sealed if its declaration contains at least one enum constant that has a class body
+		this.runNegativeTest(
+			     new String[] {
+			    	        "X.java",
+			    			"public enum X {\n" +
+			    			"	PLUS {/*ANONYMOUS*/}, MINUS;\n" +
+			    			"	void bar(X x) {\n" +
+			    			"		Runnable r = (Runnable)x;\n" +
+			    			"	}\n" +
+			    			"}", // =================
+			     },
+				"----------\n" +
+				"1. ERROR in X.java (at line 4)\n" +
+				"	Runnable r = (Runnable)x;\n" +
+				"	             ^^^^^^^^^^^\n" +
+				"Cannot cast from X to Runnable\n" +
+				"----------\n");
+	}
 }
 //check final modifier
 public void test141() {
@@ -6476,9 +6505,6 @@ public void test175() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=285701
 public void test176() {
-	if(this.complianceLevel < ClassFileConstants.JDK1_6) {
-		return;
-	}
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6519,9 +6545,6 @@ public void test176() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=285701
 public void test177() {
-	if(this.complianceLevel < ClassFileConstants.JDK1_6) {
-		return;
-	}
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6566,9 +6589,6 @@ public void test177() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=285701
 public void test178() {
-	if(this.complianceLevel < ClassFileConstants.JDK1_6) {
-		return;
-	}
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6614,9 +6634,6 @@ public void test178() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=285701
 public void test179() {
-	if(this.complianceLevel < ClassFileConstants.JDK1_6) {
-		return;
-	}
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -7165,8 +7182,6 @@ public void test433060() {
 		options);
 }
 public void test434442() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_8)
-		return;
 	this.runConformTest(new String[] {
 			"X.java",
 			"interface I {\n" +
@@ -7200,8 +7215,6 @@ public void test434442() {
 	});
 }
 public void test476281() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_8)
-		return;
 	this.runConformTest(new String[] {
 			"LambdaEnumLocalClassBug.java",
 			"public enum LambdaEnumLocalClassBug {\n" +
@@ -7299,8 +7312,6 @@ public void testBug388314() throws Exception {
 	}
 }
 public void testGHIssue2398() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_8)
-		return;
 	this.runNegativeTest(new String[] {
 			"com/test/X.java",
 			"""
@@ -7327,5 +7338,123 @@ public void testGHIssue2398() {
 			"	      ^^^^^^^^^^^^^^^\n" +
 			"com.test.Option cannot be resolved to a type\n" +
 			"----------\n");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/1368
+// JDT unable to detect variable reference errors in nested enum with an AnonymousClassDeclaration
+public void testGHIssue1368() {
+	if (this.complianceLevel < ClassFileConstants.JDK16)
+		return;
+	this.runNegativeTest(new String[] {
+			"X.java",
+			"""
+			public class X {
+			    static int f() {
+			        int h = 20;
+			        enum ENUM_C {
+			            INT_C () {
+			                @Override
+			                void k() {
+			                    System.out.println(h + "null");
+			                }
+			            };
+
+			            void k() {
+			                System.out.println(h);
+			            }
+			        }
+
+			        ENUM_C i = ENUM_C.INT_C;
+			        i.k();
+			        return 20;
+			    }
+			}
+
+
+			class C {
+
+			        int h = 20;
+			        enum ENUM_C {
+			            INT_C () {
+			                @Override
+			                void k() {
+			                    System.out.println(h + "null");
+			                }
+			            };
+
+			            void k() {
+			                System.out.println(h);
+			            }
+			        }
+			}
+			"""
+			},
+			"----------\n" +
+			"1. ERROR in X.java (at line 8)\n" +
+			"	System.out.println(h + \"null\");\n" +
+			"	                   ^\n" +
+			"Cannot make a static reference to the non-static variable h\n" +
+			"----------\n" +
+			"2. ERROR in X.java (at line 13)\n" +
+			"	System.out.println(h);\n" +
+			"	                   ^\n" +
+			"Cannot make a static reference to the non-static variable h\n" +
+			"----------\n" +
+			"3. ERROR in X.java (at line 31)\n" +
+			"	System.out.println(h + \"null\");\n" +
+			"	                   ^\n" +
+			"Cannot make a static reference to the non-static field h\n" +
+			"----------\n" +
+			"4. ERROR in X.java (at line 36)\n" +
+			"	System.out.println(h);\n" +
+			"	                   ^\n" +
+			"Cannot make a static reference to the non-static field h\n" +
+			"----------\n");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3356
+// Test failures in I-Builds due to less diagnostics being emitted
+public void testIssue3356() {
+	this.runNegativeTest(new String[] {
+			"X.java",
+			"""
+			public class X {
+			    public enum color {black, white}
+			    public void foo(color c) {
+					switch (c) {
+			            case (color.black):
+			                System.out.println("Black");
+			                break;
+			        }
+			    }
+			}
+			"""
+			},
+			this.complianceLevel < ClassFileConstants.JDK21 ?
+			"----------\n" +
+			"1. WARNING in X.java (at line 4)\n" +
+			"	switch (c) {\n" +
+			"	        ^\n" +
+			"The enum constant white needs a corresponding case label in this enum switch on X.color\n" +
+			"----------\n" +
+			"2. ERROR in X.java (at line 5)\n" +
+			"	case (color.black):\n" +
+			"	     ^^^^^^^^^^^^^\n" +
+			"Enum constants cannot be surrounded by parenthesis\n" +
+			"----------\n" +
+			"3. ERROR in X.java (at line 5)\n" +
+			"	case (color.black):\n" +
+			"	     ^^^^^^^^^^^^^\n" +
+			"The qualified case label X.color.black must be replaced with the unqualified enum constant black\n" +
+			"----------\n"
+				: "----------\n" +
+				"1. WARNING in X.java (at line 4)\n" +
+				"	switch (c) {\n" +
+				"	        ^\n" +
+				"The enum constant white needs a corresponding case label in this enum switch on X.color\n" +
+				"----------\n" +
+				"2. ERROR in X.java (at line 5)\n" +
+				"	case (color.black):\n" +
+				"	     ^^^^^^^^^^^^^\n" +
+				"Enum constants cannot be surrounded by parenthesis\n" +
+				"----------\n");
 }
 }

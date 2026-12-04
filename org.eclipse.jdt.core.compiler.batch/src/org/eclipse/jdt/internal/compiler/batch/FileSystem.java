@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2021 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -12,13 +12,17 @@
  *     IBM Corporation - initial API and implementation
  *     Stephan Herrmann - Contribution for
  *								Bug 440687 - [compiler][batch][null] improve command line option for external annotations
+ *     Salesforce - Contribution for
+ *								https://github.com/eclipse-jdt/eclipse.jdt.core/issues/2529
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.batch;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.PrintWriter;
 import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
+import java.text.MessageFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
@@ -31,27 +35,25 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.zip.ZipFile;
-
 import javax.lang.model.SourceVersion;
-
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.CompilationResult;
 import org.eclipse.jdt.internal.compiler.DefaultErrorHandlingPolicies;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileReader;
 import org.eclipse.jdt.internal.compiler.classfmt.ExternalAnnotationDecorator;
 import org.eclipse.jdt.internal.compiler.env.AccessRuleSet;
-import org.eclipse.jdt.internal.compiler.env.IModulePathEntry;
 import org.eclipse.jdt.internal.compiler.env.IModule;
 import org.eclipse.jdt.internal.compiler.env.IModuleAwareNameEnvironment;
+import org.eclipse.jdt.internal.compiler.env.IModulePathEntry;
+import org.eclipse.jdt.internal.compiler.env.IUpdatableModule;
+import org.eclipse.jdt.internal.compiler.env.IUpdatableModule.UpdateKind;
+import org.eclipse.jdt.internal.compiler.env.IUpdatableModule.UpdatesByKind;
 import org.eclipse.jdt.internal.compiler.env.NameEnvironmentAnswer;
+import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.lookup.ModuleBinding;
 import org.eclipse.jdt.internal.compiler.parser.Parser;
 import org.eclipse.jdt.internal.compiler.problem.DefaultProblemFactory;
 import org.eclipse.jdt.internal.compiler.problem.ProblemReporter;
-import org.eclipse.jdt.internal.compiler.env.IUpdatableModule;
-import org.eclipse.jdt.internal.compiler.env.IUpdatableModule.UpdateKind;
-import org.eclipse.jdt.internal.compiler.env.IUpdatableModule.UpdatesByKind;
-import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.util.JRTUtil;
 import org.eclipse.jdt.internal.compiler.util.SuffixConstants;
 import org.eclipse.jdt.internal.compiler.util.Util;
@@ -69,6 +71,19 @@ public class FileSystem implements IModuleAwareNameEnvironment, SuffixConstants 
 	 * Sub types of classpath are responsible for appropriate behavior based on this.
 	 */
 	public interface Classpath extends IModulePathEntry {
+		enum PathKind {
+			BOOT("-bootclasspath"), CP("-classpath"), //$NON-NLS-1$ //$NON-NLS-2$
+			ENDORSED("-endorseddirs"), EXT("-extdirs"), //$NON-NLS-1$ //$NON-NLS-2$
+			MODULE("--module-path"), MODULE_SOURCE("--module-source-path"), RELEASE("--release"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+			String arg;
+			PathKind(String arg) { this.arg = arg; }
+			@Override
+			public String toString() {
+				return this.arg;
+			}
+		}
+		void setPathKind(PathKind kind);
+		PathKind getPathKind();
 		char[][][] findTypeNames(String qualifiedPackageName, String moduleName);
 		NameEnvironmentAnswer findClass(char[] typeName, String qualifiedPackageName, String moduleName, String qualifiedBinaryFileName);
 		NameEnvironmentAnswer findClass(char[] typeName, String qualifiedPackageName, String moduleName, String qualifiedBinaryFileName, boolean asBinaryOnly);
@@ -166,6 +181,7 @@ public class FileSystem implements IModuleAwareNameEnvironment, SuffixConstants 
 	protected boolean annotationsFromClasspath; // should annotation files be read from the classpath (vs. explicit separate path)?
 	private static HashMap<File, Classpath> JRT_CLASSPATH_CACHE = null;
 	protected Map<String,Classpath> moduleLocations = new HashMap<>();
+	private Consumer<NameEnvironmentAnswer> nameEnvironmentAnswerListener; // a listener for findType* answers
 
 	/** Tasks resulting from --add-reads or --add-exports command line options. */
 	Map<String,UpdatesByKind> moduleUpdates = new HashMap<>();
@@ -221,7 +237,7 @@ protected FileSystem(String[] classpathNames, String[] initialFileNames, String 
 	}
 	initializeKnownFileNames(initialFileNames);
 }
-protected FileSystem(Classpath[] paths, String[] initialFileNames, boolean annotationsFromClasspath, Set<String> limitedModules) {
+protected FileSystem(Classpath[] paths, String[] initialFileNames, boolean annotationsFromClasspath, Set<String> limitedModules, PrintWriter err) {
 	final int length = paths.length;
 	int counter = 0;
 	this.classpaths = new FileSystem.Classpath[length];
@@ -240,12 +256,16 @@ protected FileSystem(Classpath[] paths, String[] initialFileNames, boolean annot
 			// we don't warn about inexisting jars (javac does the same as us)
 			// see org.eclipse.jdt.core.tests.compiler.regression.BatchCompilerTest.test017b()
 		} catch (IOException e) {
-			String error = "Failed to init " + classpath; //$NON-NLS-1$
+			String error = MessageFormat.format(
+					"File provided via {0} is not a valid jar: {1}",//$NON-NLS-1$
+					classpath.getPathKind().toString(), classpath.getPath());
 			if (JRTUtil.PROPAGATE_IO_ERRORS) {
 				throw new IllegalStateException(error, e);
 			} else {
-				System.err.println(error);
-				e.printStackTrace();
+				if (err != null)
+					err.println(error);
+				else
+					System.err.println(error);
 			}
 		}
 	}
@@ -281,8 +301,8 @@ private void initializeModuleLocations(Set<String> limitedModules) {
 		}
 	}
 }
-protected FileSystem(Classpath[] paths, String[] initialFileNames, boolean annotationsFromClasspath) {
-	this(paths, initialFileNames, annotationsFromClasspath, null);
+protected FileSystem(Classpath[] paths, String[] initialFileNames, boolean annotationsFromClasspath, PrintWriter err) {
+	this(paths, initialFileNames, annotationsFromClasspath, null, err);
 }
 public static Classpath getClasspath(String classpathName, String encoding, AccessRuleSet accessRuleSet) {
 	return getClasspath(classpathName, encoding, false, accessRuleSet, null, null, null);
@@ -291,7 +311,13 @@ public static Classpath getClasspath(String classpathName, String encoding, Acce
 	return getClasspath(classpathName, encoding, false, accessRuleSet, null, options, release);
 }
 public static Classpath getJrtClasspath(String jdkHome, String encoding, AccessRuleSet accessRuleSet, Map<String, String> options) {
-	return new ClasspathJrt(new File(convertPathSeparators(jdkHome)), true, accessRuleSet, null);
+	ClasspathJrt classpathJrt = new ClasspathJrt(new File(convertPathSeparators(jdkHome)), true, accessRuleSet, null);
+	try {
+		classpathJrt.initialize();
+	} catch (IOException e) {
+		// Broken entry, but let clients have it anyway.
+	}
+	return classpathJrt;
 }
 public static Classpath getOlderSystemRelease(String jdkHome, String release, AccessRuleSet accessRuleSet) {
 	return isJRE12Plus ?
@@ -447,7 +473,7 @@ private NameEnvironmentAnswer findClass(String qualifiedTypeName, char[] typeNam
 					}
 					answer.setBinaryType(ExternalAnnotationDecorator.create(answer.getBinaryType(), classpathEntry.getPath(),
 							qualifiedTypeName, zip));
-					return answer;
+					return notify(answer);
 				} catch (IOException e) {
 					// ignore broken entry, keep searching
 				} finally {
@@ -461,8 +487,20 @@ private NameEnvironmentAnswer findClass(String qualifiedTypeName, char[] typeNam
 		// globally configured (annotationsFromClasspath), but no .eea found, decorate in order to answer NO_EEA_FILE:
 		answer.setBinaryType(new ExternalAnnotationDecorator(answer.getBinaryType(), null));
 	}
+	return notify(answer);
+}
+
+private NameEnvironmentAnswer notify(NameEnvironmentAnswer answer) {
+	if(answer == null) {
+		return answer;
+	}
+	Consumer<NameEnvironmentAnswer> listener = this.nameEnvironmentAnswerListener;
+	if(listener != null) {
+		listener.accept(answer);
+	}
 	return answer;
 }
+
 private NameEnvironmentAnswer internalFindClass(String qualifiedTypeName, char[] typeName, boolean asBinaryOnly, /*NonNull*/char[] moduleName) {
 	if (this.knownFileNames.contains(qualifiedTypeName)) return null; // looking for a file which we know was provided at the beginning of the compilation
 
@@ -749,5 +787,17 @@ public void applyModuleUpdates(IUpdatableModule compilerModule, IUpdatableModule
 				update.accept(compilerModule);
 		}
 	}
+}
+
+/**
+ * @param nameEnvironmentAnswerListener
+ *            a listener for {@link NameEnvironmentAnswer} returned by <code>findType*</code> methods; useful for
+ *            tracking used/answered dependencies during compilation (may be <code>null</code> to unset)
+ * @return a previously set listener (may be <code>null</code>)
+ */
+public Consumer<NameEnvironmentAnswer> setNameEnvironmentAnswerListener(Consumer<NameEnvironmentAnswer> nameEnvironmentAnswerListener) {
+	Consumer<NameEnvironmentAnswer> existing = this.nameEnvironmentAnswerListener;
+	this.nameEnvironmentAnswerListener = nameEnvironmentAnswerListener;
+	return existing;
 }
 }

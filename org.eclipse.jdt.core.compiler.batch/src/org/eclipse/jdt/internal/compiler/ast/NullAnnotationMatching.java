@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2013, 2020 GK Software AG and others.
+ * Copyright (c) 2013, 2026 GK Software AG and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -15,34 +15,13 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.ast;
 
+import java.util.function.BiPredicate;
 import org.eclipse.jdt.core.compiler.IProblem;
 import org.eclipse.jdt.internal.compiler.flow.FlowContext;
 import org.eclipse.jdt.internal.compiler.flow.FlowInfo;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
-import org.eclipse.jdt.internal.compiler.lookup.AnnotationBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ArrayBinding;
-import org.eclipse.jdt.internal.compiler.lookup.BinaryTypeBinding;
+import org.eclipse.jdt.internal.compiler.lookup.*;
 import org.eclipse.jdt.internal.compiler.lookup.BinaryTypeBinding.ExternalAnnotationStatus;
-import org.eclipse.jdt.internal.compiler.lookup.Binding;
-import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
-import org.eclipse.jdt.internal.compiler.lookup.CaptureBinding;
-import org.eclipse.jdt.internal.compiler.lookup.InvocationSite;
-import org.eclipse.jdt.internal.compiler.lookup.LookupEnvironment;
-import org.eclipse.jdt.internal.compiler.lookup.MethodBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ParameterizedTypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ProblemMethodBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ProblemReasons;
-import org.eclipse.jdt.internal.compiler.lookup.RawTypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ReferenceBinding;
-import org.eclipse.jdt.internal.compiler.lookup.Scope;
-import org.eclipse.jdt.internal.compiler.lookup.Substitution;
-import org.eclipse.jdt.internal.compiler.lookup.TagBits;
-import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.TypeBindingVisitor;
-import org.eclipse.jdt.internal.compiler.lookup.TypeIds;
-import org.eclipse.jdt.internal.compiler.lookup.TypeVariableBinding;
-import org.eclipse.jdt.internal.compiler.lookup.VariableBinding;
-import org.eclipse.jdt.internal.compiler.lookup.WildcardBinding;
 import org.eclipse.jdt.internal.compiler.problem.ProblemSeverities;
 
 /**
@@ -175,10 +154,9 @@ public class NullAnnotationMatching {
 				if (status1 == status2)
 					return status1;
 				return nullStatus; // if both branches disagree use the precomputed & merged nullStatus
-			} else if (expression instanceof SwitchExpression && expression.isPolyExpression()) {
+			} else if (expression instanceof SwitchExpression se && se.isPolyExpression()) {
 				// drill into all the branches:
-				SwitchExpression se = ((SwitchExpression) expression);
-				Expression[] resExprs = se.resultExpressions.toArray(new Expression[0]);
+				Expression[] resExprs = se.resultExpressions().toArray(new Expression[0]);
 				Expression re = resExprs[0];
 				int status0 = NullAnnotationMatching.checkAssignment(currentScope, flowContext, var, flowInfo, re.nullStatus(flowInfo, flowContext), re, re.resolvedType);
 				boolean identicalStatus = true;
@@ -190,7 +168,7 @@ public class NullAnnotationMatching {
 				return identicalStatus ? status0 : nullStatus; // if not all branches agree use the precomputed & merged nullStatus
 			}
 			lhsTagBits = var.type.tagBits & TagBits.AnnotationNullMASK;
-			NullAnnotationMatching annotationStatus = analyse(var.type, providedType, null, null, nullStatus, expression, CheckMode.COMPATIBLE);
+			NullAnnotationMatching annotationStatus = analyse(var.type, providedType, null, null, nullStatus, expression, CheckMode.COMPATIBLE, var.kind() == Binding.LOCAL);
 			if (annotationStatus.isAnyMismatch()) {
 				flowContext.recordNullityMismatch(currentScope, expression, providedType, var.type, flowInfo, nullStatus, annotationStatus);
 				hasReported = true;
@@ -235,6 +213,22 @@ public class NullAnnotationMatching {
 	public static NullAnnotationMatching analyse(TypeBinding requiredType, TypeBinding providedType, TypeBinding providedSubstitute, Substitution substitution,
 			int nullStatus, Expression providedExpression, CheckMode mode)
 	{
+		return analyse(requiredType, providedType, providedSubstitute, substitution, nullStatus, providedExpression, mode, true);
+	}
+	/**
+	 * Find any mismatches between the two given types, which are caused by null type annotations.
+	 * @param providedSubstitute in inheritance situations this maps the providedType into the realm of the subclass, needed for TVB identity checks.
+	 * 		Pass null if not interested in these added checks.
+	 * @param substitution TODO
+	 * @param nullStatus we are only interested in NULL or NON_NULL, -1 indicates that we are in a recursion, where flow info is ignored
+	 * @param providedExpression optionally holds the provided expression of type 'providedType'
+	 * @param mode controls the kind of check performed (see {@link CheckMode}).
+	 * @param localFlow true if the value flow stays within the current scope
+	 * @return a status object representing the severity of mismatching plus optionally a supertype hint
+	 */
+	public static NullAnnotationMatching analyse(TypeBinding requiredType, TypeBinding providedType, TypeBinding providedSubstitute, Substitution substitution,
+			int nullStatus, Expression providedExpression, CheckMode mode, boolean localFlow)
+	{
 		if (!requiredType.enterRecursiveFunction())
 			return NullAnnotationMatching.NULL_ANNOTATIONS_OK;
 		try {
@@ -245,7 +239,7 @@ public class NullAnnotationMatching {
 			boolean problemAtDetail = false;
 			if (areSameTypes(requiredType, providedType, providedSubstitute)) {
 				if ((requiredType.tagBits & TagBits.AnnotationNonNull) != 0)
-					return okNonNullStatus(providedExpression);
+					return okNonNullStatus(providedExpression, true);
 				return okStatus;
 			}
 			if (requiredType instanceof TypeVariableBinding && substitution != null && (mode == CheckMode.EXACT || mode == CheckMode.COMPATIBLE || mode == CheckMode.BOUND_SUPER_CHECK)) {
@@ -255,7 +249,7 @@ public class NullAnnotationMatching {
 					return NullAnnotationMatching.NULL_ANNOTATIONS_OK;
 				if (areSameTypes(requiredType, providedType, providedSubstitute)) {
 					if ((requiredType.tagBits & TagBits.AnnotationNonNull) != 0)
-						return okNonNullStatus(providedExpression);
+						return okNonNullStatus(providedExpression, true);
 					return okStatus;
 				}
 			}
@@ -352,20 +346,30 @@ public class NullAnnotationMatching {
 					}
 					severity = severity.max(s);
 					if (!severity.isAnyMismatch() && (providedBits & TagBits.AnnotationNullMASK) == TagBits.AnnotationNonNull)
-						okStatus = okNonNullStatus(providedExpression);
+						okStatus = okNonNullStatus(providedExpression, localFlow || requiredBits == TagBits.AnnotationNonNull);
 				}
 				if (severity != Severity.MISMATCH && nullStatus != FlowInfo.NULL) {  // null value has no details
-					TypeBinding providedSuper = providedType.findSuperTypeOriginatingFrom(requiredType);
-					TypeBinding providedSubstituteSuper = providedSubstitute != null ? providedSubstitute.findSuperTypeOriginatingFrom(requiredType) : null;
-					if (severity == Severity.UNCHECKED && requiredType.isTypeVariable() && providedType.isTypeVariable() && (providedSuper == requiredType || providedSubstituteSuper == requiredType)) { //$IDENTITY-COMPARISON$
+					TypeBinding providedToCheck = providedType.findSuperTypeOriginatingFrom(requiredType);
+					TypeBinding providedSubstituteToCheck = providedSubstitute != null ? providedSubstitute.findSuperTypeOriginatingFrom(requiredType) : null;
+					if (severity == Severity.UNCHECKED && requiredType.isTypeVariable() && providedType.isTypeVariable() && (providedToCheck == requiredType || providedSubstituteToCheck == requiredType)) { //$IDENTITY-COMPARISON$
 						severity = Severity.OK;
 					}
-					if (providedSuper != providedType) //$IDENTITY-COMPARISON$
-						superTypeHint = providedSuper;
-					if (requiredType.isParameterizedType()  && providedSuper instanceof ParameterizedTypeBinding) { // TODO(stephan): handle providedType.isRaw()
-						TypeBinding[] requiredArguments = ((ParameterizedTypeBinding) requiredType).arguments;
-						TypeBinding[] providedArguments = ((ParameterizedTypeBinding) providedSuper).arguments;
-						TypeBinding[] providedSubstitutes = (providedSubstituteSuper instanceof ParameterizedTypeBinding) ? ((ParameterizedTypeBinding)providedSubstituteSuper).arguments : null;
+					if (providedToCheck != providedType) //$IDENTITY-COMPARISON$
+						superTypeHint = providedToCheck;
+					TypeBinding requiredToCheck = requiredType;
+					if (providedToCheck == null) { // when analyzing a cast expression, supertype search goes the opposite direction:
+						requiredToCheck = requiredType.findSuperTypeOriginatingFrom(providedType);
+						if (requiredToCheck != null) {
+							providedToCheck = providedType;
+							providedSubstituteToCheck = providedSubstitute;
+						} else {
+							requiredToCheck = requiredType;
+						}
+					}
+					if (requiredToCheck.isParameterizedType()  && providedToCheck instanceof ParameterizedTypeBinding) { // TODO(stephan): handle providedType.isRaw()
+						TypeBinding[] requiredArguments = ((ParameterizedTypeBinding) requiredToCheck).arguments;
+						TypeBinding[] providedArguments = ((ParameterizedTypeBinding) providedToCheck).arguments;
+						TypeBinding[] providedSubstitutes = (providedSubstituteToCheck instanceof ParameterizedTypeBinding) ? ((ParameterizedTypeBinding)providedSubstituteToCheck).arguments : null;
 						if (requiredArguments != null && providedArguments != null && requiredArguments.length == providedArguments.length) {
 							for (int i = 0; i < requiredArguments.length; i++) {
 								TypeBinding providedArgSubstitute = providedSubstitutes != null ? providedSubstitutes[i] : null;
@@ -412,13 +416,14 @@ public class NullAnnotationMatching {
 		}
 	}
 
-	public static NullAnnotationMatching okNonNullStatus(final Expression providedExpression) {
+	public static NullAnnotationMatching okNonNullStatus(final Expression providedExpression, boolean warnUnsafeInterpretation) {
 		if (providedExpression instanceof MessageSend) {
 			final MethodBinding method = ((MessageSend) providedExpression).binding;
 			if (method != null && method.isValidBinding()) {
 				MethodBinding originalMethod = method.original();
 				TypeBinding originalDeclaringClass = originalMethod.declaringClass;
-				if (originalDeclaringClass instanceof BinaryTypeBinding
+				if (warnUnsafeInterpretation
+						&& originalDeclaringClass instanceof BinaryTypeBinding
 						&& ((BinaryTypeBinding) originalDeclaringClass).externalAnnotationStatus.isPotentiallyUnannotatedLib()
 						&& originalMethod.returnType.isTypeVariable()
 						&& (originalMethod.returnType.tagBits & TagBits.AnnotationNullMASK) == 0)
@@ -774,44 +779,66 @@ public class NullAnnotationMatching {
 	}
 
 	public static TypeBinding strongerType(TypeBinding type1, TypeBinding type2, LookupEnvironment environment) {
-		if ((type1.tagBits & TagBits.AnnotationNonNull) != 0)
-			return mergeTypeAnnotations(type1, type2, true, environment);
-		return mergeTypeAnnotations(type2, type1, true, environment); // don't bother to distinguish unannotated vs. @Nullable, since both can accept null
+		return mergeTypeAnnotations(type1, type2, true, environment,
+				(bits1, bits2) -> {
+					if (bits1 == bits2)
+						return false;
+					if ((bits2 & TagBits.AnnotationNonNull) != 0)
+						return true;
+					if ((bits1 & TagBits.AnnotationNullable) != 0)
+						return true;
+					return false;
+				});
 	}
 
 	public static TypeBinding[] weakerTypes(TypeBinding[] parameters1, TypeBinding[] parameters2, LookupEnvironment environment) {
 		TypeBinding[] newParameters = new TypeBinding[parameters1.length];
 		for (int i = 0; i < newParameters.length; i++) {
-			long tagBits1 = parameters1[i].tagBits;
-			long tagBits2 = parameters2[i].tagBits;
-			if ((tagBits1 & TagBits.AnnotationNullable) != 0)
-				newParameters[i] = mergeTypeAnnotations(parameters1[i], parameters2[i], true, environment);		// @Nullable must be preserved
-			else if ((tagBits2 & TagBits.AnnotationNullable) != 0)
-				newParameters[i] = mergeTypeAnnotations(parameters2[i], parameters1[i], true, environment);		// @Nullable must be preserved
-			else if ((tagBits1 & TagBits.AnnotationNonNull) == 0)
-				newParameters[i] = mergeTypeAnnotations(parameters1[i], parameters2[i], true, environment);		// unannotated must be preserved
-			else
-				newParameters[i] = mergeTypeAnnotations(parameters2[i], parameters1[i], true, environment);		// either unannotated, or both are @NonNull
+			newParameters[i] = mergeTypeAnnotations(parameters1[i], parameters2[i], true, environment,
+					(bits1, bits2) -> {
+						if (bits1 == bits2)
+							return false;
+						if (bits2 == TagBits.AnnotationNullable)
+							return true;
+						if (bits1 == TagBits.AnnotationNonNull)
+							return true;
+						return false;
+					});
 		}
 		return newParameters;
 	}
-	private static TypeBinding mergeTypeAnnotations(TypeBinding type, TypeBinding otherType, boolean top, LookupEnvironment environment) {
+
+	private static TypeBinding mergeTypeAnnotations(TypeBinding type, TypeBinding otherType, boolean isTop, LookupEnvironment environment,
+			BiPredicate<Long,Long> shouldReplace)
+	{
+		if (type == otherType || ((type.tagBits | otherType.tagBits) & TagBits.HasNullTypeAnnotation) == 0) //$IDENTITY-COMPARISON$
+			return type; // nothing to be gained
 		TypeBinding mainType = type;
-		if (!top) {
-			// for all but the top level type superimpose other's type annotation onto type
+		if (isTop) {
+			if (shouldReplace.test(type.tagBits&TagBits.AnnotationNullMASK, otherType.tagBits&TagBits.AnnotationNullMASK)) {
+				// replace:
+				mainType = mainType.withoutToplevelNullAnnotation();
+				AnnotationBinding[] otherAnnotations = otherType.getTypeAnnotations();
+				if (otherAnnotations != Binding.NO_ANNOTATIONS)
+					mainType = environment.createAnnotatedType(mainType, otherAnnotations);
+			}
+		} else {
+			// merge:
 			AnnotationBinding[] otherAnnotations = otherType.getTypeAnnotations();
 			if (otherAnnotations != Binding.NO_ANNOTATIONS)
-				mainType = environment.createAnnotatedType(type, otherAnnotations);
+				mainType = environment.createAnnotatedType(mainType, otherAnnotations);
 		}
 		if (mainType.isParameterizedType() && otherType.isParameterizedType()) {
 			ParameterizedTypeBinding ptb = (ParameterizedTypeBinding) type, otherPTB = (ParameterizedTypeBinding) otherType;
 			TypeBinding[] typeArguments = ptb.arguments;
 			TypeBinding[] otherTypeArguments = otherPTB.arguments;
-			TypeBinding[] newTypeArguments = new TypeBinding[typeArguments.length];
-			for (int i = 0; i < typeArguments.length; i++) {
-				newTypeArguments[i] = mergeTypeAnnotations(typeArguments[i], otherTypeArguments[i], false, environment);
+			if (typeArguments != null && otherTypeArguments != null) { // null if parameterized only via enclosing type
+				TypeBinding[] newTypeArguments = new TypeBinding[typeArguments.length];
+				for (int i = 0; i < typeArguments.length; i++) {
+					newTypeArguments[i] = mergeTypeAnnotations(typeArguments[i], otherTypeArguments[i], false, environment, shouldReplace);
+				}
+				return environment.createParameterizedType(ptb.genericType(), newTypeArguments, ptb.enclosingType());
 			}
-			return environment.createParameterizedType(ptb.genericType(), newTypeArguments, ptb.enclosingType());
 		}
 		return mainType;
 	}
@@ -846,5 +873,24 @@ public class NullAnnotationMatching {
 		buf.append("Analysis result: severity="+this.severity); //$NON-NLS-1$
 		buf.append(" nullStatus="+this.nullStatus); //$NON-NLS-1$
 		return buf.toString();
+	}
+	public static MethodBinding methodWithMergedNullAnnotations(MethodBinding current, MethodBinding[] moreSpecific, int count, LookupEnvironment environment) {
+		if (count < 2)
+			return current;
+		TypeBinding[] parameters = weakerTypes(moreSpecific[0].parameters, moreSpecific[1].parameters, environment);
+		for (int i = 2; i < count; i++) {
+			parameters = weakerTypes(parameters, moreSpecific[i].parameters, environment);
+		}
+		// Preserve the covariant return type selected by method resolution.
+		TypeBinding returnType = current.returnType;
+		for (int i = 0; i < count; i++) {
+			returnType = strongerType(returnType, moreSpecific[i].returnType, environment);
+		}
+		if (parameters != current.parameters || returnType != current.returnType) { //$IDENTITY-COMPARISON$
+			current = current.copy();
+			current.parameters = parameters;
+			current.returnType = returnType;
+		}
+		return current;
 	}
 }

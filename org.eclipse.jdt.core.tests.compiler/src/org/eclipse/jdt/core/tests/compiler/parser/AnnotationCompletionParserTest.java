@@ -15,9 +15,7 @@ package org.eclipse.jdt.core.tests.compiler.parser;
 
 
 import java.util.Map;
-
 import junit.framework.Test;
-
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 
 
@@ -38,9 +36,9 @@ public static Test suite() {
 @Override
 protected Map getCompilerOptions() {
 	Map options = super.getCompilerOptions();
-	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_1_5);
-	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_1_5);
-	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_1_5);
+	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.getFirstSupportedJavaVersion());
+	options.put(CompilerOptions.OPTION_Source, CompilerOptions.getFirstSupportedJavaVersion());
+	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.getFirstSupportedJavaVersion());
 	return options;
 }
 
@@ -4665,6 +4663,9 @@ public void test0117(){
 	String expectedReplacedSource = "foo";
 	String expectedUnitDisplayString =
 		"public class X {\n" +
+		"  int var;\n" +
+		"  {\n" +
+		"  }\n" +
 		"  public X() {\n" +
 		"  }\n" +
 		"  void bar() {\n" +
@@ -4697,6 +4698,9 @@ public void test0118(){
 	String expectedReplacedSource = "foo";
 	String expectedUnitDisplayString =
 		"public class X {\n" +
+		"  int var;\n" +
+		"  {\n" +
+		"  }\n" +
 		"  public X() {\n" +
 		"  }\n" +
 		"  void bar() {\n" +
@@ -4859,6 +4863,9 @@ public void test0121(){
 	String expectedReplacedSource = "foo";
 	String expectedUnitDisplayString =
 		"public class X {\n" +
+		"  int var;\n" +
+		"  {\n" +
+		"  }\n" +
 		"  public X() {\n" +
 		"  }\n" +
 		"  void bar() {\n" +

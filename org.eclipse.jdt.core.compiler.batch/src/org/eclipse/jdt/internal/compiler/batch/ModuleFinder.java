@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2016, 2020 IBM Corporation.
+ * Copyright (c) 2016, 2025 IBM Corporation.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -24,15 +24,14 @@ import java.util.jar.JarFile;
 import java.util.jar.Manifest;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
-
 import org.eclipse.jdt.internal.compiler.CompilationResult;
 import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
 import org.eclipse.jdt.internal.compiler.batch.FileSystem.Classpath;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileReader;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFormatException;
 import org.eclipse.jdt.internal.compiler.env.IModule;
-import org.eclipse.jdt.internal.compiler.env.PackageExportImpl;
 import org.eclipse.jdt.internal.compiler.env.IModule.IPackageExport;
+import org.eclipse.jdt.internal.compiler.env.PackageExportImpl;
 import org.eclipse.jdt.internal.compiler.parser.Parser;
 import org.eclipse.jdt.internal.compiler.util.JRTUtil;
 import org.eclipse.jdt.internal.compiler.util.Util;
@@ -41,7 +40,7 @@ public class ModuleFinder {
 
 	public static List<FileSystem.Classpath> findModules(File f, String destinationPath, Parser parser, Map<String, String> options, boolean isModulepath, String release) {
 		List<FileSystem.Classpath> collector = new ArrayList<>();
-		scanForModules(destinationPath, parser, options, isModulepath, false, collector, f, release);
+		scanForModules(destinationPath, parser, options, isModulepath, !f.isDirectory(), collector, f, release);
 		return collector;
 	}
 
@@ -71,8 +70,9 @@ public class ModuleFinder {
 			} else {
 				if (file.isDirectory()) {
 					File[] files = file.listFiles();
-					for (File f : files) {
-						scanForModules(destinationPath, parser, options, isModulepath, isModulepath, collector, f, release);
+					if (files != null) {
+						for (File f : files)
+							scanForModules(destinationPath, parser, options, isModulepath, isModulepath, collector, f, release);
 					}
 				}
 			}
@@ -91,14 +91,15 @@ public class ModuleFinder {
 					return false;
 				}
 			});
-			if (list.length > 0) {
+			if (list != null && list.length > 0) { // null results from I/O errors (like missing permission)
 				String fileName = list[0];
 				switch (fileName) {
 					case IModule.MODULE_INFO_CLASS:
 						module = ModuleFinder.extractModuleFromClass(new File(file, fileName), modulePath);
 						break;
 					case IModule.MODULE_INFO_JAVA:
-						module = ModuleFinder.extractModuleFromSource(new File(file, fileName), parser, modulePath);
+						if (parser != null)
+							module = ModuleFinder.extractModuleFromSource(new File(file, fileName), parser, modulePath);
 						if (module == null)
 							return null;
 						String modName = new String(module.name());
@@ -241,13 +242,25 @@ public class ModuleFinder {
 	}
 	private static IModule extractModuleFromArchive(File file, Classpath pathEntry, String path, String release) {
 		try (ZipFile zipFile = new ZipFile(file)) {
-			if (release != null) {
-				String releasePath = "META-INF/versions/" + release + "/" + path; //$NON-NLS-1$ //$NON-NLS-2$
-				ZipEntry entry = zipFile.getEntry(releasePath);
-				if (entry != null) {
-					path = releasePath;
+			if (release != null && Util.isMultiRelease(zipFile)) {
+				// A versioned module descriptor is selected like any other entry in an MR-JAR:
+				// https://docs.oracle.com/en/java/javase/17/docs/specs/jar/jar.html#modular-multi-release-jar-files
+				int releaseVersion;
+				try {
+					releaseVersion = Integer.parseInt(release);
+				} catch (NumberFormatException e) {
+					releaseVersion = 0;
+				}
+				for (int version = releaseVersion; version >= 9; version--) {
+					String releasePath = Util.METAINF_VERSIONS + version + "/" + path; //$NON-NLS-1$
+					ZipEntry entry = zipFile.getEntry(releasePath);
+					if (entry != null) {
+						path = releasePath;
+						break;
+					}
 				}
 			}
+			// If no applicable versioned descriptor was found, path still names module-info.class in the JAR root.
 			ClassFileReader reader = ClassFileReader.read(zipFile, path);
 			IModule module = getModule(reader);
 			if (module != null) {

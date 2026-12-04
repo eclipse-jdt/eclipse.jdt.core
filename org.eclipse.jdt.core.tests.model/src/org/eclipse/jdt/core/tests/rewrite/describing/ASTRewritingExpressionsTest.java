@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2015 IBM Corporation and others.
+ * Copyright (c) 2000, 2025 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -13,13 +13,12 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.tests.rewrite.describing;
 import java.util.List;
-
 import junit.framework.Test;
-
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IPackageFragment;
-import org.eclipse.jdt.core.dom.*;
 import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.core.dom.*;
+import org.eclipse.jdt.core.dom.Modifier.ModifierKeyword;
 import org.eclipse.jdt.core.dom.rewrite.ASTRewrite;
 import org.eclipse.jdt.core.dom.rewrite.ListRewrite;
 import org.eclipse.jdt.core.formatter.DefaultCodeFormatterConstants;
@@ -707,95 +706,6 @@ public class ASTRewritingExpressionsTest extends ASTRewritingTest {
 		buf.append("        } catch (CoreException e) {\n");
 		buf.append("            return;\n");
 		buf.append("        }\n");
-		buf.append("    }\n");
-		buf.append("}\n");
-		assertEqualString(preview, buf.toString());
-
-	}
-
-	/** @deprecated using deprecated code */
-	public void testClassInstanceCreation_only_2() throws Exception {
-		IPackageFragment pack1= this.sourceFolder.createPackageFragment("test1", false, null);
-		StringBuilder buf= new StringBuilder();
-		buf.append("package test1;\n");
-		buf.append("public class E {\n");
-		buf.append("    public void foo() {\n");
-		buf.append("        goo().new Inner();\n");
-		buf.append("        new Runnable(\"Hello\") {\n");
-		buf.append("            public void run() {\n");
-		buf.append("            }\n");
-		buf.append("        };\n");
-		buf.append("    }\n");
-		buf.append("}\n");
-		ICompilationUnit cu= pack1.createCompilationUnit("E.java", buf.toString(), false, null);
-
-		CompilationUnit astRoot= createAST(cu);
-		ASTRewrite rewrite= ASTRewrite.create(astRoot.getAST());
-
-		AST ast= astRoot.getAST();
-
-		assertTrue("Parse errors", (astRoot.getFlags() & ASTNode.MALFORMED) == 0);
-		TypeDeclaration type= findTypeDeclaration(astRoot, "E");
-		MethodDeclaration methodDecl= findMethodDeclaration(type, "foo");
-		Block block= methodDecl.getBody();
-		List statements= block.statements();
-		assertTrue("Number of statements not 2", statements.size() == 2);
-		{ // remove expression, change type name, add argument, add anonym decl
-			ExpressionStatement stmt= (ExpressionStatement) statements.get(0);
-			ClassInstanceCreation creation= (ClassInstanceCreation) stmt.getExpression();
-
-			rewrite.remove(creation.getExpression(), null);
-
-			SimpleName newName= ast.newSimpleName("NewInner");
-			rewrite.replace(creation.getName(), newName, null);
-
-			StringLiteral stringLiteral1= ast.newStringLiteral();
-			stringLiteral1.setLiteralValue("Hello");
-			rewrite.getListRewrite(creation, ClassInstanceCreation.ARGUMENTS_PROPERTY).insertLast(stringLiteral1, null);
-
-
-			StringLiteral stringLiteral2= ast.newStringLiteral();
-			stringLiteral2.setLiteralValue("World");
-			rewrite.getListRewrite(creation, ClassInstanceCreation.ARGUMENTS_PROPERTY).insertLast(stringLiteral2, null);
-
-			assertTrue("Has anonym class decl", creation.getAnonymousClassDeclaration() == null);
-
-			AnonymousClassDeclaration anonymDecl= ast.newAnonymousClassDeclaration();
-			MethodDeclaration anonymMethDecl= createNewMethod(ast, "newMethod", false);
-			anonymDecl.bodyDeclarations().add(anonymMethDecl);
-
-			rewrite.set(creation, ClassInstanceCreation.ANONYMOUS_CLASS_DECLARATION_PROPERTY, anonymDecl, null);
-
-		}
-		{ // add expression, remove argument, remove anonym decl
-			ExpressionStatement stmt= (ExpressionStatement) statements.get(1);
-			ClassInstanceCreation creation= (ClassInstanceCreation) stmt.getExpression();
-
-			assertTrue("Has expression", creation.getExpression() == null);
-
-			SimpleName newExpression= ast.newSimpleName("x");
-			rewrite.set(creation, ClassInstanceCreation.EXPRESSION_PROPERTY, newExpression, null);
-
-
-			List arguments= creation.arguments();
-			assertTrue("Must have 1 argument", arguments.size() == 1);
-
-			rewrite.remove((ASTNode) arguments.get(0), null);
-
-			rewrite.remove(creation.getAnonymousClassDeclaration(), null);
-		}
-
-		String preview= evaluateRewrite(cu, rewrite);
-
-		buf= new StringBuilder();
-		buf.append("package test1;\n");
-		buf.append("public class E {\n");
-		buf.append("    public void foo() {\n");
-		buf.append("        new NewInner(\"Hello\", \"World\") {\n");
-		buf.append("            private void newMethod(String str) {\n");
-		buf.append("            }\n");
-		buf.append("        };\n");
-		buf.append("        x.new Runnable();\n");
 		buf.append("    }\n");
 		buf.append("}\n");
 		assertEqualString(preview, buf.toString());
@@ -2475,7 +2385,7 @@ public class ASTRewritingExpressionsTest extends ASTRewritingTest {
 				"         Serializable o = ((Serializable & I & @Marker3 J) () -> {});\n" +
 				"    	  Serializable oo = (@Marker1 I & @Marker2 J & @Marker3 Serializable) obj;\n" +
 				"         Serializable ooo = (@Marker1 I & @Marker2 Serializable) obj;\n" +
-				"        return (@Marker1 I & @Marker2 Serializable) obj;\n" +
+				"         return (@Marker1 I & @Marker2 Serializable) obj;\n" +
 				"      }\n" +
 				"}\n" +
 				"interface I {\n" +
@@ -2490,6 +2400,62 @@ public class ASTRewritingExpressionsTest extends ASTRewritingTest {
 				"  public void bar();\n" +
 				"}\n";
 		assertEqualString(preview, content);
+	}
+
+	public void testIssue4099() throws Exception { //https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4099
+		IPackageFragment pack1= this.sourceFolder.createPackageFragment("test1", false, null);
+		String source= """
+				package test1;
+				public class E
+						implements Object {
+					public E() {
+					}
+				}
+				""";
+		ICompilationUnit cu= pack1.createCompilationUnit("E.java", source, false, null);
+
+		CompilationUnit astRoot= createAST(cu);
+		ASTRewrite rewrite= ASTRewrite.create(astRoot.getAST());
+
+		AST ast= astRoot.getAST();
+
+		assertTrue("Parse errors", (astRoot.getFlags() & ASTNode.MALFORMED) == 0);
+		TypeDeclaration type= findTypeDeclaration(astRoot, "E");
+		ListRewrite listRewrite= rewrite.getListRewrite(type, TypeDeclaration.BODY_DECLARATIONS_PROPERTY);
+
+		MethodDeclaration newHashCode= ast.newMethodDeclaration();
+		newHashCode.setName(ast.newSimpleName("hashCode"));
+		newHashCode.setReturnType2(ast.newPrimitiveType(PrimitiveType.INT));
+		Block block= ast.newBlock();
+		newHashCode.setBody(block);
+		List<Statement> statements= block.statements();
+		ReturnStatement returnStatement= ast.newReturnStatement();
+		returnStatement.setExpression(ast.newNumberLiteral("3"));
+		statements.add(returnStatement);
+		Annotation annotation= ast.newMarkerAnnotation();
+		annotation.setTypeName(ast.newSimpleName("Override"));
+		List<IExtendedModifier> modifiers= newHashCode.modifiers();
+		modifiers.add(annotation);
+		modifiers.add(ast.newModifier(ModifierKeyword.PUBLIC_KEYWORD));
+
+		listRewrite.insertLast(newHashCode, null);
+
+		String preview= evaluateRewrite(cu, rewrite);
+
+		String expected= """
+				package test1;
+				public class E
+						implements Object {
+					public E() {
+					}
+
+				    @Override
+				    public int hashCode() {
+				        return 3;
+				    }
+				}
+				""";
+		assertEqualString(preview, expected);
 	}
 
 }

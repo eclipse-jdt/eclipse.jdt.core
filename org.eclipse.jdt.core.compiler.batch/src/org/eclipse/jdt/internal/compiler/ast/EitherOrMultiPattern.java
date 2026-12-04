@@ -21,6 +21,7 @@ import org.eclipse.jdt.internal.compiler.flow.FlowContext;
 import org.eclipse.jdt.internal.compiler.flow.FlowInfo;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.LocalVariableBinding;
+import org.eclipse.jdt.internal.compiler.lookup.Scope;
 import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
 
 public class EitherOrMultiPattern extends Pattern {
@@ -54,25 +55,27 @@ public class EitherOrMultiPattern extends Pattern {
 	}
 
 	@Override
+	public void setOuterExpressionType(TypeBinding expressionType) {
+		super.setOuterExpressionType(expressionType);
+		for (int i = 0; i < this.patternsCount; i++)
+			this.patterns[i].setOuterExpressionType(expressionType);
+	}
+
+	@Override
 	public TypeBinding resolveType(BlockScope scope) {
 		boolean hasError = false;
 		for (int i = 0; i < this.patternsCount; i++) {
 			TypeBinding t = this.patterns[i].resolveType(scope);
 			if (t == null || !t.isValidBinding())
 				hasError = true;
+			for (int j = 0; j < i; j++) {
+				if (this.patterns[j].dominates(this.patterns[i], scope)) {
+					scope.problemReporter().patternDominatedByAnother(this.patterns[i]);
+					break;
+				}
+			}
 		}
 		return this.resolvedType = hasError ? null : this.patterns[0].resolvedType; // for now, we don't have a union type abstraction
-	}
-
-	@Override
-	public boolean matchFailurePossible() {
-		if (!isUnguarded())
-			return true;
-		for (Pattern p : this.patterns) {
-			if (p.matchFailurePossible())
-				return true;
-		}
-		return false;
 	}
 
 	@Override
@@ -98,22 +101,31 @@ public class EitherOrMultiPattern extends Pattern {
 	}
 
 	@Override
-	public boolean dominates(Pattern p) {
+	public boolean dominates(Pattern p, Scope scope) {
 		if (!isUnguarded())
 			return false;
 		for (Pattern thiz : this.patterns) {
-			if (thiz.dominates(p))
+			if (thiz.dominates(p, scope))
 				return true;
 		}
 		return false;
 	}
 
 	@Override
-	public boolean coversType(TypeBinding type) {
+	public boolean coversType(TypeBinding type, Scope scope) {
 		if (!isUnguarded())
 			return false;
 		for (Pattern p : this.patterns) {
-			if (p.coversType(type))
+			if (p.coversType(type, scope))
+				return true;
+		}
+		return false;
+	}
+
+	@Override
+	public boolean nestsPattern() {
+		for (Pattern p : this.patterns) {
+			if (p.nestsPattern())
 				return true;
 		}
 		return false;

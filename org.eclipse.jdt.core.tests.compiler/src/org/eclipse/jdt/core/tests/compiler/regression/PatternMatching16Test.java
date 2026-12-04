@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2020, 2023 IBM Corporation and others.
+ * Copyright (c) 2020, 2025 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License v1.0
  * which accompanies this distribution, and is available at
@@ -14,17 +14,15 @@ package org.eclipse.jdt.core.tests.compiler.regression;
 
 import java.io.IOException;
 import java.util.Map;
-
-import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
+import junit.framework.Test;
 import org.eclipse.jdt.core.util.ClassFileBytesDisassembler;
 import org.eclipse.jdt.core.util.ClassFormatException;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
-
-import junit.framework.Test;
 
 public class PatternMatching16Test extends AbstractRegressionTest {
 
-	private static final JavacTestOptions JAVAC_OPTIONS = new JavacTestOptions("-source 16 --enable-preview -Xlint:-preview");
+	private static final JavacTestOptions JAVAC_OPTIONS = new JavacTestOptions("-source 16");
 	static {
 //		TESTS_NUMBERS = new int [] { 40 };
 //		TESTS_RANGE = new int[] { 1, -1 };
@@ -39,6 +37,20 @@ public class PatternMatching16Test extends AbstractRegressionTest {
 	}
 	public PatternMatching16Test(String testName){
 		super(testName);
+	}
+
+	/**
+	 * From compliance 27 on, the exhaustiveness diagnostics additionally spell out the case
+	 * patterns that are missing, so that the user can just add them. Below 27 the plain message
+	 * is reported.
+	 *
+	 * @param message the base diagnostic, e.g. "A switch expression should have a default case"
+	 * @param missingPatterns the comma separated patterns expected from compliance 27 on
+	 */
+	private String withMissingPatterns(String message, String missingPatterns) {
+		if (this.complianceLevel < ClassFileConstants.JDK27)
+			return message;
+		return message + ", or add the missing case patterns: " + missingPatterns;
 	}
 	// Enables the tests to run individually
 	protected Map<String, String> getCompilerOptions(boolean preview) {
@@ -197,18 +209,24 @@ public class PatternMatching16Test extends AbstractRegressionTest {
 				options);
 	}
 	public void test003a() {
-		Map<String, String> options = getCompilerOptions(true);
-		runNegativeTest(
+		Map<String, String> options = getCompilerOptions(false);
+		String[] testFiles =
 				new String[] {
 						"X3.java",
 						"@SuppressWarnings(\"preview\")\n" +
 						"public class X3 {\n" +
 						"  public void foo(Number num) {\n" +
 						"		if (num instanceof int) {\n" +
+						"			System.out.print(\"int\");\n" +
 						"		}\n " +
 						"	}\n" +
+						"	public static void main(String... args) {\n" +
+						"		new X3().foo(3);" +
+						"	}\n" +
 						"}\n",
-				},
+				};
+		runNegativeTest(
+				testFiles,
 				"----------\n" +
 				"1. ERROR in X3.java (at line 4)\n" +
 				"	if (num instanceof int) {\n" +
@@ -1030,7 +1048,7 @@ public class PatternMatching16Test extends AbstractRegressionTest {
 				options);
 	}
 	/* Test that we report subtypes of pattern variables used in the same stmt
-	 * As of Java 19, we no longer report error for the above
+	 * As of Java 21, we no longer report error for the above
 	 */
 	public void test020() {
 		Map<String, String> options = getCompilerOptions(true);
@@ -1047,12 +1065,24 @@ public class PatternMatching16Test extends AbstractRegressionTest {
 						"	}\n" +
 						"}\n",
 				},
-				"----------\n" +
-				"1. ERROR in X20.java (at line 7)\n" +
-				"	System.out.print(b1);\n" +
-				"	                 ^^\n" +
-				"b1 cannot be resolved to a variable\n" +
-				"----------\n",
+				this.complianceLevel < ClassFileConstants.JDK21 ?
+					"----------\n" +
+					"1. ERROR in X20.java (at line 6)\n" +
+					"	boolean b = (o instanceof String[] s) && s instanceof CharSequence[] s2;\n" +
+					"	                                         ^\n" +
+					"Expression type cannot be a subtype of the Pattern type\n" +
+					"----------\n" +
+					"2. ERROR in X20.java (at line 7)\n" +
+					"	System.out.print(b1);\n" +
+					"	                 ^^\n" +
+					"b1 cannot be resolved to a variable\n" +
+					"----------\n" :
+							"----------\n" +
+							"1. ERROR in X20.java (at line 7)\n" +
+							"	System.out.print(b1);\n" +
+							"	                 ^^\n" +
+							"b1 cannot be resolved to a variable\n" +
+							"----------\n",
 				"",
 				null,
 				true,
@@ -1755,7 +1785,7 @@ public class PatternMatching16Test extends AbstractRegressionTest {
 						"}\n",
 				},
 				"null",
-				getCompilerOptions(true));
+				getCompilerOptions(false));
 	}
 	public void test032a() {
 		runConformTest(
@@ -1780,7 +1810,7 @@ public class PatternMatching16Test extends AbstractRegressionTest {
 						"}\n",
 				},
 				"one",
-				getCompilerOptions(true));
+				getCompilerOptions(false));
 	}
 	public void test033() {
 		runNegativeTest(
@@ -1889,7 +1919,7 @@ public class PatternMatching16Test extends AbstractRegressionTest {
 				"",
 				null,
 				true,
-				getCompilerOptions(true));
+				getCompilerOptions(false));
 	}
 	public void test036() {
 		runConformTest(
@@ -1913,7 +1943,7 @@ public class PatternMatching16Test extends AbstractRegressionTest {
 						"}\n",
 				},
 				"one",
-				getCompilerOptions(true));
+				getCompilerOptions(false));
 	}
 	public void test037() {
 		runNegativeTest(
@@ -2284,7 +2314,7 @@ public class PatternMatching16Test extends AbstractRegressionTest {
 		compilerOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, old);
 	}
 	public void test052() {
-		Map<String, String> compilerOptions = getCompilerOptions(true);
+		Map<String, String> compilerOptions = getCompilerOptions(false);
 		String old = compilerOptions.get(CompilerOptions.OPTION_PreserveUnusedLocal);
 		compilerOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
 		runConformTest(
@@ -2393,7 +2423,7 @@ public class PatternMatching16Test extends AbstractRegressionTest {
 				"----------\n" +
 				"1. ERROR in X.java (at line 4)\n" +
 				"	if (obj instanceof T t) {\n" +
-				"	    ^^^\n" +
+				"	    ^^^^^^^^^^^^^^^^^^\n" +
 				"Type Object cannot be safely cast to T\n" +
 				"----------\n",
 				"X.java:4: error: Object cannot be safely cast to T\n" +
@@ -2423,12 +2453,24 @@ public class PatternMatching16Test extends AbstractRegressionTest {
 						"	}\n" +
 						"}\n",
 				},
-				"----------\n" +
-				"1. ERROR in X.java (at line 10)\n" +
-				"	System.out.println(abc);\n" +
-				"	                   ^^^\n" +
-				"abc cannot be resolved to a variable\n" +
-				"----------\n",
+				this.complianceLevel < ClassFileConstants.JDK21 ?
+					"----------\n" +
+					"1. ERROR in X.java (at line 4)\n" +
+					"	if (null instanceof T t) {\n" +
+					"	    ^^^^\n" +
+					"Expression type cannot be a subtype of the Pattern type\n" +
+					"----------\n" +
+					"2. ERROR in X.java (at line 10)\n" +
+					"	System.out.println(abc);\n" +
+					"	                   ^^^\n" +
+					"abc cannot be resolved to a variable\n" +
+					"----------\n" :
+						"----------\n" +
+						"1. ERROR in X.java (at line 10)\n" +
+						"	System.out.println(abc);\n" +
+						"	                   ^^^\n" +
+						"abc cannot be resolved to a variable\n" +
+						"----------\n",
 				"",
 				null,
 				true,
@@ -2452,7 +2494,7 @@ public class PatternMatching16Test extends AbstractRegressionTest {
 				"----------\n" +
 				"1. ERROR in X.java (at line 4)\n" +
 				"	if (obj instanceof X<String> p) {\n" +
-				"	    ^^^\n" +
+				"	    ^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
 				"Type X<capture#1-of ?> cannot be safely cast to X<String>\n" +
 				"----------\n",
 				"",
@@ -4238,7 +4280,9 @@ public class PatternMatching16Test extends AbstractRegressionTest {
 				1. ERROR in X.java (at line 15)
 					return switch (a) {
 					               ^
-				A switch expression should have a default case
+				"""
+				+ withMissingPatterns("A switch expression should have a default case", "B _") + "\n"
+				+ """
 				----------
 				""",
 				false);
@@ -4319,7 +4363,8 @@ public class PatternMatching16Test extends AbstractRegressionTest {
 	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/1485
 	// ECJ hangs when pattern matching code is used in a nested conditional expression.
 	public void testGHI1485() {
-
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
 		runConformTest(
 				new String[] {
 						"X.java",
@@ -4815,6 +4860,8 @@ public class PatternMatching16Test extends AbstractRegressionTest {
 	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/2104
 	// [Patterns] Missing boxing conversion after instanceof leads to verify error
 	public void testBoxing() {
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
 		runConformTest(
 				new String[] {
 						"X.java",
@@ -4839,5 +4886,159 @@ public class PatternMatching16Test extends AbstractRegressionTest {
 				+ "true\n"
 				+ "false\n"
 				+ "true");
+	}
+	// A pattern variable declared in a while-condition must remain in scope after the
+	// loop when the only exit from the loop body is a 'break' to an *enclosing* label
+	// (here 'break X' leaves the block X, not the while), so normal loop completion is
+	// the only way to reach 'a2 = s;' and 's' is definitely matched there.
+	public void testLabeledBreakOutOfEnclosingBlock() {
+		runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+							public static void foo(Object obj) {
+								Object obj1 = obj;
+								Object obj2 = null;
+								X: {
+									while (!(obj1 instanceof String s)) {
+										break X;
+									}
+									obj2 = s;
+								}
+								System.out.println(obj2);
+							}
+							public static void main(String[] argv) {
+								foo("a");
+							}
+						}
+						""",
+				},
+				"a");
+	}
+	// A pattern variable from a labeled while-condition must be in scope after the loop
+	// when the body cannot break out at all (it always throws), so the loop can only be
+	// left by normal completion where the pattern is matched.
+	public void testLabeledWhileNoBreak() {
+		runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+							public static void foo(Object obj) {
+								Object obj1 = obj;
+								Object obj2 = null;
+								X: while (!(obj1 instanceof String s)) {
+									throw new RuntimeException("no match");
+								}
+								obj2 = s;
+								System.out.println(obj2);
+							}
+							public static void main(String[] argv) {
+								foo("a");
+							}
+						}
+						""",
+				},
+				"a");
+	}
+	// When 'break X' targets the while loop's own label, the loop may be left with the
+	// pattern *unmatched*, so the pattern variable must NOT be in scope afterwards and a
+	// subsequent 'String s' is a legal fresh declaration (must not clash).
+	public void testLabeledWhileBreakThenRedeclare() {
+		runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+							public static void foo(Object obj) {
+								Object obj1 = obj;
+								X: while (!(obj1 instanceof String s)) {
+									break X;
+								}
+								String s = "foo";
+								System.out.println(s);
+							}
+							public static void main(String[] argv) {
+								foo("a");
+							}
+						}
+						""",
+				},
+				"foo");
+	}
+	// When 'break X' targets the while loop's own label, the loop can complete with the
+	// pattern unmatched, so the pattern variable must not be resolvable after the loop.
+	public void testLabeledWhileBreakExitsLoop() {
+		Map<String, String> options = getCompilerOptions(true);
+		runNegativeTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+							public static void foo(Object obj) {
+								Object obj1 = obj;
+								Object obj2 = null;
+								X: while (!(obj1 instanceof String s)) {
+									break X;
+								}
+								obj2 = s;
+								System.out.println(obj2);
+							}
+							public static void main(String[] argv) {
+								foo("a");
+							}
+						}
+						""",
+				},
+				"----------\n" +
+				"1. ERROR in X.java (at line 8)\n" +
+				"	obj2 = s;\n" +
+				"	       ^\n" +
+				"s cannot be resolved to a variable\n" +
+				"----------\n",
+				"",
+				null,
+				true,
+				options);
+	}
+	// An inner 'break' that targets the while loop (not the enclosing label X) can leave
+	// the loop with the pattern unmatched, so the pattern variable must not be resolvable
+	// after the loop even though control also reaches there via 'break X'.
+	public void testInnerBreakExitsWhile() {
+		Map<String, String> options = getCompilerOptions(true);
+		runNegativeTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+							public static void foo(Object obj) {
+								Object obj1 = obj;
+								Object obj2 = null;
+								X: {
+									while (!(obj1 instanceof String s)) {
+										if (obj1 == null) break;
+										break X;
+									}
+									obj2 = s;
+								}
+								System.out.println(obj2);
+							}
+							public static void main(String[] argv) {
+								foo("a");
+							}
+						}
+						""",
+				},
+				"----------\n" +
+				"1. ERROR in X.java (at line 10)\n" +
+				"	obj2 = s;\n" +
+				"	       ^\n" +
+				"s cannot be resolved to a variable\n" +
+				"----------\n",
+				"",
+				null,
+				true,
+				options);
 	}
 }

@@ -13,20 +13,19 @@
 package org.eclipse.jdt.core.tests.compiler.regression;
 
 import java.util.Map;
-
+import junit.framework.Test;
 import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.core.tests.compiler.regression.AbstractRegressionTest.JavacTestOptions.Excuse;
 import org.eclipse.jdt.core.tests.compiler.regression.AbstractRegressionTest.JavacTestOptions.JavacHasABug;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
-
-import junit.framework.Test;
 
 
 public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 	static {
 //		TESTS_NUMBERS = new int [] { 40 };
 //		TESTS_RANGE = new int[] { 1, -1 };
-//		TESTS_NAMES = new String[] { "571833" };
+//		TESTS_NAMES = new String[] { "testBug545567_18" };
 	}
 
 	public static Class<?> testClass() {
@@ -170,7 +169,7 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 			"	int tw = switch (i) {\n" +
 			"		};\n" +
 			"	         ^^^^^^^^^^^^^^^^\n" +
-			"A switch expression should have a non-empty switch block\n" +
+			"A switch expression should have at least one result expression\n" +
 			"----------\n" +
 			"2. ERROR in X.java (at line 6)\n" +
 			"	int tw = switch (i) {\n" +
@@ -204,7 +203,7 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 			"1. ERROR in X.java (at line 12)\n" +
 			"	case \"hello\" -> throw new java.io.IOException(\"hello\");\n" +
 			"	     ^^^^^^^\n" +
-			"Type mismatch: cannot convert from String to int\n" +
+			"Case constant of type String is incompatible with switch selector type int\n" +
 			"----------\n");
 	}
 	public void testBug544073_005() {
@@ -273,7 +272,7 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 			"2. ERROR in X.java (at line 13)\n" +
 			"	case \"hello\" -> throw new IOException(\"hello\");\n" +
 			"	     ^^^^^^^\n" +
-			"Type mismatch: cannot convert from String to int\n" +
+			"Case constant of type String is incompatible with switch selector type int\n" +
 			"----------\n");
 	}
 	/*
@@ -487,7 +486,7 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 					"1. ERROR in X.java (at line 8)\n" +
 					"	default :v = 2;\n" +
 					"	            ^^\n" +
-					"A switch labeled block in a switch expression should not complete normally\n" +
+					"A switch labeled block in a switch expression must yield a value or throw an an exception\n" +
 					"----------\n";
 			this.runNegativeTest(
 					testFiles,
@@ -578,7 +577,8 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 	 * A simple multi constant case statement, compiler reports missing enum constants
 	 */
 	public void testBug544073_018() {
-		String[] testFiles = new String[] {
+		Runner runner = new Runner();
+		runner.testFiles = new String[] {
 				"X.java",
 				"public class X {\n" +
 						"	public static void main(String[] args) {\n" +
@@ -596,16 +596,15 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 						"enum Day { SATURDAY, SUNDAY, MONDAY, TUESDAY;}",
 		};
 
-		String expectedProblemLog =
+		runner.expectedCompilerLog =
 						"----------\n" +
 						"1. WARNING in X.java (at line 5)\n" +
 						"	switch (day) {\n" +
 						"	        ^^^\n" +
 						"The enum constant TUESDAY needs a corresponding case label in this enum switch on Day\n" +
 						"----------\n";
-		this.runWarningTest(
-				testFiles,
-				expectedProblemLog);
+		runner.javacTestOptions = Excuse.EclipseHasSomeMoreWarnings;
+		runner.runWarningTest();
 	}
 	/*
 	 * A simple multi constant case statement with duplicate enums
@@ -632,16 +631,11 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 
 		String expectedProblemLog =
 				"----------\n" +
-						"1. ERROR in X.java (at line 4)\n" +
-						"	case SATURDAY, SUNDAY: \n" +
-						"	^^^^^^^^^^^^^^^^^^^^^\n" +
-						"Duplicate case\n" +
-						"----------\n" +
-						"2. ERROR in X.java (at line 7)\n" +
-						"	case SUNDAY : System.out.println(Day.SUNDAY);\n" +
-						"	^^^^^^^^^^^\n" +
-						"Duplicate case\n" +
-						"----------\n";
+				"1. ERROR in X.java (at line 7)\n" +
+				"	case SUNDAY : System.out.println(Day.SUNDAY);\n" +
+				"	     ^^^^^^\n" +
+				"Duplicate case\n" +
+				"----------\n";
 		this.runNegativeTest(
 				testFiles,
 				expectedProblemLog);
@@ -674,19 +668,14 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 						"	        ^^^\n" +
 						"The enum constant MONDAY needs a corresponding case label in this enum switch on Day\n" +
 						"----------\n" +
-						"2. ERROR in X.java (at line 4)\n" +
-						"	case SATURDAY, SUNDAY: \n" +
-						"	^^^^^^^^^^^^^^^^^^^^^\n" +
+						"2. ERROR in X.java (at line 7)\n" +
+						"	case SUNDAY, SATURDAY : \n" +
+						"	     ^^^^^^\n" +
 						"Duplicate case\n" +
 						"----------\n" +
 						"3. ERROR in X.java (at line 7)\n" +
 						"	case SUNDAY, SATURDAY : \n" +
-						"	^^^^^^^^^^^^^^^^^^^^^\n" +
-						"Duplicate case\n" +
-						"----------\n" +
-						"4. ERROR in X.java (at line 7)\n" +
-						"	case SUNDAY, SATURDAY : \n" +
-						"	^^^^^^^^^^^^^^^^^^^^^\n" +
+						"	             ^^^^^^^^\n" +
 						"Duplicate case\n" +
 						"----------\n";
 		this.runNegativeTest(
@@ -696,7 +685,8 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 	/*
 	 */
 	public void testBug544073_021() {
-		String[] testFiles = new String[] {
+		Runner runner = new Runner();
+		runner.testFiles = new String[] {
 				"X.java",
 				"public class X {\n" +
 						"public static void bar(Day day) {\n" +
@@ -715,16 +705,15 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 						"enum Day { SATURDAY, SUNDAY, MONDAY, TUESDAY;}",
 		};
 
-		String expectedProblemLog =
+		runner.expectedCompilerLog =
 				"----------\n" +
 				"1. WARNING in X.java (at line 3)\n" +
 				"	switch (day) {\n" +
 				"	        ^^^\n" +
 				"The enum constant MONDAY needs a corresponding case label in this enum switch on Day\n" +
 				"----------\n";
-		this.runWarningTest(
-				testFiles,
-				expectedProblemLog);
+		runner.javacTestOptions = Excuse.EclipseHasSomeMoreWarnings;
+		runner.runWarningTest();
 	}
 	public void testBug544073_022() {
 		String[] testFiles = new String[] {
@@ -929,7 +918,7 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				"1. ERROR in X.java (at line 9)\n" +
 				"	case \"2\": \n" +
 				"	     ^^^\n" +
-				"Type mismatch: cannot convert from String to int\n" +
+				"Case constant of type String is incompatible with switch selector type int\n" +
 				"----------\n";
 		this.runNegativeTest(
 				testFiles,
@@ -1026,14 +1015,9 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 		};
 		String expectedProblemLog =
 				"----------\n" +
-				"1. ERROR in X.java (at line 6)\n" +
-				"	case 1, 3: \n" +
-				"	^^^^^^^^^\n" +
-				"Duplicate case\n" +
-				"----------\n" +
-				"2. ERROR in X.java (at line 8)\n" +
+				"1. ERROR in X.java (at line 8)\n" +
 				"	case 3, 4: \n" +
-				"	^^^^^^^^^\n" +
+				"	     ^\n" +
 				"Duplicate case\n" +
 				"----------\n";
 		this.runNegativeTest(
@@ -1061,14 +1045,9 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 		};
 		String expectedProblemLog =
 				"----------\n" +
-				"1. ERROR in X.java (at line 6)\n" +
-				"	case \"a\", \"b\": \n" +
-				"	^^^^^^^^^^^^^\n" +
-				"Duplicate case\n" +
-				"----------\n" +
-				"2. ERROR in X.java (at line 8)\n" +
+				"1. ERROR in X.java (at line 8)\n" +
 				"	case \"b\", \"c\": \n" +
-				"	^^^^^^^^^^^^^\n" +
+				"	     ^^^\n" +
 				"Duplicate case\n" +
 				"----------\n";
 		this.runNegativeTest(
@@ -1701,6 +1680,11 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				"	case 0 -> x;\n" +
 				"	          ^\n" +
 				"x cannot be resolved to a variable\n" +
+				"----------\n" +
+				"2. ERROR in X.java (at line 7)\n" +
+				"	return v;\n" +
+				"	       ^\n" +
+				"Type mismatch: cannot convert from Object to int\n" +
 				"----------\n";
 		this.runNegativeTest(
 				testFiles,
@@ -2028,8 +2012,6 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 			"----------\n");
 	}
 	public void testBug544073_071() {
-		if (this.complianceLevel < ClassFileConstants.JDK12)
-			return;
 		String message =
 				"----------\n" +
 				"1. WARNING in X.java (at line 5)\n" +
@@ -2054,8 +2036,6 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 			"-Xlint:preview");
 	}
 	public void testBug544073_072() {
-		if (this.complianceLevel < ClassFileConstants.JDK12)
-			return;
 		String message =
 				"----------\n" +
 				"1. WARNING in X.java (at line 5)\n" +
@@ -2150,8 +2130,8 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 			"----------\n" +
 			"2. ERROR in X.java (at line 11)\n" +
 			"	continue;\n" +
-			"	^^^^^^^^^\n" +
-			"'continue' or 'return' cannot be the last statement in a Switch expression case body\n" +
+			"	       ^^\n" +
+			"A switch labeled block in a switch expression must yield a value or throw an an exception\n" +
 			"----------\n");
 	}
 	public void testBug544073_077() {
@@ -2184,11 +2164,6 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 			"	return 2;\n" +
 			"	^^^^^^^^^\n" +
 			"Return within switch expressions not permitted\n" +
-			"----------\n" +
-			"2. ERROR in X.java (at line 11)\n" +
-			"	return 2;\n" +
-			"	^^^^^^^^^\n" +
-			"'continue' or 'return' cannot be the last statement in a Switch expression case body\n" +
 			"----------\n");
 	}
 	public void testBug544073_078() {
@@ -2214,7 +2189,7 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 			"----------\n" +
 			"1. ERROR in X.java (at line 4)\n" +
 			"	case SATURDAY, SUNDAY, SUNDAY:\n" +
-			"	^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
+			"	                       ^^^^^^\n" +
 			"Duplicate case\n" +
 			"----------\n");
 	}
@@ -2239,19 +2214,14 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				"}",
 			},
 			"----------\n" +
-			"1. ERROR in X.java (at line 4)\n" +
-			"	case SATURDAY, SUNDAY, MONDAY:\n" +
-			"	^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
+			"1. ERROR in X.java (at line 6)\n" +
+			"	case MONDAY, SUNDAY:\n" +
+			"	     ^^^^^^\n" +
 			"Duplicate case\n" +
 			"----------\n" +
 			"2. ERROR in X.java (at line 6)\n" +
 			"	case MONDAY, SUNDAY:\n" +
-			"	^^^^^^^^^^^^^^^^^^^\n" +
-			"Duplicate case\n" +
-			"----------\n" +
-			"3. ERROR in X.java (at line 6)\n" +
-			"	case MONDAY, SUNDAY:\n" +
-			"	^^^^^^^^^^^^^^^^^^^\n" +
+			"	             ^^^^^^\n" +
 			"Duplicate case\n" +
 			"----------\n");
 	}
@@ -2718,8 +2688,6 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				expectedProblemLog);
 	}
 	public void testBug547891_15() {
-		if (this.complianceLevel < ClassFileConstants.JDK12)
-			return;
 		String message =
 				"----------\n" +
 				"1. ERROR in X.java (at line 6)\n" +
@@ -2764,8 +2732,6 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 			message);
 	}
 	public void testBug547891_16() {
-		if (this.complianceLevel < ClassFileConstants.JDK12)
-			return;
 		String message =
 				"----------\n" +
 				"1. ERROR in X.java (at line 9)\n" +
@@ -2907,8 +2873,6 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 			"-1");
 	}
 	public void testBug547891_21() {
-		if (this.complianceLevel < ClassFileConstants.JDK12)
-			return;
 		String message =
 				"----------\n" +
 				"1. ERROR in X.java (at line 7)\n" +
@@ -3340,6 +3304,11 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				"	default -> 3;\n" +
 				"	^^^^^^^\n" +
 				"Arrow in case statement supported from Java 14 onwards only\n" +
+				"----------\n" +
+				"2. ERROR in X.java (at line 4)\n" +
+				"	default -> 3;\n" +
+				"	           ^\n" +
+				"Invalid expression as statement\n" +
 				"----------\n";
 		this.runNegativeTest(
 				testFiles,
@@ -3894,6 +3863,42 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				},
 				"one");
 	}
+
+	public void testBug545567_5_1() {
+		runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+						    public String toString() { return "some X"; }
+						    public static void main(String[] args) {
+						    	String t = switch (0) {
+						        default -> {
+						            try {
+						                yield new X().toString();
+						            }
+						            catch (Exception ex) {
+						            }
+						            yield "zero";
+						        }
+						     };
+						     System.out.print(t);
+						    }
+
+						    static int foo() {
+						    	try {
+						    		return 42;
+						    	} catch (Exception ex) {
+
+						    	}
+						    	return -1;
+						    }
+						}
+						"""
+				},
+				"some X");
+	}
+
 	public void testBug545567_6() {
 		runConformTest(
 				new String[] {
@@ -4442,7 +4447,10 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 			},
 			"10");
 	}
-	public void testBug545567_22() {
+	// Disabled until https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3259 and
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3258 are comprehensively
+	// resolved. Same issue, but was "compensated" for earlier
+	public void _testBug545567_22() {
 		runConformTest(
 			new String[] {
 				"X.java",
@@ -4986,7 +4994,7 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 		"1. ERROR in X.java (at line 9)\n" +
 		"	default :v = 2;\n" +
 		"	            ^^\n" +
-		"A switch labeled block in a switch expression should not complete normally\n" +
+		"A switch labeled block in a switch expression must yield a value or throw an an exception\n" +
 		"----------\n");
 	}
 	public void testBug562728_006() {
@@ -5018,12 +5026,12 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 		"1. ERROR in X.java (at line 8)\n" +
 		"	case 2 ->{v = 2;}\n" +
 		"	               ^^\n" +
-		"A switch labeled block in a switch expression should not complete normally\n" +
+		"A switch labeled block in a switch expression must yield a value or throw an an exception\n" +
 		"----------\n" +
 		"2. ERROR in X.java (at line 9)\n" +
 		"	default ->{v = 2;}\n" +
 		"	                ^^\n" +
-		"A switch labeled block in a switch expression should not complete normally\n" +
+		"A switch labeled block in a switch expression must yield a value or throw an an exception\n" +
 		"----------\n");
 	}
     public void testBug562728_007() {
@@ -5110,7 +5118,7 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 		"1. ERROR in X.java (at line 13)\n" +
 		"	}\n" +
 		"	^^\n" +
-		"A switch labeled block in a switch expression should not complete normally\n" +
+		"A switch labeled block in a switch expression must yield a value or throw an an exception\n" +
         "----------\n");
 }
     public void testBug563023_003() {
@@ -5139,7 +5147,7 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 		"1. ERROR in X.java (at line 10)\n" +
 		"	}\n" +
 		"	^^\n" +
-		"A switch labeled block in a switch expression should not complete normally\n" +
+		"A switch labeled block in a switch expression must yield a value or throw an an exception\n" +
         "----------\n");
 }
     public void testBug563023_004() {
@@ -5199,7 +5207,7 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 		"1. ERROR in X.java (at line 11)\n" +
 		"	}\n" +
 		"	^^\n" +
-		"A switch labeled block in a switch expression should not complete normally\n" +
+		"A switch labeled block in a switch expression must yield a value or throw an an exception\n" +
         "----------\n");
 }
 	public void testBug563023_006() {
@@ -5266,7 +5274,7 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 		"2. ERROR in X.java (at line 10)\n" +
 		"	}\n" +
 		"	^^\n" +
-		"A switch labeled block in a switch expression should not complete normally\n" +
+		"A switch labeled block in a switch expression must yield a value or throw an an exception\n" +
         "----------\n");
 }
 	public void testBug563147_001() {
@@ -5761,7 +5769,7 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				"1. ERROR in X.java (at line 5)\n" +
 				"	case AAABBB -> 1;\n" +
 				"	                ^\n" +
-				"Syntax error on token \";\", case expected after this token\n" +
+				"Syntax error on token \";\", , expected\n" +
 				"----------\n" +
 				"2. ERROR in X.java (at line 6)\n" +
 				"	(I)()->();\n" +
@@ -6028,7 +6036,7 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				"1. ERROR in X.java (at line 7)\n" +
 				"	boolean b = foo( switch(i+1) {\n" +
 				"	            ^^^\n" +
-				"The method foo(short) in the type X is not applicable for the arguments (double)\n" +
+				"The method foo(short) in the type X is not applicable for the arguments (switch ((i + 1)) { ... })\n" +
 				"----------\n" +
 				"2. ERROR in X.java (at line 9)\n" +
 				"	default -> Double.valueOf(2.0d);\n" +
@@ -6064,7 +6072,7 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				"1. ERROR in X.java (at line 7)\n" +
 				"	boolean b = foo( switch(i+1) {\n" +
 				"	            ^^^\n" +
-				"The method foo(short) in the type X is not applicable for the arguments (double)\n" +
+				"The method foo(short) in the type X is not applicable for the arguments (switch ((i + 1)) { ... })\n" +
 				"----------\n" +
 				"2. ERROR in X.java (at line 9)\n" +
 				"	default -> 2.0d;\n" +
@@ -6101,7 +6109,7 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				"1. ERROR in X.java (at line 7)\n" +
 				"	boolean b = foo( switch(i+1) {\n" +
 				"	            ^^^\n" +
-				"The method foo(short) in the type X is not applicable for the arguments (double)\n" +
+				"The method foo(short) in the type X is not applicable for the arguments (switch ((i + 1)) { ... })\n" +
 				"----------\n" +
 				"2. ERROR in X.java (at line 9)\n" +
 				"	default : yield 2.0d;\n" +
@@ -6128,20 +6136,9 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				"----------\n" +
 				"1. ERROR in X.java (at line 5)\n" +
 				"	new ArrayList<>().stream().filter(p -> p != null)\n" +
-				"	                                            ^^^^^\n" +
-				"Syntax error on tokens, delete these tokens\n" +
-				"----------\n" +
-				"2. ERROR in X.java (at line 8)\n" +
-				"	}\n" +
-				"	^\n" +
-				"Syntax error, insert \")\" to complete Expression\n" +
-				"----------\n" +
-				"3. ERROR in X.java (at line 8)\n" +
-				"	}\n" +
-				"	^\n" +
+				"	                                                ^\n" +
 				"Syntax error, insert \";\" to complete BlockStatements\n" +
-				"----------\n"
-				);
+				"----------\n");
 	}
 	public void testBug571833_01() {
 		runConformTest(
@@ -6348,12 +6345,7 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 			"1. ERROR in X.java (at line 3)\n" +
 			"	foo(switch (i) {\n" +
 			"	^^^\n" +
-			"The method foo(T) in the type X is not applicable for the arguments (switch (i) {\n" +
-			"case 0 ->\n" +
-			"    m.call();\n" +
-			"default ->\n" +
-			"    null;\n" +
-			"})\n" +
+			"The method foo(T) in the type X is not applicable for the arguments (switch (i) { ... })\n" +
 			"----------\n" +
 			"2. ERROR in X.java (at line 4)\n" +
 			"	case 0 -> m.call();\n" +
@@ -7666,19 +7658,12 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				}
 				"""
 				},
-				this.complianceLevel < ClassFileConstants.JDK21 ?
-				"----------\n"
-				+ "1. ERROR in X.java (at line 7)\n"
-				+ "	switch (foo()) {\n"
-				+ "	        ^^^^^\n"
-				+ "Cannot switch on a value of type void. Only convertible int values, strings or enum variables are permitted\n"
-				+ "----------\n" :
-						"----------\n"
-						+ "1. ERROR in X.java (at line 8)\n"
-						+ "	case 1.0 -> System.out.println(d);\n"
-						+ "	     ^^^\n"
-						+ "Type mismatch: cannot convert from double to void\n"
-						+ "----------\n");
+				"----------\n" +
+				"1. ERROR in X.java (at line 7)\n" +
+				"	switch (foo()) {\n" +
+				"	        ^^^^^\n" +
+				"This expression yields no value\n" +
+				"----------\n");
 	}
 	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/2382
 	// VerifyError in switch expression on double
@@ -7785,7 +7770,7 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				+ "1. ERROR in X.java (at line 7)\n"
 				+ "	switch (foo()) {\n"
 				+ "	        ^^^^^\n"
-				+ "Cannot switch on a value of type void. Only convertible int values, strings or enum variables are permitted\n"
+				+ "This expression yields no value\n"
 				+ "----------\n"
 				+ "2. ERROR in X.java (at line 8)\n"
 				+ "	case null -> System.out.println(d);\n"
@@ -7796,12 +7781,12 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 						"1. ERROR in X.java (at line 7)\n" +
 						"	switch (foo()) {\n" +
 						"	        ^^^^^\n" +
-						"An enhanced switch statement should be exhaustive; a default label expected\n" +
+						"This expression yields no value\n" +
 						"----------\n" +
-						"2. ERROR in X.java (at line 8)\n" +
-						"	case null -> System.out.println(d);\n" +
-						"	     ^^^^\n" +
-						"Type mismatch: cannot convert from null to void\n" +
+						"2. ERROR in X.java (at line 7)\n" +
+						"	switch (foo()) {\n" +
+						"	        ^^^^^\n" +
+						"An enhanced switch statement should be exhaustive; a default label expected\n" +
 						"----------\n");
 	}
 	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/2387
@@ -8060,6 +8045,630 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				"""
 				},
 				"class [LX;\n42");
+	}
+
+	// test mixing of -> and : in the same switch
+	public void testMixingCaseStyles() {
+		if (this.complianceLevel < ClassFileConstants.JDK14)
+			return;
+		this.runNegativeTest(
+				new String[] {
+				"X.java",
+				"""
+				public class X {
+					public static void main(String[] args) {
+						 int i = switch(args.length) {
+							 case 2: yield 2;
+							 default -> 1;
+							 case 1 : yield 2;
+						 };
+					}
+				}
+				"""
+				},
+				"----------\n" +
+				"1. ERROR in X.java (at line 5)\n" +
+				"	default -> 1;\n" +
+				"	^^^^^^^\n" +
+				"Mixing of '->' and ':' case statement styles is not allowed within a switch\n" +
+				"----------\n");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3205
+	// [Switch Expressions] ECJ accepts ambiguous method invocation involving switch expressions with poly type result expression
+	public void testIssue3205() {
+		this.runConformTest(
+				new String[] {
+				"X.java",
+				"""
+				interface I {
+					void foo();
+				}
+
+				interface J {
+					void foo();
+				}
+
+				public class X implements I, J {
+
+					public void foo() {
+					}
+
+					static void doit() {}
+
+					public static void foo(Object o, J j) {
+						System.out.println("Object");
+					}
+
+					public static void foo(String s, I i) {
+						System.out.println(s);
+					}
+
+					public static void main(String[] args) {
+
+						// Compiles with both ECJ and javac
+						foo("OK", () -> {});
+
+						// Compiles with both ECJ and javac
+						foo("OK", args == null ? () -> {} : () -> {});
+
+						// Compiles with both ECJ and javac
+						foo("OK", X::doit);
+
+						// Rejected by both ECJ and javac.
+						//foo("OK", new X());
+
+						// Rejected by javac, accepted by ECJ.
+						foo("OK", switch (0) {
+									 	case 0 -> () -> {};
+									 	default -> () -> {};
+						});
+					}
+				}
+				"""
+				},
+				"OK\nOK\nOK\nOK");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3205
+	// [Switch Expressions] ECJ accepts ambiguous method invocation involving switch expressions with poly type result expression
+	public void testIssue3205_2() {
+		this.runNegativeTest(
+				new String[] {
+				"X.java",
+				"""
+				interface I {
+					void foo();
+				}
+
+				interface J {
+					void foo();
+				}
+
+				public class X implements I, J {
+
+					public void foo() {
+					}
+
+					static void doit() {}
+
+					public static void foo(Object o, J j) {
+						System.out.println("Object");
+					}
+
+					public static void foo(String s, I i) {
+						System.out.println(s);
+					}
+
+					public static void main(String[] args) {
+
+						// Compiles with both ECJ and javac
+						foo("OK", () -> {});
+
+						// Compiles with both ECJ and javac
+						foo("OK", args == null ? () -> {} : () -> {});
+
+						// Compiles with both ECJ and javac
+						foo("OK", X::doit);
+
+						// Rejected by both ECJ and javac.
+						foo("OK", new X());
+
+						// Rejected by javac, accepted by ECJ.
+						foo("OK", switch (0) {
+									 	case 0 -> () -> {};
+									 	default -> () -> {};
+						});
+					}
+				}
+				"""
+				},
+				"----------\n" +
+				"1. ERROR in X.java (at line 36)\n" +
+				"	foo(\"OK\", new X());\n" +
+				"	^^^\n" +
+				"The method foo(Object, J) is ambiguous for the type X\n" +
+				"----------\n");
+	}
+
+	// fails when run as org.eclipse.jdt.core.tests.model.JavaSearchBugs14SwitchExpressionTests.testBug542559_0012
+	public void testBug542559_0012() {
+		this.runConformTest(
+				new String[] {
+				"X.java",
+				"""
+				import java.util.function.Supplier;
+				interface I0 { void i(); }
+				interface I1 extends I0 {}
+				interface I2 extends I0 {}
+				public class X {
+					I1 n1() { return null; }
+					<I extends I2> I n2() { return null; }
+
+					void test(int i, boolean b) {
+						m(switch (i) {
+							case 1 -> this::n1;
+							default -> this::n2;
+						}).i();
+					}
+
+					<M> M m(Supplier<M> m) { return m.get(); }
+
+					public static void main(String[] args) {
+						try {
+							new X().test(1, true);
+						} catch (NullPointerException e) {
+							System.out.println("NPE as expected!");
+						}
+					}
+				}
+				"""
+				},
+				"NPE as expected!");
+	}
+
+	// Disabled until https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3259 and
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3258 are comprehensively
+	// resolved. Same issue, but was "compensated" for earlier
+	public void _testBug545567_22_minimal() {
+		this.runConformTest(
+				new String[] {
+				"X.java",
+				"""
+				public class X implements AutoCloseable {
+				   public static void main(String[] args) {
+				       int t = switch (1) {
+				               default -> {
+				                   try (X x = new X()) {
+				                       if (args.length < 1)
+				                    	   yield 10;
+				                       else
+				                           yield 12;
+				                       } finally {
+				                            yield 3;
+				                       }
+				               }
+				       };
+				       System.out.println(t);
+				   }
+
+				   public void close() throws Exception {}
+				}
+				"""
+				},
+				"3");
+	}
+
+	public void testConditionalSwitchLabel() {
+		this.runConformTest(
+				new String[] {
+				"X.java",
+				"""
+				public class X {
+				    public static void main(String[] args) {
+				        var foo = switch (10) {
+				            case (10 > 20 ? 10 :  10) : yield "special" ;
+				            default : yield "default value";
+				        };
+				        System.out.println(foo);
+				    }
+
+				}
+				"""
+				},
+				"special");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3283
+	// ECJ fails to recognize "yield" as a contextual keyword when there is a case fall-through
+	public void testIssue3283() {
+		this.runConformTest(
+				new String[] {
+				"X.java",
+				"""
+				public class X {
+					public static int var = 0;
+					public static void main(String argv[]) {
+				        int j = switch(var){
+				        case 0: yield (0 + 42); // If this is removed, there's a different error
+				        case 1: // If I remove this line, the error goes away
+				        case 2: yield 1; // multiple errors
+				        default:
+				          throw new IllegalArgumentException("Unexpected value: " + var);
+				    };
+				    System.out.println("Yield = " + j);
+				    }
+				}
+				"""
+				},
+				"Yield = 42");
+	}
+
+	// https://bugs.eclipse.org/bugs/show_bug.cgi?id=566124
+	// Widening conversions combined with method invocation and switch expressions doesn't work
+	public void testBug566124() {
+		this.runConformTest(
+				new String[] {
+				"X.java",
+				"""
+				public class X  {
+				    @SuppressWarnings("deprecation")
+				    public void bar(int i) {
+					boolean isNumeric = foo( switch(i+1) {
+					   case 0 -> new Short((short)0);
+					   case 2 -> new Double(2.0d);
+					   default -> new Integer((short)6);
+				    	});
+				    	System.out.println(isNumeric);
+				    }
+				    boolean foo(short data){ return false; }
+				    boolean foo(byte data){ return false; }
+				    boolean foo(int data){ return false; }
+				    boolean foo(float data){ return false; }
+				    boolean foo(long data){ return false; }
+				    boolean foo(double data){ return true; }
+
+				    public static void main(String[] args) {
+						X x = new X();
+						x.bar(-1);
+					}
+				}
+				"""
+				},
+				"true");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3481
+	// [Switch Expression] yield does not work with bitwise complement ~
+	public void testIssue3481() {
+		this.runConformTest(
+				new String[] {
+				"X.java",
+				"""
+				public class X {
+				    int a = switch(0) {
+				        default -> {
+				            yield ~1;
+				        }
+				    };
+				    int b = switch(0) {
+				        default -> {
+				            int x = 0;
+				            yield ~x;
+				        }
+				    };
+				    int c = switch (0) {
+				        case 0 -> {
+				            yield ~2;
+				        }
+				        default -> 1;
+				    };
+
+				    {
+				        System.out.println("a = " + a + " b = " + b + " c = " + c);
+				    }
+
+				    public static void main(String [] args) {
+				        new X();
+				    }
+				}
+				"""
+				},
+				"a = -2 b = -1 c = -3");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3554
+	// [Switch Expressions] ArrayIndexOutOfBoundsException in Scope.leastContainingInvocation for sealed class and switch
+	public void testIssue3554() {
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
+		this.runNegativeTest(
+				new String[] {
+				"X.java",
+				"""
+				public class X {
+
+					sealed interface Index {
+
+						enum TimeIndex implements Index {
+							SECONDS;
+						}
+					}
+
+					public class AbstractLine<S extends Index> {}
+
+					public class AbstractTimeLine extends AbstractLine<X.Index.TimeIndex> {}
+
+					@SuppressWarnings("unchecked")
+					public static <S extends Index> AbstractLine<S> create(int id, S index, int owner) {
+						return (AbstractLine<S>) switch (index) {
+							case X.Index.TimeIndex tindex when tindex == X.Index.TimeIndex.SECONDS -> new AbstractTimeLine();
+							default -> new AbstractLine<>(state().newId(), index, owner);
+						};
+					}
+				}
+				"""
+				},
+				"----------\n" +
+				"1. ERROR in X.java (at line 18)\n" +
+				"	default -> new AbstractLine<>(state().newId(), index, owner);\n" +
+				"	                              ^^^^^\n" +
+				"The method state() is undefined for the type X\n" +
+				"----------\n");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3920
+	// Java 24 switch expression and type inference generates wrong/unsecure bytecode
+	public void testIssue3920() {
+		this.runConformTest(
+				new String[] {
+				"X.java",
+				"""
+				import java.util.List;
+				import java.util.stream.Collectors;
+
+				public class X {
+					public static void main(String[] args) {
+						var l = List.of("A","B");
+						int i = 12;
+						var t = switch(i) {
+						case 1 -> l.stream().collect(Collectors.joining(" "));
+						default -> "Fixed!";
+						};
+						System.out.println(t);
+					}
+				}
+				"""
+				},
+				"Fixed!");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4113
+	// ECJ Internal Error when compiling
+	public void testIssue4113() {
+		this.runConformTest(
+				new String[] {
+				"X.java",
+				"""
+				public class X {
+				    public static void main(String[] args) {
+				        try {
+				            int length = ((Object[]) null).length;
+			            } catch (NullPointerException npe) {
+			                System.out.println("NPE!");
+			            }
+				    }
+				}
+				"""
+				},
+				"NPE!");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4165
+	// [LVTI][Switch Expressions] ECJ crashes with NPE compiling faulty program
+	public void testIssue4165() {
+		this.runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						interface I {
+						    int foo(int x);
+						}
+
+						public class X {
+
+						    static int foo(int x) {
+						        return x;
+						    }
+
+							public static void main(String [] args) {
+
+								for (int integer : new Integer[] { 0, 1 }) {
+									I b = switch (integer) {
+										case 0 -> X::foo;
+										default ->  (int i) -> 42;
+									};
+									System.out.println(b.foo(100));
+								}
+							}
+						}
+						"""
+				},
+				"100\n42");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4165
+	// [LVTI][Switch Expressions] ECJ crashes with NPE compiling faulty program
+	public void testIssue4165_2() {
+		this.runNegativeTest(
+				new String[] {
+						"X.java",
+						"""
+						interface I {
+						    int foo(int x);
+						}
+
+						public class X {
+
+						    static int foo(int x) {
+						        return x;
+						    }
+
+							public static void main(String [] args) {
+
+								for (int integer : new Integer[] { 0, 1 }) {
+									var b = switch (integer) {
+										case 0 -> X::foo;
+										default ->  (int i) -> 42;
+									};
+									System.out.println(b.foo(100));
+								}
+							}
+						}
+						"""
+				},
+				"----------\n" +
+				"1. ERROR in X.java (at line 15)\r\n" +
+				"	case 0 -> X::foo;\r\n" +
+				"	          ^^^^^^\n" +
+				"The target type of this expression must be a functional interface\n" +
+				"----------\n" +
+				"2. ERROR in X.java (at line 16)\r\n" +
+				"	default ->  (int i) -> 42;\r\n" +
+				"	            ^^^^^^^^^^^^^\n" +
+				"The target type of this expression must be a functional interface\n" +
+				"----------\n" +
+				"3. ERROR in X.java (at line 18)\r\n" +
+				"	System.out.println(b.foo(100));\r\n" +
+				"	                     ^^^\n" +
+				"The method foo(int) is undefined for the type Object\n" +
+				"----------\n");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4397
+	// [Switch expression] Compiling causes an ArrayIndexOutOfBoundsException
+	public void testIssue4397() {
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
+		this.runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						import java.math.BigDecimal;
+						import java.math.RoundingMode;
+
+						enum MyEnum {
+
+							A, B, C, D, E;
+
+						}
+						public class X {
+
+							private static final BigDecimal ZERO = new BigDecimal("0");
+							private static final BigDecimal UNUSED = new BigDecimal("10");
+
+							public static BigDecimal method(BigDecimal value, MyEnum myEnum, BigDecimal otherValue) {
+
+								BigDecimal result = switch (myEnum) {
+									case null -> null;
+									case A -> method(otherValue, myEnum, null);
+									case B -> value.setScale(0, RoundingMode.UP);
+									case C -> value.setScale(0, RoundingMode.UP);
+									case D -> value.setScale(0, RoundingMode.UP);
+									case E -> value.setScale(0, RoundingMode.UP);
+								};
+
+								if (otherValue != null && result != null && result.compareTo(otherValue) > 0) {
+									BigDecimal roundedMaximumPrice = method(otherValue, myEnum, null);
+									if (roundedMaximumPrice.compareTo(otherValue) > 0) {
+										throw new RuntimeException("");
+									}
+									return null;
+								}
+								return null;
+							}
+
+							private static BigDecimal unusedMethod1(BigDecimal value, BigDecimal otherValue) {
+								BigDecimal a = value.multiply(value);
+								BigDecimal b = a.setScale(0, RoundingMode.DOWN);
+								return BigDecimal.ONE;
+							}
+
+							private static BigDecimal unusedMethod2(BigDecimal value, BigDecimal otherValue) {
+								BigDecimal a = value.multiply(ZERO);
+								BigDecimal b = a.setScale(0, RoundingMode.DOWN);
+								return unusedMethod1(value, otherValue);
+							}
+						}
+						"""
+				},
+				"");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5201
+	// VerifyError: Instruction type does not match stack map with for loop in switch
+	public void testIssue5201() {
+		this.runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+							public static void main(String[] args) {
+								System.out.println(10 + switch ("B") {
+								default -> {
+									for (int i = 0; i < 10; i++)
+										System.out.println(i);
+									yield "A";
+								}
+								case "B" -> "B";
+								});
+							}
+						}
+						"""
+				},
+				"10B");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5201
+	// VerifyError: Instruction type does not match stack map with for loop in switch
+	public void testIssue5201_full() {
+		this.runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						import java.util.Collection;
+						import java.util.Set;
+
+						public class X {
+
+							public static class Dummy {
+
+							}
+
+							public static class ExtendedDummy extends Dummy {
+
+							}
+
+							public static void main(String[] args) {
+								test(ExtendedDummy.class, switch ("B") {
+								case "A" -> {
+									for (int i = 0; i < 10; i++)
+										System.out.println(i);
+
+									yield Set.of("NoopA");
+								}
+								case "B" -> Set.of("NoopB");
+								default -> throw new IllegalArgumentException();
+								});
+							}
+
+							public static <T extends Dummy> void test(Class<T> cls, Collection<String> entities) {
+								entities.forEach(e -> System.out.println(e));
+							}
+						}
+						"""
+				},
+				"NoopB");
 	}
 
 }

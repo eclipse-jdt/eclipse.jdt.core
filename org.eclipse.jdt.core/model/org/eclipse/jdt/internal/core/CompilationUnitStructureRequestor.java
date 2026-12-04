@@ -19,7 +19,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Stack;
-
 import org.eclipse.core.runtime.Assert;
 import org.eclipse.jdt.core.Flags;
 import org.eclipse.jdt.core.IAnnotation;
@@ -33,19 +32,8 @@ import org.eclipse.jdt.core.compiler.CategorizedProblem;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.core.compiler.IProblem;
 import org.eclipse.jdt.internal.compiler.ISourceElementRequestor;
-import org.eclipse.jdt.internal.compiler.ast.ASTNode;
-import org.eclipse.jdt.internal.compiler.ast.Argument;
-import org.eclipse.jdt.internal.compiler.ast.ArrayInitializer;
-import org.eclipse.jdt.internal.compiler.ast.ClassLiteralAccess;
-import org.eclipse.jdt.internal.compiler.ast.Expression;
-import org.eclipse.jdt.internal.compiler.ast.ImportReference;
-import org.eclipse.jdt.internal.compiler.ast.Literal;
+import org.eclipse.jdt.internal.compiler.ast.*;
 import org.eclipse.jdt.internal.compiler.ast.MemberValuePair;
-import org.eclipse.jdt.internal.compiler.ast.NullLiteral;
-import org.eclipse.jdt.internal.compiler.ast.OperatorIds;
-import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
-import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
-import org.eclipse.jdt.internal.compiler.ast.UnaryExpression;
 import org.eclipse.jdt.internal.compiler.env.IElementInfo;
 import org.eclipse.jdt.internal.compiler.parser.Parser;
 import org.eclipse.jdt.internal.compiler.parser.RecoveryScanner;
@@ -471,20 +459,22 @@ private SourceMethodElementInfo createMethodInfo(MethodInfo methodInfo, SourceMe
 	}
 	// https://bugs.eclipse.org/bugs/show_bug.cgi?id=334783
 	// Process the parameter annotations from the arguments
-	if (methodInfo.node != null && methodInfo.node.arguments != null) {
-		info.arguments = acceptMethodParameters(methodInfo.node.arguments, handle, methodInfo);
+	if (methodInfo.node != null) {
+		AbstractVariableDeclaration [] arguments = methodInfo.node.arguments(true);
+		if (arguments != null)
+			info.arguments = acceptMethodParameters(arguments, handle, methodInfo);
 	}
 	if (methodInfo.typeAnnotated) {
 		this.unitInfo.annotationNumber = CompilationUnitElementInfo.ANNOTATION_THRESHOLD_FOR_DIET_PARSE;
 	}
 	return info;
 }
-private LocalVariable[] acceptMethodParameters(Argument[] arguments, JavaElement methodHandle, MethodInfo methodInfo) {
+private LocalVariable[] acceptMethodParameters(AbstractVariableDeclaration[] arguments, JavaElement methodHandle, MethodInfo methodInfo) {
 	if (arguments == null) return null;
 	LocalVariable[] result = new LocalVariable[arguments.length];
 	Annotation[][] paramAnnotations = new Annotation[arguments.length][];
 	for(int i = 0; i < arguments.length; i++) {
-		Argument argument = arguments[i];
+		AbstractVariableDeclaration argument = arguments[i];
 		AnnotatableInfo localVarInfo = new AnnotatableInfo();
 		localVarInfo.setSourceRangeStart(argument.declarationSourceStart);
 		localVarInfo.setSourceRangeEnd(argument.declarationSourceStart);

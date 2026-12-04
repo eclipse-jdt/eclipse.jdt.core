@@ -17,10 +17,10 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.core;
 
-import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -31,7 +31,6 @@ import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
-
 import org.eclipse.core.resources.IFolder;
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IProjectDescription;
@@ -60,11 +59,11 @@ public class ExternalFoldersManager {
 	private static final boolean WINDOWS = System.getProperty("os.name").toLowerCase().contains("windows");  //$NON-NLS-1$//$NON-NLS-2$
 	private static final String EXTERNAL_PROJECT_NAME = ".org.eclipse.jdt.core.external.folders"; //$NON-NLS-1$
 	private static final String LINKED_FOLDER_NAME = ".link"; //$NON-NLS-1$
-	private Map<IPath, IFolder> folders;
+	private volatile Map<IPath, IFolder> folders;
 	private Set<IPath> pendingFolders; // subset of keys of 'folders', for which linked folders haven't been created yet.
 	private final AtomicInteger counter = new AtomicInteger(0);
 	/* Singleton instance */
-	private static ExternalFoldersManager MANAGER;
+	private static final ExternalFoldersManager INSTANCE= new ExternalFoldersManager();
 	private RefreshJob refreshJob;
 
 	private ExternalFoldersManager() {
@@ -101,11 +100,8 @@ public class ExternalFoldersManager {
 		}
 	}
 
-	public static synchronized ExternalFoldersManager getExternalFoldersManager() {
-		if (MANAGER == null) {
-			 MANAGER = new ExternalFoldersManager();
-		}
-		return MANAGER;
+	public static ExternalFoldersManager getExternalFoldersManager() {
+		return INSTANCE;
 	}
 
 	/**
@@ -155,12 +151,16 @@ public class ExternalFoldersManager {
 			return false;
 		}
 		// Test if this an absolute path in local file system (not the workspace path)
-		File externalFolder = externalPath.toFile();
-		if (Files.isRegularFile(externalFolder.toPath())) {
+		BasicFileAttributes externalAttributes = null;
+		try {
+			externalAttributes = Files.readAttributes(externalPath.toPath(), BasicFileAttributes.class);
+		} catch (IOException e) { // assume not existing
+		}
+		if (externalAttributes != null && externalAttributes.isRegularFile()) {
 			manager.addExternalFile(externalPath, true);
 			return false;
 		}
-		if (Files.isDirectory(externalFolder.toPath())) {
+		if (externalAttributes != null && externalAttributes.isDirectory()) {
 			return true;
 		}
 		// this can be now only full workspace path or an external path to a not existing file or folder

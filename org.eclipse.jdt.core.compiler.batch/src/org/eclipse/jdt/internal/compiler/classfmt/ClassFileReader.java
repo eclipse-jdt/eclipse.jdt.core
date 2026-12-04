@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2023 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -26,21 +26,10 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Arrays;
 import java.util.function.Predicate;
-
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.codegen.AnnotationTargetTypeConstants;
 import org.eclipse.jdt.internal.compiler.codegen.AttributeNamesConstants;
-import org.eclipse.jdt.internal.compiler.env.IBinaryAnnotation;
-import org.eclipse.jdt.internal.compiler.env.IBinaryElementValuePair;
-import org.eclipse.jdt.internal.compiler.env.IBinaryField;
-import org.eclipse.jdt.internal.compiler.env.IBinaryMethod;
-import org.eclipse.jdt.internal.compiler.env.IBinaryModule;
-import org.eclipse.jdt.internal.compiler.env.IBinaryNestedType;
-import org.eclipse.jdt.internal.compiler.env.IBinaryType;
-import org.eclipse.jdt.internal.compiler.env.IBinaryTypeAnnotation;
-import org.eclipse.jdt.internal.compiler.env.IModule;
-import org.eclipse.jdt.internal.compiler.env.IRecordComponent;
-import org.eclipse.jdt.internal.compiler.env.ITypeAnnotationWalker;
+import org.eclipse.jdt.internal.compiler.env.*;
 import org.eclipse.jdt.internal.compiler.impl.Constant;
 import org.eclipse.jdt.internal.compiler.lookup.BinaryTypeBinding.ExternalAnnotationStatus;
 import org.eclipse.jdt.internal.compiler.lookup.ExtraCompilerModifiers;
@@ -71,7 +60,7 @@ public class ClassFileReader extends ClassFileStruct implements IBinaryType {
 	private InnerClassInfo[] innerInfos;
 	private final char[][] interfaceNames;
 	private final int interfacesCount;
-	private final char[][] permittedSubtypesNames;
+	private char[][] permittedSubtypesNames;
 	private int permittedSubtypesCount;
 	private MethodInfo[] methods;
 	private final int methodsCount;
@@ -118,12 +107,22 @@ public static ClassFileReader read(File file, boolean fullyInitialize) throws Cl
 	return classFileReader;
 }
 
+/**
+ * <strong>PROVISIONAL</strong>: This has been re-introduced not to break Xtext (see
+ * <a href="https://github.com/eclipse/xtext/issues/3089">https://github.com/eclipse/xtext/issues/3089</a>).
+ * <br>
+ * Author: Lorenzo Bettini
+ */
 public static ClassFileReader read(InputStream stream, String fileName) throws ClassFormatException, IOException {
-	return read(stream, fileName, false);
+	return read(Util.getInputStreamAsByteArray(stream), fileName);
 }
 
-public static ClassFileReader read(InputStream stream, String fileName, boolean fullyInitialize) throws ClassFormatException, IOException {
-	byte classFileBytes[] = Util.getInputStreamAsByteArray(stream);
+public static ClassFileReader read(byte[] classFileBytes, String fileName) throws ClassFormatException, IOException {
+	return read(classFileBytes, fileName, false);
+}
+
+public static ClassFileReader read(byte[] classFileBytes, String fileName, boolean fullyInitialize)
+		throws ClassFormatException {
 	ClassFileReader classFileReader = new ClassFileReader(classFileBytes, fileName.toCharArray());
 	if (fullyInitialize) {
 		classFileReader.initialize();
@@ -241,6 +240,10 @@ public ClassFileReader(byte[] classFileBytes, char[] fileName, boolean fullyInit
 	// by index are tweaked to have their value in inst vars, this minor cost at read-time makes
 	// all subsequent uses of the constant pool element faster.
 	super(classFileBytes, null, 0);
+	if (classFileBytes == null || classFileBytes.length == 0) {
+		throw new ClassFormatException(ClassFormatException.ErrBadMagic);
+	}
+
 	this.classFileName = fileName;
 	int readOffset = 10;
 	try {
@@ -394,7 +397,6 @@ public ClassFileReader(byte[] classFileBytes, char[] fileName, boolean fullyInit
 		char[] enclosingTypeNam = null;
 		char[] sourceFileNam = null;
 		char[] signatur = null;
-		char[][] permittedSubtypesNam = null;
 
 		for (int i = 0; i < attributesCount; i++) {
 			int utf8Offset = this.constantPoolOffsets[u2At(readOffset)];
@@ -499,28 +501,6 @@ public ClassFileReader(byte[] classFileBytes, char[] fileName, boolean fullyInit
 						this.moduleName = this.moduleDeclaration.name();
 					}
 					break;
-				case 'N' :
-					if (CharOperation.equals(attributeName, AttributeNamesConstants.NestHost)) {
-						utf8Offset =
-							this.constantPoolOffsets[u2At(this.constantPoolOffsets[u2At(readOffset + 6)] + 1)];
-						@SuppressWarnings("unused")
-						char[] nestHos = utf8At(utf8Offset + 3, u2At(utf8Offset + 1));
-					} else if (CharOperation.equals(attributeName, AttributeNamesConstants.NestMembers)) {
-						int offset = readOffset + 6;
-						int nestMembersCount = u2At(offset);
-						if (nestMembersCount != 0) {
-							offset += 2;
-							/** unused */
-							char[][] nestMember = new char[nestMembersCount][];
-							for (int j = 0; j < nestMembersCount; j++) {
-								utf8Offset =
-									this.constantPoolOffsets[u2At(this.constantPoolOffsets[u2At(offset)] + 1)];
-		 						nestMember[j] = utf8At(utf8Offset + 3, u2At(utf8Offset + 1));
-		 						offset += 2;
-							}
-						}
-					}
-					break;
 				case 'P' :
 					if (CharOperation.equals(attributeName, AttributeNamesConstants.PermittedSubclasses)) {
 						int offset = readOffset + 6;
@@ -528,11 +508,9 @@ public ClassFileReader(byte[] classFileBytes, char[] fileName, boolean fullyInit
 						if (this.permittedSubtypesCount != 0) {
 							accessFlag |= ExtraCompilerModifiers.AccSealed;
 							offset += 2;
-							permittedSubtypesNam = new char[this.permittedSubtypesCount][];
+							this.permittedSubtypesNames = new char[this.permittedSubtypesCount][];
 							for (int j = 0; j < this.permittedSubtypesCount; j++) {
-								utf8Offset =
-									this.constantPoolOffsets[u2At(this.constantPoolOffsets[u2At(offset)] + 1)];
-		 						permittedSubtypesNam[j] = CharDeduplication.intern(utf8At(utf8Offset + 3, u2At(utf8Offset + 1)));
+								this.permittedSubtypesNames[j] = CharDeduplication.intern(getConstantClassNameAt(u2At(offset)));
 		 						offset += 2;
 							}
 						}
@@ -549,7 +527,6 @@ public ClassFileReader(byte[] classFileBytes, char[] fileName, boolean fullyInit
 		this.enclosingTypeName = enclosingTypeNam;
 		this.sourceFileName = sourceFileNam;
 		this.signature = signatur;
-		this.permittedSubtypesNames= permittedSubtypesNam;
 		if (fullyInitialize) {
 			initialize();
 		}
@@ -803,7 +780,7 @@ public char[][] getInterfaceNames() {
 }
 
 @Override
-public char[][] getPermittedSubtypeNames() {
+public char[][] getPermittedSubtypesNames() {
 	return this.permittedSubtypesNames;
 }
 
@@ -833,10 +810,11 @@ public IBinaryNestedType[] getMemberTypes() {
 			 * So I added this extra check to filter out this anonymous class from the
 			 * member types.
 			 */
+			char[] innerSourceName = currentInnerInfo.getSourceName();
 			if (outerClassNameIdx != 0
 				&& innerNameIndex != 0
 				&& outerClassNameIdx == this.classNameIndex
-				&& currentInnerInfo.getSourceName().length != 0) {
+				&& innerSourceName != null && innerSourceName.length != 0) {
 				memberTypes[memberTypeIndex++] = currentInnerInfo;
 			}
 		}
@@ -1116,14 +1094,14 @@ public boolean hasStructuralChanges(byte[] newBytes, boolean orderRequired, bool
 					return true;
 		}
 
-		// permitted sub-types
-		char[][] newPermittedSubtypeNames = newClassFile.getPermittedSubtypeNames();
-		if (this.permittedSubtypesNames != newPermittedSubtypeNames) {
-			int newPermittedSubtypesLength = newPermittedSubtypeNames == null ? 0 : newPermittedSubtypeNames.length;
+		// permitted subtypes
+		char[][] newPermittedSubtypesNames = newClassFile.getPermittedSubtypesNames();
+		if (this.permittedSubtypesNames != newPermittedSubtypesNames) {
+			int newPermittedSubtypesLength = newPermittedSubtypesNames == null ? 0 : newPermittedSubtypesNames.length;
 			if (newPermittedSubtypesLength != this.permittedSubtypesCount)
 				return true;
 			for (int i = 0, max = this.permittedSubtypesCount; i < max; i++)
-				if (!CharOperation.equals(this.permittedSubtypesNames[i], newPermittedSubtypeNames[i]))
+				if (!CharOperation.equals(this.permittedSubtypesNames[i], newPermittedSubtypesNames[i]))
 					return true;
 		}
 

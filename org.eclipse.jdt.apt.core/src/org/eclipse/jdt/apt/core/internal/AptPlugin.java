@@ -19,7 +19,6 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.Hashtable;
 import java.util.Map;
-
 import org.eclipse.core.resources.IResourceChangeEvent;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Platform;
@@ -127,6 +126,9 @@ public class AptPlugin extends Plugin implements DebugOptionsListener {
 
 	@Override
 	public void stop(BundleContext context) throws Exception {
+		// deletes the private copies of the factory path jars
+		AnnotationProcessorFactoryLoader.shutdown();
+
 		super.stop(context);
 
 		// unregister debug options listener

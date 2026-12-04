@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2023 IBM Corporation and others.
+ * Copyright (c) 2000, 2025 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -36,18 +36,9 @@ import org.eclipse.jdt.internal.compiler.util.Util;
  * This type is used to store all the constant pool entries.
  */
 public class ConstantPool implements ClassFileConstants, TypeIds {
-	public static final int DOUBLE_INITIAL_SIZE = 5;
-	public static final int FLOAT_INITIAL_SIZE = 3;
-	public static final int INT_INITIAL_SIZE = 248;
-	public static final int LONG_INITIAL_SIZE = 5;
-	public static final int UTF8_INITIAL_SIZE = 778;
-	public static final int STRING_INITIAL_SIZE = 761;
-	public static final int METHODS_AND_FIELDS_INITIAL_SIZE = 450;
-	public static final int CLASS_INITIAL_SIZE = 86;
-	public static final int NAMEANDTYPE_INITIAL_SIZE = 272;
-	public static final int CONSTANTPOOL_INITIAL_SIZE = 2000;
-	public static final int CONSTANTPOOL_GROW_SIZE = 6000;
-	public static final int DYNAMIC_INITIAL_SIZE = 10;
+	private static final int METHODS_AND_FIELDS_INITIAL_SIZE = 450;
+	private static final int NAMEANDTYPE_INITIAL_SIZE = 272;
+	private static final int DYNAMIC_INITIAL_SIZE = 10;
 	protected DoubleCache doubleCache;
 	protected FloatCache floatCache;
 	protected IntegerCache intCache;
@@ -159,6 +150,7 @@ public class ConstantPool implements ClassFileConstants, TypeIds {
 	public static final char[] JavaIoPrintStreamSignature = "Ljava/io/PrintStream;".toCharArray(); //$NON-NLS-1$
 	public static final char[] JavaLangAssertionErrorConstantPoolName = "java/lang/AssertionError".toCharArray(); //$NON-NLS-1$
 	public static final char[] JavaLangBooleanConstantPoolName = "java/lang/Boolean".toCharArray(); //$NON-NLS-1$
+	public static final char[] JavaLangBooleanSignature = "Ljava/lang/Boolean;".toCharArray(); //$NON-NLS-1$
 	public static final char[] JavaLangByteConstantPoolName = "java/lang/Byte".toCharArray(); //$NON-NLS-1$
 	public static final char[] JavaLangCharacterConstantPoolName = "java/lang/Character".toCharArray(); //$NON-NLS-1$
 	public static final char[] JavaLangClassConstantPoolName = "java/lang/Class".toCharArray(); //$NON-NLS-1$
@@ -298,6 +290,8 @@ public class ConstantPool implements ClassFileConstants, TypeIds {
 	public static final char[] GetImplClassSignature = "()Ljava/lang/String;".toCharArray(); //$NON-NLS-1$
 	public static final char[] GetImplMethodSignature = "getImplMethodSignature".toCharArray(); //$NON-NLS-1$
 	public static final char[] GetImplMethodSignatureSignature = "()Ljava/lang/String;".toCharArray(); //$NON-NLS-1$
+	public static final char[] GetInstantiatedMethodType = "getInstantiatedMethodType".toCharArray(); //$NON-NLS-1$
+	public static final char[] GetInstantiatedMethodTypeSignature = "()Ljava/lang/String;".toCharArray(); //$NON-NLS-1$
 	public static final char[] GetCapturedArg = "getCapturedArg".toCharArray(); //$NON-NLS-1$
 	public static final char[] GetCapturedArgSignature = "(I)Ljava/lang/Object;".toCharArray(); //$NON-NLS-1$
 	// Java 8 repeatable annotation support
@@ -313,7 +307,10 @@ public class ConstantPool implements ClassFileConstants, TypeIds {
 	public static final char[] CloneSignature = "()Ljava/lang/Object;".toCharArray(); //$NON-NLS-1$
 	public static final char[] BOOTSTRAP = "bootstrap".toCharArray(); //$NON-NLS-1$
 	public static final char[] JAVA_LANG_RUNTIME_OBJECTMETHOD_BOOTSTRAP_SIGNATURE = "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/TypeDescriptor;Ljava/lang/Class;Ljava/lang/String;[Ljava/lang/invoke/MethodHandle;)Ljava/lang/Object;".toCharArray(); //$NON-NLS-1$
-	public static final char[] PREVIEW_FEATURE = "/PreviewFeature".toCharArray(); //$NON-NLS-1$
+	public static final char[] PREVIEW_FEATURE = "Ljdk/internal/javac/PreviewFeature;".toCharArray(); //$NON-NLS-1$
+	public static final char[] REFLECTIVE = "reflective".toCharArray(); //$NON-NLS-1$ attribute of PreviewFeature
+	public static final char[] PREVIEW_FEATURE_JEP = "Ljdk/internal/javac/PreviewFeature$JEP;".toCharArray(); //$NON-NLS-1$
+	public static final char[] TITLE = "title".toCharArray(); //$NON-NLS-1$ attribute of the above annotation "JEP"
 	public static final char[] TYPESWITCH = "typeSwitch".toCharArray(); //$NON-NLS-1$
 	public static final char[] ENUMSWITCH = "enumSwitch".toCharArray(); //$NON-NLS-1$
 	public static final char[] JAVA_LANG_RUNTIME_SWITCHBOOTSTRAPS_SWITCH_SIGNATURE = "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;[Ljava/lang/Object;)Ljava/lang/invoke/CallSite;".toCharArray(); //$NON-NLS-1$
@@ -331,16 +328,66 @@ public class ConstantPool implements ClassFileConstants, TypeIds {
 
 	public static final char[] PROCESS = "process".toCharArray(); //$NON-NLS-1$
 
+	public static final char[] JAVA_LANG_RUNTIME_EXACTCONVERSIONSSUPPORT = "java/lang/runtime/ExactConversionsSupport".toCharArray(); //$NON-NLS-1$
+	public static final char[] isIntToFloatExact = "isIntToFloatExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isIntToFloatExactSignature = "(I)Z".toCharArray(); //$NON-NLS-1$
+	public static final char[] isLongToFloatExact = "isLongToFloatExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isLongToFloatExactSignature = "(J)Z".toCharArray(); //$NON-NLS-1$
+	public static final char[] isLongToDoubleExact = "isLongToDoubleExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isLongToDoubleExactSignature = "(J)Z".toCharArray(); //$NON-NLS-1$
+	public static final char[] isFloatToDoubleExact = "isFloatToDoubleExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isFloatToDoubleExactSignature = "(Z)J".toCharArray(); //$NON-NLS-1$
+
+	public static final char[] isDoubleToByteExact = "isDoubleToByteExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isDoubleToByteExactSignature = "(D)Z".toCharArray(); //$NON-NLS-1$
+	public static final char[] isDoubleToShortExact = "isDoubleToShortExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isDoubleToShortExactSignature = "(D)Z".toCharArray(); //$NON-NLS-1$
+	public static final char[] isDoubleToCharExact = "isDoubleToCharExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isDoubleToCharExactSignature = "(D)Z".toCharArray(); //$NON-NLS-1$
+	public static final char[] isDoubleToIntExact = "isDoubleToIntExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isDoubleToIntExactSignature = "(D)Z".toCharArray(); //$NON-NLS-1$
+	public static final char[] isDoubleToLongExact = "isDoubleToLongExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isDoubleToLongExactSignature = "(D)Z".toCharArray(); //$NON-NLS-1$
+	public static final char[] isDoubleToFloatExact = "isDoubleToFloatExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isDoubleToFloatExactSignature = "(D)Z".toCharArray(); //$NON-NLS-1$
+
+	public static final char[] isFloatToByteExact = "isFloatToByteExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isFloatToByteExactSignature = "(F)Z".toCharArray(); //$NON-NLS-1$
+	public static final char[] isFloatToShortExact = "isFloatToShortExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isFloatToShortExactSignature = "(F)Z".toCharArray(); //$NON-NLS-1$
+	public static final char[] isFloatToCharExact = "isFloatToCharExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isFloatToCharExactSignature = "(F)Z".toCharArray(); //$NON-NLS-1$
+	public static final char[] isFloatToIntExact = "isFloatToIntExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isFloatToIntExactSignature = "(F)Z".toCharArray(); //$NON-NLS-1$
+	public static final char[] isFloatToLongExact = "isFloatToLongExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isFloatToLongExactSignature = "(F)Z".toCharArray(); //$NON-NLS-1$
+
+	public static final char[] isLongToByteExact = "isLongToByteExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isLongToByteExactSignature = "(J)Z".toCharArray(); //$NON-NLS-1$
+	public static final char[] isLongToShortExact = "isLongToShortExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isLongToShortExactSignature = "(J)Z".toCharArray(); //$NON-NLS-1$
+	public static final char[] isLongToCharExact = "isLongToCharExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isLongToCharExactSignature = "(J)Z".toCharArray(); //$NON-NLS-1$
+	public static final char[] isLongToIntExact = "isLongToIntExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isLongToIntExactSignature = "(J)Z".toCharArray(); //$NON-NLS-1$
+
+	public static final char[] isIntToByteExact = "isIntToByteExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isIntToByteExactSignature = "(I)Z".toCharArray(); //$NON-NLS-1$
+	public static final char[] isIntToShortExact = "isIntToShortExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isIntToShortExactSignature = "(I)Z".toCharArray(); //$NON-NLS-1$
+	public static final char[] isIntToCharExact = "isIntToCharExact".toCharArray(); //$NON-NLS-1$
+	public static final char[] isIntToCharExactSignature = "(I)Z".toCharArray(); //$NON-NLS-1$
+
 	/**
 	 * ConstantPool constructor comment.
 	 */
 	public ConstantPool(ClassFile classFile) {
-		this.UTF8Cache = new CharArrayCache(UTF8_INITIAL_SIZE);
-		this.stringCache = new CharArrayCache(STRING_INITIAL_SIZE);
+		this.UTF8Cache = new CharArrayCache();
+		this.stringCache = new CharArrayCache();
 		this.methodsAndFieldsCache = new HashtableOfObject(METHODS_AND_FIELDS_INITIAL_SIZE);
-		this.classCache = new CharArrayCache(CLASS_INITIAL_SIZE);
-		this.moduleCache = new CharArrayCache(5);
-		this.packageCache = new CharArrayCache(5);
+		this.classCache = new CharArrayCache();
+		this.moduleCache = new CharArrayCache();
+		this.packageCache = new CharArrayCache();
 		this.nameAndTypeCacheForFieldsAndMethods = new HashtableOfObject(NAMEANDTYPE_INITIAL_SIZE);
 		this.dynamicCache = new HashtableOfInteger(DYNAMIC_INITIAL_SIZE);
 		this.offsets = new int[5];
@@ -508,7 +555,7 @@ public class ConstantPool implements ClassFileConstants, TypeIds {
 		// lazy initialization for base type caches
 		// If it is null, initialize it, otherwise use it
 		if (this.doubleCache == null) {
-			this.doubleCache = new DoubleCache(DOUBLE_INITIAL_SIZE);
+			this.doubleCache = new DoubleCache();
 		}
 		if ((index = this.doubleCache.putIfAbsent(key, this.currentIndex)) < 0) {
 			if ((index = -index)> 0xFFFF){
@@ -555,7 +602,7 @@ public class ConstantPool implements ClassFileConstants, TypeIds {
 		// lazy initialization for base type caches
 		// If it is null, initialize it, otherwise use it
 		if (this.floatCache == null) {
-			this.floatCache = new FloatCache(FLOAT_INITIAL_SIZE);
+			this.floatCache = new FloatCache();
 		}
 		if ((index = this.floatCache.putIfAbsent(key, this.currentIndex)) < 0) {
 			if ((index = -index) > 0xFFFF){
@@ -597,7 +644,7 @@ public class ConstantPool implements ClassFileConstants, TypeIds {
 		// lazy initialization for base type caches
 		// If it is null, initialize it, otherwise use it
 		if (this.intCache == null) {
-			this.intCache = new IntegerCache(INT_INITIAL_SIZE);
+			this.intCache = new IntegerCache();
 		}
 		if ((index = this.intCache.putIfAbsent(key, this.currentIndex)) < 0) {
 			this.currentIndex++;
@@ -640,7 +687,7 @@ public class ConstantPool implements ClassFileConstants, TypeIds {
 		// lazy initialization for base type caches
 		// If it is null, initialize it, otherwise use it
 		if (this.longCache == null) {
-			this.longCache = new LongCache(LONG_INITIAL_SIZE);
+			this.longCache = new LongCache();
 		}
 		if ((index = this.longCache.putIfAbsent(key, this.currentIndex)) < 0) {
 			if ((index = -index) > 0xFFFF){
@@ -875,15 +922,19 @@ public class ConstantPool implements ClassFileConstants, TypeIds {
 		return index;
 	}
 	public int literalIndexForMethodHandle(MethodBinding binding) {
-		boolean isInterface = binding.declaringClass.isInterface();
-		int referenceKind =
-			isInterface ? binding.isStatic() ? MethodHandleRefKindInvokeStatic : binding.isPrivate() ? MethodHandleRefKindInvokeSpecial : MethodHandleRefKindInvokeInterface
+		return literalIndexForMethodHandle(methodHandleReferenceKind(binding), binding.declaringClass, binding.selector, binding.signature(), binding.declaringClass.isInterface());
+	}
+
+	/**
+	 * Answers the reference kind of the method handle of the given method.
+	 */
+	public static int methodHandleReferenceKind(MethodBinding binding) {
+		return binding.declaringClass.isInterface()
+			? binding.isStatic() ? MethodHandleRefKindInvokeStatic : binding.isPrivate() ? MethodHandleRefKindInvokeSpecial : MethodHandleRefKindInvokeInterface
 			: binding.isConstructor() ? MethodHandleRefKindNewInvokeSpecial
 			: binding.isStatic() ? MethodHandleRefKindInvokeStatic
 			: binding.isPrivate() ? MethodHandleRefKindInvokeSpecial
 			: MethodHandleRefKindInvokeVirtual;
-
-		return literalIndexForMethodHandle(referenceKind, binding.declaringClass, binding.selector, binding.signature(), isInterface);
 	}
 
 	public int literalIndexForMethodHandle(int referenceKind, TypeBinding declaringClass, char[] selector, char[] signature, boolean isInterface) {

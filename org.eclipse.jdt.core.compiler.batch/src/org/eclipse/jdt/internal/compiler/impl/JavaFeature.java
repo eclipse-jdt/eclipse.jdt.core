@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2020, 2024 IBM Corporation and others.
+ * Copyright (c) 2020, 2025 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License v1.0
  * which accompanies this distribution, and is available at
@@ -12,6 +12,7 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.impl;
 
+import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.lookup.TypeConstants;
 import org.eclipse.jdt.internal.compiler.util.Messages;
@@ -55,7 +56,7 @@ public enum JavaFeature {
 
 	SEALED_CLASSES(ClassFileConstants.JDK17,
 			Messages.bind(Messages.sealed_types),
-			new char[][] {TypeConstants.SEALED, TypeConstants.PERMITS},
+			new char[][] {TypeConstants.SEALED, TypeConstants.NON_SEALED, TypeConstants.PERMITS},
 			false),
 	PATTERN_MATCHING_IN_SWITCH(ClassFileConstants.JDK21,
 			Messages.bind(Messages.pattern_matching_switch),
@@ -69,18 +70,51 @@ public enum JavaFeature {
 			Messages.bind(Messages.unnamed_patterns_and_vars),
 			new char[][] {},
 			false),
-	IMPLICIT_CLASSES_AND_INSTANCE_MAIN_METHODS(ClassFileConstants.JDK22,
-			Messages.bind(Messages.implicit_classes_and_instance_main_methods),
+	COMPACT_SOURCE_AND_INSTANCE_MAIN_METHODS(ClassFileConstants.JDK25,
+			Messages.bind(Messages.compact_source_and_instance_main_methods),
+			new char[][] {},
+			false),
+	/**
+	 * JEP 513.
+	 * As this feature graduated to a standard feature, we optimistically perform analysis using the
+	 * rules of this JEP even below 25. This is done so we can report when certain code will become
+	 * legal when adopting version 25.
+	 * <dl>
+	 * <dt>Initial check in ConstructorDeclaration.resolveStatements();
+	 * <dd>we always call enterEarlyConstructionContext() to enable many downstream analyses.<br>
+	 * Check actual support only when the feature is actually used.<br>
+	 * Similar for analyseCode() and generateCode().
+	 * <dt>Differentiate error messages based on enablement:
+	 * <dd><ul>
+	 * 	<li>AllocationExpression.checkEarlyConstructionContext()
+	 * 	<li>ExplicitConstructorCall.resolve(BlockScope)
+	 * 	<li>ThisReference.checkAccess(BlockScope, ReferenceBinding)
+	 * 	</ul>
+	 * <dt>Main checks during resolve: Reference.checkFieldAccessInEarlyConstructionContext()
+	 * <dd>applies all strategy variants from above
+	 * <dt>Individual exceptions from old rules
+	 * <dd><ul><li>MethodScope.findField()<li>Scope.getBinding(char[], int, InvocationSite, boolean)</ul>
+	 * <dt>Main code gen addition in TypeDeclaration.addSyntheticArgumentsBeyondEarlyConstructionContext()
+	 * <dd>Only if feature is actually supported, we will generate special synthetic args and fields<br>
+	 * Uses some feature-specific help from BlockScope.getEmulationPath()
+	 * </dl>
+	 */
+	FLEXIBLE_CONSTRUCTOR_BODIES(ClassFileConstants.JDK25,
+			Messages.bind(Messages.flexible_constructor_bodies),
+			new char[][] {},
+			false),
+	PRIMITIVES_IN_PATTERNS(ClassFileConstants.JDK27,
+			Messages.bind(Messages.primitives_in_patterns),
 			new char[][] {},
 			true),
-	STRING_TEMPLATES(ClassFileConstants.JDK22,
-			Messages.bind(Messages.string_templates),
-			new char[][] {},
-			true),
-	STATEMENTS_BEFORE_SUPER(ClassFileConstants.JDK22,
-			Messages.bind(Messages.statements_before_super),
-			new char[][] {},
-			true),
+	MODULE_IMPORTS(ClassFileConstants.JDK25,
+			Messages.bind(Messages.module_imports),
+			CharOperation.NO_CHAR_CHAR,
+			false),
+	MARKDOWN_COMMENTS(ClassFileConstants.JDK23,
+			Messages.bind(Messages.markdown_comments),
+			CharOperation.NO_CHAR_CHAR,
+			false),
     ;
 
 	final long compliance;
@@ -115,7 +149,9 @@ public enum JavaFeature {
 			return preview;
 		return this.getCompliance() <= CompilerOptions.versionToJdkLevel(comp);
 	}
-
+	public boolean matchesCompliance(CompilerOptions options) {
+		return this.compliance == options.complianceLevel;
+	}
 	JavaFeature(long compliance, String name, char[][] restrictedKeywords, boolean isPreview) {
         this.compliance = compliance;
         this.name = name;

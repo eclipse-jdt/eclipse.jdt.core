@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2019, 2024 IBM Corporation and others.
+ * Copyright (c) 2019, 2025 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License v1.0
  * which accompanies this distribution, and is available at
@@ -15,7 +15,8 @@ package org.eclipse.jdt.core.tests.compiler.regression;
 import java.io.File;
 import java.io.IOException;
 import java.util.Map;
-
+import junit.framework.Test;
+import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.ToolFactory;
 import org.eclipse.jdt.core.tests.util.Util;
 import org.eclipse.jdt.core.util.ClassFileBytesDisassembler;
@@ -23,14 +24,12 @@ import org.eclipse.jdt.core.util.ClassFormatException;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 
-import junit.framework.Test;
-
 public class RecordsRestrictedClassTest extends AbstractRegressionTest {
 
 	static {
 //		TESTS_NUMBERS = new int [] { 40 };
 //		TESTS_RANGE = new int[] { 1, -1 };
-//		TESTS_NAMES = new String[] { "testIssue1641"};
+//		TESTS_NAMES = new String[] { "testBug3504_1"};
 	}
 
 	public static Class<?> testClass() {
@@ -46,22 +45,7 @@ public class RecordsRestrictedClassTest extends AbstractRegressionTest {
 	// Enables the tests to run individually
 	protected Map<String, String> getCompilerOptions() {
 		Map<String, String> defaultOptions = super.getCompilerOptions();
-		defaultOptions.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_16);
-		defaultOptions.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_16);
-		defaultOptions.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_16);
-		defaultOptions.put(CompilerOptions.OPTION_ReportPreviewFeatures, CompilerOptions.IGNORE);
 		defaultOptions.put(CompilerOptions.OPTION_Store_Annotations, CompilerOptions.ENABLED);
-		return defaultOptions;
-	}
-	// Enables the tests to run individually
-	protected Map<String, String> getCompilerOptionsWithPreviewIfApplicable() {
-		Map<String, String> defaultOptions = super.getCompilerOptions();
-		defaultOptions.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_17);
-		defaultOptions.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_17);
-		defaultOptions.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_17);
-		defaultOptions.put(CompilerOptions.OPTION_ReportPreviewFeatures, CompilerOptions.IGNORE);
-		defaultOptions.put(CompilerOptions.OPTION_Store_Annotations, CompilerOptions.ENABLED);
-		defaultOptions.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 		return defaultOptions;
 	}
 
@@ -108,21 +92,6 @@ public class RecordsRestrictedClassTest extends AbstractRegressionTest {
 		runner.runWarningTest();
 	}
 
-	private static void verifyClassFile(String expectedOutput, String classFileName, int mode)
-			throws IOException, ClassFormatException {
-		File f = new File(OUTPUT_DIR + File.separator + classFileName);
-		byte[] classFileBytes = org.eclipse.jdt.internal.compiler.util.Util.getFileByteContent(f);
-		ClassFileBytesDisassembler disassembler = ToolFactory.createDefaultClassFileBytesDisassembler();
-		String result = disassembler.disassemble(classFileBytes, "\n", mode);
-		int index = result.indexOf(expectedOutput);
-		if (index == -1 || expectedOutput.length() == 0) {
-			System.out.println(Util.displayString(result, 3));
-			System.out.println("...");
-		}
-		if (index == -1) {
-			assertEquals("Wrong contents", expectedOutput, result);
-		}
-	}
 	private void verifyOutputNegative(String result, String expectedOutput) {
 		verifyOutput(result, expectedOutput, false);
 	}
@@ -603,11 +572,6 @@ public class RecordsRestrictedClassTest extends AbstractRegressionTest {
 			"	record Point(int myInt, int myZ, int myZ) implements I {\n" +
 			"	                                     ^^^\n" +
 			"Duplicate component myZ in record\n" +
-			"----------\n" +
-			"3. ERROR in X.java (at line 6)\n" +
-			"	record Point(int myInt, int myZ, int myZ) implements I {\n" +
-			"	                                     ^^^\n" +
-			"Duplicate parameter myZ\n" +
 			"----------\n");
 	}
 	public void testBug550750_026() {
@@ -641,18 +605,8 @@ public class RecordsRestrictedClassTest extends AbstractRegressionTest {
 			"----------\n" +
 			"3. ERROR in X.java (at line 6)\n" +
 			"	record Point(int myInt, int myInt, int myInt, int myZ) implements I {\n" +
-			"	                            ^^^^^\n" +
-			"Duplicate parameter myInt\n" +
-			"----------\n" +
-			"4. ERROR in X.java (at line 6)\n" +
-			"	record Point(int myInt, int myInt, int myInt, int myZ) implements I {\n" +
 			"	                                       ^^^^^\n" +
 			"Duplicate component myInt in record\n" +
-			"----------\n" +
-			"5. ERROR in X.java (at line 6)\n" +
-			"	record Point(int myInt, int myInt, int myInt, int myZ) implements I {\n" +
-			"	                                       ^^^^^\n" +
-			"Duplicate parameter myInt\n" +
 			"----------\n");
 	}
 	public void testBug550750_027() {
@@ -712,7 +666,7 @@ public class RecordsRestrictedClassTest extends AbstractRegressionTest {
 			"1. ERROR in X.java (at line 7)\n" +
 			"	int z;\n" +
 			"	    ^\n" +
-			"User declared non-static fields z are not permitted in a record\n" +
+			"Instance fields may not be declared in a record class\n" +
 			"----------\n");
 	}
 	public void testBug550750_029() {
@@ -734,7 +688,17 @@ public class RecordsRestrictedClassTest extends AbstractRegressionTest {
 						"interface I {}\n"
 				},
 			"----------\n" +
-			"1. ERROR in X.java (at line 11)\n" +
+			"1. ERROR in X.java (at line 8)\n" +
+			"	this.myInt = myInt;\n" +
+			"	^^^^^^^^^^\n" +
+			"Illegal explicit assignment of a final field myInt in compact constructor\n" +
+			"----------\n" +
+			"2. ERROR in X.java (at line 9)\n" +
+			"	this.myZ = myZ;\n" +
+			"	^^^^^^^^\n" +
+			"Illegal explicit assignment of a final field myZ in compact constructor\n" +
+			"----------\n" +
+			"3. ERROR in X.java (at line 11)\n" +
 			"	public native void foo();\n" +
 			"	                   ^^^^^\n" +
 			"Illegal modifier native for method foo; native methods are not allowed in record\n" +
@@ -946,7 +910,7 @@ public class RecordsRestrictedClassTest extends AbstractRegressionTest {
 			"1. ERROR in X.java (at line 7)\n" +
 			"	private int f;\n" +
 			"	            ^\n" +
-			"User declared non-static fields f are not permitted in a record\n" +
+			"Instance fields may not be declared in a record class\n" +
 			"----------\n");
 	}
 	public void testBug550750_041() {
@@ -1151,17 +1115,22 @@ public class RecordsRestrictedClassTest extends AbstractRegressionTest {
 						"interface I {}\n"
 				},
 			"----------\n" +
-			"1. ERROR in X.java (at line 8)\n" +
+			"1. ERROR in X.java (at line 7)\n" +
+			"	public Point {\n" +
+			"	       ^^^^^\n" +
+			"Duplicate method Point(Integer, int) in type Point\n" +
+			"----------\n" +
+			"2. ERROR in X.java (at line 8)\n" +
 			"	this.myInt = 0;\n" +
 			"	^^^^^^^^^^\n" +
 			"Illegal explicit assignment of a final field myInt in compact constructor\n" +
 			"----------\n" +
-			"2. ERROR in X.java (at line 9)\n" +
+			"3. ERROR in X.java (at line 9)\n" +
 			"	this.myZ = 0;\n" +
 			"	^^^^^^^^\n" +
 			"Illegal explicit assignment of a final field myZ in compact constructor\n" +
 			"----------\n" +
-			"3. ERROR in X.java (at line 11)\n" +
+			"4. ERROR in X.java (at line 11)\n" +
 			"	public Point(Integer myInt, int myZ) {\n" +
 			"	       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
 			"Duplicate method Point(Integer, int) in type Point\n" +
@@ -1339,7 +1308,7 @@ public class RecordsRestrictedClassTest extends AbstractRegressionTest {
 			"2. ERROR in X.java (at line 12)\n" +
 			"	public Point(Integer myInt) {}\n" +
 			"	       ^^^^^^^^^^^^^^^^^^^^\n" +
-			"A non-canonical constructor must start with an explicit invocation to a constructor\n" +
+			"A non-canonical constructor must invoke another constructor of the same class\n" +
 			"----------\n");
 	}
 	public void testBug553152_016() {
@@ -1639,7 +1608,7 @@ public void testBug558494_001() throws Exception {
 			"  \n" +
 			"// Component descriptor #6 I\n" +
 			"int heyPinkCity;\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug558494_002() throws Exception {
 	runConformTest(
@@ -1661,7 +1630,7 @@ public void testBug558494_002() throws Exception {
 	String expectedOutput = "Record: #Record\n" +
 			"Components:\n" +
 			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug558494_003() throws Exception {
 	runConformTest(
@@ -1681,7 +1650,7 @@ public void testBug558494_003() throws Exception {
 	String expectedOutput = "Record: #Record\n" +
 			"Components:\n" +
 			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Forts.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Forts.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug558494_004() throws Exception {
 	runConformTest(
@@ -1706,7 +1675,7 @@ public void testBug558494_004() throws Exception {
 			"int x;\n" +
 			"// Component descriptor #8 [Ljava/lang/String;\n" +
 			"java.lang.String[] wonders;\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Forts.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Forts.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug558764_001() {
 	runConformTest(
@@ -1828,7 +1797,7 @@ public void testBug559281_001() {
 			"1. ERROR in X.java (at line 1)\n" +
 			"	record X(void k) {}\n" +
 			"	              ^\n" +
-			"void is an invalid type for the component k of a record\n" +
+			"void is an invalid type for the variable k\n" +
 			"----------\n");
 }
 public void testBug559281_002() {
@@ -1880,11 +1849,6 @@ public void testBug559448_002() {
 			"	record Point(int... x, int y){\n" +
 			"	                    ^\n" +
 			"The variable argument type int of the record Point must be the last parameter\n" +
-			"----------\n" +
-			"2. ERROR in X.java (at line 6)\n" +
-			"	record Point(int... x, int y){\n" +
-			"	                    ^\n" +
-			"The variable argument type int of the method Point must be the last parameter\n" +
 			"----------\n");
 }
 public void testBug559448_003() {
@@ -1904,11 +1868,6 @@ public void testBug559448_003() {
 			"	record Point(int... x, int... y){\n" +
 			"	                    ^\n" +
 			"The variable argument type int of the record Point must be the last parameter\n" +
-			"----------\n" +
-			"2. ERROR in X.java (at line 6)\n" +
-			"	record Point(int... x, int... y){\n" +
-			"	                    ^\n" +
-			"The variable argument type int of the method Point must be the last parameter\n" +
 			"----------\n");
 }
 public void testBug559574_001() {
@@ -2117,7 +2076,7 @@ public void testBug560569_001() throws Exception {
 				"		#60 model;year\n" +
 				"		#62 REF_getField model:Ljava/lang/String;\n" +
 				"		#63 REF_getField year:I";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Car.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Car.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput = 			"  // Method descriptor #12 (Ljava/lang/String;I)V\n" +
 			"  // Stack: 2, Locals: 3\n" +
 			"  public Car(java.lang.String model, int year);\n" +
@@ -2141,7 +2100,7 @@ public void testBug560569_001() throws Exception {
 			"        mandated model\n" +
 			"        mandated year\n" +
 			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Car.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Car.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug560496_001() throws Exception {
 	runConformTest(
@@ -2157,9 +2116,11 @@ public void testBug560496_001() throws Exception {
 	 "0");
 	String expectedOutput =
 			"public final int hashCode();\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "R.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "R.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug560496_002() throws Exception {
+	if (this.complianceLevel < ClassFileConstants.JDK17)
+		return; // strictfp = nop
 	runConformTest(
 		new String[] {
 			"X.java",
@@ -2172,10 +2133,12 @@ public void testBug560496_002() throws Exception {
 		},
 	 "0");
 	String expectedOutput =
-			"public final strictfp int hashCode();\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "R.class", ClassFileBytesDisassembler.SYSTEM);
+			"public final int hashCode();\n";
+	verifyClassFile(expectedOutput, "R.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug560797_001() throws Exception {
+	if (this.complianceLevel < ClassFileConstants.JDK17)
+		return; // strictfp = nop
 	runConformTest(
 		new String[] {
 			"X.java",
@@ -2188,10 +2151,12 @@ public void testBug560797_001() throws Exception {
 		},
 	 "true");
 	String expectedOutput =
-			"public strictfp int x();\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "R.class", ClassFileBytesDisassembler.SYSTEM);
+			"public int x();\n";
+	verifyClassFile(expectedOutput, "R.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug560797_002() throws Exception {
+	if (this.complianceLevel < ClassFileConstants.JDK17)
+		return; // strictfp = nop
 	runConformTest(
 		new String[] {
 			"X.java",
@@ -2206,8 +2171,8 @@ public void testBug560797_002() throws Exception {
 		},
 	 "true");
 	String expectedOutput =
-			"public strictfp int x();\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "R.class", ClassFileBytesDisassembler.SYSTEM);
+			"public int x();\n";
+	verifyClassFile(expectedOutput, "R.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug560798_001() throws Exception {
 	runConformTest(
@@ -2438,51 +2403,19 @@ public void testBug558718_001() {
 		"----------\n" +
 		"1. ERROR in X.java (at line 1)\n" +
 		"	record R() {}\n" +
-		"	       ^\n" +
-		"The Java feature \'Records\' is only available with source level 16 and above\n" +
-		"----------\n",
-		null,
-		true,
-		options
-	);
-}
-@SuppressWarnings({ "unchecked", "rawtypes" })
-public void testBug558718_002() {
-	Map options = getCompilerOptions();
-	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_13);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
-	this.runNegativeTest(
-	new String[] {
-			"X.java",
-			"record R() {}\n",
-		},
+		"	^\n" +
+		"The Java feature 'Compact Source Files and Instance Main Methods' is only available with source level 25 and above\n" +
 		"----------\n" +
-				"1. ERROR in X.java (at line 1)\n" +
-				"	record R() {}\n" +
-				"	       ^\n" +
-				"The Java feature \'Records\' is only available with source level 16 and above\n" +
-				"----------\n",
-		null,
-		true,
-		options
-	);
-}
-@SuppressWarnings({ "unchecked", "rawtypes" })
-public void testBug558718_003() {
-	Map options = getCompilerOptions();
-	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_14);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
-	this.runNegativeTest(
-	new String[] {
-			"X.java",
-			"record R() {}\n",
-		},
-	"----------\n" +
-	"1. ERROR in X.java (at line 1)\n" +
-	"	record R() {}\n" +
-	"	       ^\n" +
-	"The Java feature \'Records\' is only available with source level 16 and above\n" +
-	"----------\n",
+		"2. ERROR in X.java (at line 1)\n" +
+		"	record R() {}\n" +
+		"	^^^^^^\n" +
+		"'record' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 16\n" +
+		"----------\n" +
+		"3. ERROR in X.java (at line 1)\n" +
+		"	record R() {}\n" +
+		"	^\n" +
+		"Implicitly declared class must have a candidate main method\n" +
+		"----------\n",
 		null,
 		true,
 		options
@@ -2502,7 +2435,7 @@ public void testBug56180_001() throws Exception {
 	 "R[]");
 	String expectedOutput =
 			" public final java.lang.String toString();\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "R.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "R.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug561528_001() {
 	runConformTest(
@@ -2567,7 +2500,7 @@ public void testBug561528_004() {
 			},
 		"0");
 }
-public void testBug561528_005() {
+public void testBug561528_005() { // https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3880 - second error is due to bad recovery
 	this.runNegativeTest(
 			new String[] {
 					"X.java",
@@ -2587,6 +2520,11 @@ public void testBug561528_005() {
 		"	record R <N extends Node<AB<CD<N>>>>> (N value){\n" +
 		"	                                ^^^\n" +
 		"Syntax error on token \">>>\", >> expected\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 12)\n" +
+		"	record R <N extends Node<AB<CD<N>>>>> (N value){\n" +
+		"	                                         ^^^^^\n" +
+		"Instance fields may not be declared in a record class\n" +
 		"----------\n",
 		null,
 		true
@@ -2610,32 +2548,30 @@ public void testBug561778_001() throws IOException, ClassFormatException {
 			},
 		"0");
 	String expectedOutput =
-			"  // Method descriptor #10 (Ljava/lang/Object;)V\n" +
+			"  // Method descriptor #32 (Ljava/lang/Object;)V\n" +
 			"  // Signature: (TT;)V\n" +
 			"  // Stack: 2, Locals: 2\n" +
 			"  public X(java.lang.Object value);\n" +
 			"     0  aload_0 [this]\n" +
-			"     1  invokespecial java.lang.Record() [13]\n" +
+			"     1  invokespecial java.lang.Record() [34]\n" +
 			"     4  aload_0 [this]\n" +
 			"     5  aload_1 [value]\n" +
-			"     6  putfield X.value : java.lang.Object [16]\n" +
+			"     6  putfield X.value : java.lang.Object [12]\n" +
 			"     9  return\n" +
 			"      Line numbers:\n" +
 			"        [pc: 0, line: 1]\n" +
-			"      Local variable table:\n" +
-			"        [pc: 0, pc: 10] local: this index: 0 type: X\n" +
-			"        [pc: 0, pc: 10] local: value index: 1 type: java.lang.Object\n" +
-			"      Local variable type table:\n" +
-			"        [pc: 0, pc: 10] local: this index: 0 type: X<T>\n" +
-			"        [pc: 0, pc: 10] local: value index: 1 type: T\n" +
 			"      Method Parameters:\n" +
 			"        value\n" +
-			"  \n" +
-			"  // Method descriptor #25 ()Ljava/lang/Object;\n" +
+			"\n";
+
+	verifyClassFile(expectedOutput, "X.class", ClassFileBytesDisassembler.SYSTEM);
+
+	expectedOutput =
+			"  // Method descriptor #9 ()Ljava/lang/Object;\n" +
 			"  // Signature: ()TT;\n" +
 			"  // Stack: 1, Locals: 1\n" +
 			"  public java.lang.Object value();\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "X.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "X.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug561778_002() throws IOException, ClassFormatException {
 	runConformTest(
@@ -2657,11 +2593,11 @@ public void testBug561778_002() throws IOException, ClassFormatException {
 			},
 		"0");
 	String expectedOutput =
-			"  // Method descriptor #25 ()LY;\n" +
+			"  // Method descriptor #9 ()LY;\n" +
 			"  // Signature: ()LY<TT;>;\n" +
 			"  // Stack: 1, Locals: 1\n" +
 			"  public Y value();\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "X.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "X.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug562219_001() {
 	runConformTest(
@@ -2671,7 +2607,6 @@ public void testBug562219_001() {
 				"       public static void main(String[] args) {\n"+
 				"               @SuppressWarnings(\"unused\")\n"+
 				"               class Y {\n"+
-				"                       @SuppressWarnings(\"preview\")\n"+
 				"                       class Z {\n"+
 				"                               record R() {\n"+
 				"                                       \n"+
@@ -2850,9 +2785,49 @@ public void testBug562439_001() throws IOException, ClassFormatException {
 			"// Component descriptor #6 I\n" +
 			"int myInt;\n" +
 			"  RuntimeInvisibleAnnotations: \n" +
-			"    #62 @RC(\n" +
+			"    #60 @RC(\n" +
 			"    )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+}
+public void testBug562439_001_1() throws IOException, ClassFormatException {
+	runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			import java.lang.annotation.Annotation;
+			import java.lang.annotation.ElementType;
+			import java.lang.annotation.Retention;
+			import java.lang.annotation.RetentionPolicy;
+			import java.lang.annotation.Target;
+			import java.lang.reflect.RecordComponent;
+
+			public class X {
+
+			  public static void main(String[] args){
+			      RecordComponent[] recordComponents = Point.class.getRecordComponents();
+			      if (recordComponents.length != 2)
+			    	 throw new AssertionError("Wrong number of components");
+			      Annotation[] annotations = recordComponents[0].getAnnotations();
+			      if (annotations.length != 1)
+			     	 throw new AssertionError("Wrong number of annotations");
+			      if (!annotations[0].toString().equals("@RC()"))
+			    	  throw new AssertionError("Wrong annotation " + annotations[0]);
+			      annotations = recordComponents[1].getAnnotations();
+			      if (annotations.length != 0)
+			     	 throw new AssertionError("Wrong number of annotations");
+		     	  System.out.println("All well!");
+		      }
+			}
+
+			record Point(@RC int myInt, char myChar) {
+			}
+
+			@Target({ElementType.RECORD_COMPONENT})
+			@Retention(RetentionPolicy.RUNTIME)
+			@interface RC {}
+			"""
+		},
+		"All well!");
 }
 public void testBug562439_002() throws IOException, ClassFormatException {
 	runConformTest(
@@ -2885,9 +2860,9 @@ public void testBug562439_002() throws IOException, ClassFormatException {
 			"// Component descriptor #6 I\n" +
 			"int myInt;\n" +
 			"  RuntimeVisibleAnnotations: \n" +
-			"    #62 @RC(\n" +
+			"    #60 @RC(\n" +
 			"    )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug562439_003() throws IOException, ClassFormatException {
 	runConformTest(
@@ -2915,7 +2890,7 @@ public void testBug562439_003() throws IOException, ClassFormatException {
 			"      #8 @RCF(\n" +
 			"      )\n" +
 			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"Record: #Record\n" +
 			"Components:\n" +
@@ -2925,7 +2900,7 @@ public void testBug562439_003() throws IOException, ClassFormatException {
 			"  RuntimeInvisibleAnnotations: \n" +
 			"    #8 @RCF(\n" +
 			"    )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug562439_004() throws IOException, ClassFormatException {
 	runConformTest(
@@ -2956,7 +2931,7 @@ public void testBug562439_004() throws IOException, ClassFormatException {
 			"      #8 @RCF(\n" +
 			"      )\n" +
 			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"Record: #Record\n" +
 			"Components:\n" +
@@ -2966,7 +2941,7 @@ public void testBug562439_004() throws IOException, ClassFormatException {
 			"  RuntimeVisibleAnnotations: \n" +
 			"    #8 @RCF(\n" +
 			"    )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug562439_005() throws IOException, ClassFormatException {
 	runConformTest(
@@ -2994,7 +2969,7 @@ public void testBug562439_005() throws IOException, ClassFormatException {
 			"      #8 @RF(\n" +
 			"      )\n" +
 			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"Record: #Record\n" +
 			"Components:\n" +
@@ -3003,7 +2978,7 @@ public void testBug562439_005() throws IOException, ClassFormatException {
 			"int myInt;\n" +
 			"// Component descriptor #10 C\n" +
 			"char myChar;\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug562439_006() throws IOException, ClassFormatException {
 	runConformTest(
@@ -3034,7 +3009,7 @@ public void testBug562439_006() throws IOException, ClassFormatException {
 			"      #8 @RF(\n" +
 			"      )\n" +
 			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"Record: #Record\n" +
 			"Components:\n" +
@@ -3043,7 +3018,7 @@ public void testBug562439_006() throws IOException, ClassFormatException {
 			"int myInt;\n" +
 			"// Component descriptor #10 C\n" +
 			"char myChar;\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug562439_007() throws IOException, ClassFormatException {
 	runConformTest(
@@ -3075,7 +3050,7 @@ public void testBug562439_007() throws IOException, ClassFormatException {
 			"        target type = 0x13 FIELD\n" +
 			"      )\n" +
 			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput = 			"Record: #Record\n" +
 			"Components:\n" +
 			"  \n" +
@@ -3088,7 +3063,7 @@ public void testBug562439_007() throws IOException, ClassFormatException {
 			"    #8 @RCFU(\n" +
 			"      target type = 0x13 FIELD\n" +
 			"    )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug562439_008() throws IOException, ClassFormatException {
 	runConformTest(
@@ -3124,7 +3099,7 @@ public void testBug562439_008() throws IOException, ClassFormatException {
 			"        target type = 0x13 FIELD\n" +
 			"      )\n" +
 			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"Record: #Record\n" +
 			"Components:\n" +
@@ -3138,7 +3113,7 @@ public void testBug562439_008() throws IOException, ClassFormatException {
 			"    #8 @RCFU(\n" +
 			"      target type = 0x13 FIELD\n" +
 			"    )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug562439_009() throws IOException, ClassFormatException {
 	runConformTest(
@@ -3161,19 +3136,19 @@ public void testBug562439_009() throws IOException, ClassFormatException {
 		},
 		"100");
 	String expectedOutput =
-			"  // Method descriptor #24 ()I\n" +
+			"  // Method descriptor #9 ()I\n" +
 			"  // Stack: 1, Locals: 1\n" +
 			"  public int myInt();\n" +
 			"    0  aload_0 [this]\n" +
-			"    1  getfield Point.myInt : int [15]\n" +
+			"    1  getfield Point.myInt : int [13]\n" +
 			"    4  ireturn\n" +
 			"      Line numbers:\n" +
 			"        [pc: 0, line: 11]\n" +
 			"    RuntimeInvisibleAnnotations: \n" +
-			"      #26 @RCM(\n" +
+			"      #11 @RCM(\n" +
 			"      )\n" +
 			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"Record: #Record\n" +
 			"Components:\n" +
@@ -3181,11 +3156,11 @@ public void testBug562439_009() throws IOException, ClassFormatException {
 			"// Component descriptor #6 I\n" +
 			"int myInt;\n" +
 			"  RuntimeInvisibleAnnotations: \n" +
-			"    #26 @RCM(\n" +
+			"    #11 @RCM(\n" +
 			"    )\n" +
 			"// Component descriptor #8 C\n" +
 			"char myChar;\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug562439_010() throws IOException, ClassFormatException {
 	runConformTest(
@@ -3213,14 +3188,14 @@ public void testBug562439_010() throws IOException, ClassFormatException {
 	String expectedOutput =
 			"  public int myInt();\n" +
 			"    0  aload_0 [this]\n" +
-			"    1  getfield Point.myInt : int [15]\n" +
+			"    1  getfield Point.myInt : int [13]\n" +
 			"    4  ireturn\n" +
 			"      Line numbers:\n" +
 			"        [pc: 0, line: 13]\n" +
 			"    RuntimeVisibleAnnotations: \n" +
-			"      #26 @RCM(\n" +
+			"      #11 @RCM(\n" +
 			"      )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"Record: #Record\n" +
 			"Components:\n" +
@@ -3228,11 +3203,11 @@ public void testBug562439_010() throws IOException, ClassFormatException {
 			"// Component descriptor #6 I\n" +
 			"int myInt;\n" +
 			"  RuntimeVisibleAnnotations: \n" +
-			"    #26 @RCM(\n" +
+			"    #11 @RCM(\n" +
 			"    )\n" +
 			"// Component descriptor #8 C\n" +
 			"char myChar;\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug562439_011() throws IOException, ClassFormatException {
 	runConformTest(
@@ -3255,19 +3230,19 @@ public void testBug562439_011() throws IOException, ClassFormatException {
 		},
 		"100");
 	String expectedOutput =
-			"  // Method descriptor #24 ()I\n" +
+			"  // Method descriptor #9 ()I\n" +
 			"  // Stack: 1, Locals: 1\n" +
 			"  public int myInt();\n" +
 			"    0  aload_0 [this]\n" +
-			"    1  getfield Point.myInt : int [15]\n" +
+			"    1  getfield Point.myInt : int [13]\n" +
 			"    4  ireturn\n" +
 			"      Line numbers:\n" +
 			"        [pc: 0, line: 11]\n" +
 			"    RuntimeInvisibleAnnotations: \n" +
-			"      #26 @M(\n" +
+			"      #11 @M(\n" +
 			"      )\n" +
 			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"Record: #Record\n" +
 			"Components:\n" +
@@ -3276,7 +3251,7 @@ public void testBug562439_011() throws IOException, ClassFormatException {
 			"int myInt;\n" +
 			"// Component descriptor #8 C\n" +
 			"char myChar;\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug562439_012() throws IOException, ClassFormatException {
 	runConformTest(
@@ -3304,14 +3279,14 @@ public void testBug562439_012() throws IOException, ClassFormatException {
 	String expectedOutput =
 			"  public int myInt();\n" +
 			"    0  aload_0 [this]\n" +
-			"    1  getfield Point.myInt : int [15]\n" +
+			"    1  getfield Point.myInt : int [13]\n" +
 			"    4  ireturn\n" +
 			"      Line numbers:\n" +
 			"        [pc: 0, line: 13]\n" +
 			"    RuntimeVisibleAnnotations: \n" +
-			"      #26 @M(\n" +
+			"      #11 @M(\n" +
 			"      )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"Record: #Record\n" +
 			"Components:\n" +
@@ -3320,7 +3295,7 @@ public void testBug562439_012() throws IOException, ClassFormatException {
 			"int myInt;\n" +
 			"// Component descriptor #8 C\n" +
 			"char myChar;\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug562439_013() throws IOException, ClassFormatException {
 	runConformTest(
@@ -3350,13 +3325,13 @@ public void testBug562439_013() throws IOException, ClassFormatException {
 			"        target type = 0x13 FIELD\n" +
 			"      )\n" +
 			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
-			"  // Method descriptor #26 ()I\n" +
+			"  // Method descriptor #11 ()I\n" +
 			"  // Stack: 1, Locals: 1\n" +
 			"  public int myInt();\n" +
 			"    0  aload_0 [this]\n" +
-			"    1  getfield Point.myInt : int [17]\n" +
+			"    1  getfield Point.myInt : int [14]\n" +
 			"    4  ireturn\n" +
 			"      Line numbers:\n" +
 			"        [pc: 0, line: 11]\n" +
@@ -3368,7 +3343,7 @@ public void testBug562439_013() throws IOException, ClassFormatException {
 			"        target type = 0x14 METHOD_RETURN\n" +
 			"      )\n" +
 			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"// Component descriptor #6 I\n" +
 			"int myInt;\n" +
@@ -3379,7 +3354,7 @@ public void testBug562439_013() throws IOException, ClassFormatException {
 			"    #8 @RCMU(\n" +
 			"      target type = 0x13 FIELD\n" +
 			"    )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug562439_014() throws IOException, ClassFormatException {
 	runConformTest(
@@ -3412,20 +3387,20 @@ public void testBug562439_014() throws IOException, ClassFormatException {
 			"        target type = 0x13 FIELD\n" +
 			"      )\n" +
 			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
-			"  // Method descriptor #26 ()I\n" +
+			"  // Method descriptor #11 ()I\n" +
 			"  // Stack: 1, Locals: 1\n" +
 			"  public int myInt();\n" +
 			"    0  aload_0 [this]\n" +
-			"    1  getfield Point.myInt : int [17]\n" +
+			"    1  getfield Point.myInt : int [14]\n" +
 			"    4  ireturn\n" +
 			"      Line numbers:\n" +
 			"        [pc: 0, line: 13]\n" +
 			"    RuntimeVisibleAnnotations: \n" +
 			"      #8 @RCMU(\n" +
 			"      )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"Record: #Record\n" +
 			"Components:\n" +
@@ -3439,7 +3414,7 @@ public void testBug562439_014() throws IOException, ClassFormatException {
 			"    #8 @RCMU(\n" +
 			"      target type = 0x13 FIELD\n" +
 			"    )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug562439_015() throws IOException, ClassFormatException {
 	runConformTest(
@@ -3470,13 +3445,13 @@ public void testBug562439_015() throws IOException, ClassFormatException {
 			"        target type = 0x13 FIELD\n" +
 			"      )\n" +
 			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
-			"  // Method descriptor #26 ()I\n" +
+			"  // Method descriptor #11 ()I\n" +
 			"  // Stack: 1, Locals: 1\n" +
 			"  public int myInt();\n" +
 			"    0  aload_0 [this]\n" +
-			"    1  getfield Point.myInt : int [17]\n" +
+			"    1  getfield Point.myInt : int [13]\n" +
 			"    4  ireturn\n" +
 			"      Line numbers:\n" +
 			"        [pc: 0, line: 11]\n" +
@@ -3485,7 +3460,7 @@ public void testBug562439_015() throws IOException, ClassFormatException {
 			"        target type = 0x14 METHOD_RETURN\n" +
 			"      )\n" +
 			"  ";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"Record: #Record\n" +
 			"Components:\n" +
@@ -3496,24 +3471,20 @@ public void testBug562439_015() throws IOException, ClassFormatException {
 			"    #8 @T(\n" +
 			"      target type = 0x13 FIELD\n" +
 			"    )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"  Point(int myInt, char myChar);\n" +
 			"     0  aload_0 [this]\n" +
-			"     1  invokespecial java.lang.Record() [14]\n" +
+			"     1  invokespecial java.lang.Record() [36]\n" +
 			"     4  aload_0 [this]\n" +
 			"     5  iload_1 [myInt]\n" +
-			"     6  putfield Point.myInt : int [17]\n" +
+			"     6  putfield Point.myInt : int [13]\n" +
 			"     9  aload_0 [this]\n" +
 			"    10  iload_2 [myChar]\n" +
-			"    11  putfield Point.myChar : char [19]\n" +
+			"    11  putfield Point.myChar : char [18]\n" +
 			"    14  return\n" +
 			"      Line numbers:\n" +
-			"        [pc: 0, line: 11]\n" +
-			"      Local variable table:\n" +
-			"        [pc: 0, pc: 15] local: this index: 0 type: Point\n" +
-			"        [pc: 0, pc: 15] local: myInt index: 1 type: int\n" +
-			"        [pc: 0, pc: 15] local: myChar index: 2 type: char\n" +
+			"        [pc: 0, line: 1]\n" +
 			"      Method Parameters:\n" +
 			"        myInt\n" +
 			"        myChar\n" +
@@ -3522,7 +3493,7 @@ public void testBug562439_015() throws IOException, ClassFormatException {
 			"        target type = 0x16 METHOD_FORMAL_PARAMETER\n" +
 			"        method parameter index = 0\n" +
 			"      )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug562439_016() throws IOException, ClassFormatException {
 	runConformTest(
@@ -3556,11 +3527,11 @@ public void testBug562439_016() throws IOException, ClassFormatException {
 			"        target type = 0x13 FIELD\n" +
 			"      )\n" +
 			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"  public int myInt();\n" +
 			"    0  aload_0 [this]\n" +
-			"    1  getfield Point.myInt : int [17]\n" +
+			"    1  getfield Point.myInt : int [13]\n" +
 			"    4  ireturn\n" +
 			"      Line numbers:\n" +
 			"        [pc: 0, line: 13]\n" +
@@ -3569,7 +3540,7 @@ public void testBug562439_016() throws IOException, ClassFormatException {
 			"        target type = 0x14 METHOD_RETURN\n" +
 			"      )\n" +
 			"  ";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"Record: #Record\n" +
 			"Components:\n" +
@@ -3580,24 +3551,20 @@ public void testBug562439_016() throws IOException, ClassFormatException {
 			"    #8 @T(\n" +
 			"      target type = 0x13 FIELD\n" +
 			"    )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"  Point(int myInt, char myChar);\n" +
 			"     0  aload_0 [this]\n" +
-			"     1  invokespecial java.lang.Record() [14]\n" +
+			"     1  invokespecial java.lang.Record() [36]\n" +
 			"     4  aload_0 [this]\n" +
 			"     5  iload_1 [myInt]\n" +
-			"     6  putfield Point.myInt : int [17]\n" +
+			"     6  putfield Point.myInt : int [13]\n" +
 			"     9  aload_0 [this]\n" +
 			"    10  iload_2 [myChar]\n" +
-			"    11  putfield Point.myChar : char [19]\n" +
+			"    11  putfield Point.myChar : char [18]\n" +
 			"    14  return\n" +
 			"      Line numbers:\n" +
-			"        [pc: 0, line: 13]\n" +
-			"      Local variable table:\n" +
-			"        [pc: 0, pc: 15] local: this index: 0 type: Point\n" +
-			"        [pc: 0, pc: 15] local: myInt index: 1 type: int\n" +
-			"        [pc: 0, pc: 15] local: myChar index: 2 type: char\n" +
+			"        [pc: 0, line: 1]\n" +
 			"      Method Parameters:\n" +
 			"        myInt\n" +
 			"        myChar\n" +
@@ -3606,8 +3573,8 @@ public void testBug562439_016() throws IOException, ClassFormatException {
 			"        target type = 0x16 METHOD_FORMAL_PARAMETER\n" +
 			"        method parameter index = 0\n" +
 			"      )\n" +
-			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+			"\n";
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug562439_017() throws IOException, ClassFormatException {
 	runConformTest(
@@ -3632,30 +3599,26 @@ public void testBug562439_017() throws IOException, ClassFormatException {
 	String expectedOutput =
 			"  Point(int myInt, char myChar);\n" +
 			"     0  aload_0 [this]\n" +
-			"     1  invokespecial java.lang.Record() [14]\n" +
+			"     1  invokespecial java.lang.Record() [36]\n" +
 			"     4  aload_0 [this]\n" +
 			"     5  iload_1 [myInt]\n" +
-			"     6  putfield Point.myInt : int [17]\n" +
+			"     6  putfield Point.myInt : int [11]\n" +
 			"     9  aload_0 [this]\n" +
 			"    10  iload_2 [myChar]\n" +
-			"    11  putfield Point.myChar : char [19]\n" +
+			"    11  putfield Point.myChar : char [16]\n" +
 			"    14  return\n" +
 			"      Line numbers:\n" +
-			"        [pc: 0, line: 11]\n" +
-			"      Local variable table:\n" +
-			"        [pc: 0, pc: 15] local: this index: 0 type: Point\n" +
-			"        [pc: 0, pc: 15] local: myInt index: 1 type: int\n" +
-			"        [pc: 0, pc: 15] local: myChar index: 2 type: char\n" +
+			"        [pc: 0, line: 1]\n" +
 			"      Method Parameters:\n" +
 			"        myInt\n" +
 			"        myChar\n" +
 			"    RuntimeInvisibleParameterAnnotations: \n" +
 			"      Number of annotations for parameter 0: 1\n" +
-			"        #12 @RCP(\n" +
+			"        #35 @RCP(\n" +
 			"        )\n" +
 			"      Number of annotations for parameter 1: 0\n" +
-			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+			"\n";
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"Record: #Record\n" +
 			"Components:\n" +
@@ -3663,9 +3626,9 @@ public void testBug562439_017() throws IOException, ClassFormatException {
 			"// Component descriptor #6 I\n" +
 			"int myInt;\n" +
 			"  RuntimeInvisibleAnnotations: \n" +
-			"    #12 @RCP(\n" +
+			"    #35 @RCP(\n" +
 			"    )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug562439_018() throws IOException, ClassFormatException {
 	runConformTest(
@@ -3693,30 +3656,26 @@ public void testBug562439_018() throws IOException, ClassFormatException {
 	String expectedOutput =
 			"  Point(int myInt, char myChar);\n" +
 			"     0  aload_0 [this]\n" +
-			"     1  invokespecial java.lang.Record() [14]\n" +
+			"     1  invokespecial java.lang.Record() [36]\n" +
 			"     4  aload_0 [this]\n" +
 			"     5  iload_1 [myInt]\n" +
-			"     6  putfield Point.myInt : int [17]\n" +
+			"     6  putfield Point.myInt : int [11]\n" +
 			"     9  aload_0 [this]\n" +
 			"    10  iload_2 [myChar]\n" +
-			"    11  putfield Point.myChar : char [19]\n" +
+			"    11  putfield Point.myChar : char [16]\n" +
 			"    14  return\n" +
 			"      Line numbers:\n" +
-			"        [pc: 0, line: 13]\n" +
-			"      Local variable table:\n" +
-			"        [pc: 0, pc: 15] local: this index: 0 type: Point\n" +
-			"        [pc: 0, pc: 15] local: myInt index: 1 type: int\n" +
-			"        [pc: 0, pc: 15] local: myChar index: 2 type: char\n" +
+			"        [pc: 0, line: 1]\n" +
 			"      Method Parameters:\n" +
 			"        myInt\n" +
 			"        myChar\n" +
 			"    RuntimeVisibleParameterAnnotations: \n" +
 			"      Number of annotations for parameter 0: 1\n" +
-			"        #12 @RCP(\n" +
+			"        #35 @RCP(\n" +
 			"        )\n" +
 			"      Number of annotations for parameter 1: 0\n" +
-			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+			"\n";
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"Record: #Record\n" +
 			"Components:\n" +
@@ -3724,9 +3683,9 @@ public void testBug562439_018() throws IOException, ClassFormatException {
 			"// Component descriptor #6 I\n" +
 			"int myInt;\n" +
 			"  RuntimeVisibleAnnotations: \n" +
-			"    #12 @RCP(\n" +
+			"    #35 @RCP(\n" +
 			"    )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug562439_019() throws IOException, ClassFormatException {
 	runConformTest(
@@ -3754,24 +3713,20 @@ public void testBug562439_019() throws IOException, ClassFormatException {
 			"      #8 @Annot(\n" +
 			"      )\n" +
 			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"  Point(int myInt, char myChar);\n" +
 			"     0  aload_0 [this]\n" +
-			"     1  invokespecial java.lang.Record() [15]\n" +
+			"     1  invokespecial java.lang.Record() [37]\n" +
 			"     4  aload_0 [this]\n" +
 			"     5  iload_1 [myInt]\n" +
-			"     6  putfield Point.myInt : int [18]\n" +
+			"     6  putfield Point.myInt : int [13]\n" +
 			"     9  aload_0 [this]\n" +
 			"    10  iload_2 [myChar]\n" +
-			"    11  putfield Point.myChar : char [20]\n" +
+			"    11  putfield Point.myChar : char [18]\n" +
 			"    14  return\n" +
 			"      Line numbers:\n" +
-			"        [pc: 0, line: 11]\n" +
-			"      Local variable table:\n" +
-			"        [pc: 0, pc: 15] local: this index: 0 type: Point\n" +
-			"        [pc: 0, pc: 15] local: myInt index: 1 type: int\n" +
-			"        [pc: 0, pc: 15] local: myChar index: 2 type: char\n" +
+			"        [pc: 0, line: 1]\n" +
 			"      Method Parameters:\n" +
 			"        myInt\n" +
 			"        myChar\n" +
@@ -3780,21 +3735,21 @@ public void testBug562439_019() throws IOException, ClassFormatException {
 			"        #8 @Annot(\n" +
 			"        )\n" +
 			"      Number of annotations for parameter 1: 0\n" +
-			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+			"\n";
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
-			"  // Method descriptor #27 ()I\n" +
+			"  // Method descriptor #11 ()I\n" +
 			"  // Stack: 1, Locals: 1\n" +
 			"  public int myInt();\n" +
 			"    0  aload_0 [this]\n" +
-			"    1  getfield Point.myInt : int [18]\n" +
+			"    1  getfield Point.myInt : int [13]\n" +
 			"    4  ireturn\n" +
 			"      Line numbers:\n" +
 			"        [pc: 0, line: 11]\n" +
 			"    RuntimeInvisibleAnnotations: \n" +
 			"      #8 @Annot(\n" +
 			"      )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"Record: #Record\n" +
 			"Components:\n" +
@@ -3804,7 +3759,7 @@ public void testBug562439_019() throws IOException, ClassFormatException {
 			"  RuntimeInvisibleAnnotations: \n" +
 			"    #8 @Annot(\n" +
 			"    )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug562439_020() throws IOException, ClassFormatException {
 	runConformTest(
@@ -3832,30 +3787,26 @@ public void testBug562439_020() throws IOException, ClassFormatException {
 	String expectedOutput =
 			"  Point(int myInt, char myChar);\n" +
 			"     0  aload_0 [this]\n" +
-			"     1  invokespecial java.lang.Record() [14]\n" +
+			"     1  invokespecial java.lang.Record() [36]\n" +
 			"     4  aload_0 [this]\n" +
 			"     5  iload_1 [myInt]\n" +
-			"     6  putfield Point.myInt : int [17]\n" +
+			"     6  putfield Point.myInt : int [11]\n" +
 			"     9  aload_0 [this]\n" +
 			"    10  iload_2 [myChar]\n" +
-			"    11  putfield Point.myChar : char [19]\n" +
+			"    11  putfield Point.myChar : char [16]\n" +
 			"    14  return\n" +
 			"      Line numbers:\n" +
-			"        [pc: 0, line: 13]\n" +
-			"      Local variable table:\n" +
-			"        [pc: 0, pc: 15] local: this index: 0 type: Point\n" +
-			"        [pc: 0, pc: 15] local: myInt index: 1 type: int\n" +
-			"        [pc: 0, pc: 15] local: myChar index: 2 type: char\n" +
+			"        [pc: 0, line: 1]\n" +
 			"      Method Parameters:\n" +
 			"        myInt\n" +
 			"        myChar\n" +
 			"    RuntimeVisibleParameterAnnotations: \n" +
 			"      Number of annotations for parameter 0: 1\n" +
-			"        #12 @Annot(\n" +
+			"        #35 @Annot(\n" +
 			"        )\n" +
 			"      Number of annotations for parameter 1: 0\n" +
-			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+			"\n";
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput =
 			"Record: #Record\n" +
 			"Components:\n" +
@@ -3863,9 +3814,9 @@ public void testBug562439_020() throws IOException, ClassFormatException {
 			"// Component descriptor #6 I\n" +
 			"int myInt;\n" +
 			"  RuntimeVisibleAnnotations: \n" +
-			"    #12 @Annot(\n" +
+			"    #35 @Annot(\n" +
 			"    )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug563178_001() {
 	this.runNegativeTest(
@@ -4403,18 +4354,18 @@ public void testBug562637_001() {
 				},
 				"");
 		String expectedOutput =
-				"  // Method descriptor #26 ()I\n" +
+				"  // Method descriptor #11 ()I\n" +
 				"  // Stack: 1, Locals: 1\n" +
 				"  public int myInt();\n" +
 				"    0  aload_0 [this]\n" +
-				"    1  getfield Point.myInt : int [17]\n" +
+				"    1  getfield Point.myInt : int [13]\n" +
 				"    4  ireturn\n" +
 				"      Line numbers:\n" +
 				"        [pc: 0, line: 8]\n" +
 				"      Local variable table:\n" +
 				"        [pc: 0, pc: 5] local: this index: 0 type: Point\n" +
 				"  \n";
-		RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+		verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	}
 	public void testBug563181_02() throws IOException, ClassFormatException {
 		runConformTest(
@@ -4435,11 +4386,11 @@ public void testBug562637_001() {
 				},
 				"");
 		String expectedOutput =
-				"  // Method descriptor #26 ()I\n" +
+				"  // Method descriptor #11 ()I\n" +
 				"  // Stack: 1, Locals: 1\n" +
 				"  public int myInt();\n" +
 				"    0  aload_0 [this]\n" +
-				"    1  getfield Point.myInt : int [17]\n" +
+				"    1  getfield Point.myInt : int [14]\n" +
 				"    4  ireturn\n" +
 				"      Line numbers:\n" +
 				"        [pc: 0, line: 8]\n" +
@@ -4453,7 +4404,7 @@ public void testBug562637_001() {
 				"        target type = 0x14 METHOD_RETURN\n" +
 				"      )\n" +
 				"  \n";
-		RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+		verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	}
 	public void testBug563181_03() throws IOException, ClassFormatException {
 		runConformTest(
@@ -4473,23 +4424,23 @@ public void testBug562637_001() {
 				},
 				"");
 		String expectedOutput =
-				"  // Method descriptor #26 ()I\n" +
+				"  // Method descriptor #11 ()I\n" +
 				"  // Stack: 1, Locals: 1\n" +
 				"  public int myInt();\n" +
 				"    0  aload_0 [this]\n" +
-				"    1  getfield Point.myInt : int [17]\n" +
+				"    1  getfield Point.myInt : int [15]\n" +
 				"    4  ireturn\n" +
 				"      Line numbers:\n" +
 				"        [pc: 0, line: 5]\n" +
 				"    RuntimeVisibleAnnotations: \n" +
-				"      #28 @SimpleAnnot(\n" +
+				"      #13 @SimpleAnnot(\n" +
 				"      )\n" +
 				"    RuntimeVisibleTypeAnnotations: \n" +
 				"      #8 @TypeAnnot(\n" +
 				"        target type = 0x14 METHOD_RETURN\n" +
 				"      )\n" +
 				"  \n";
-		RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+		verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	}
 	public void testBug563181_04() throws IOException, ClassFormatException {
 		runConformTest(
@@ -4513,25 +4464,25 @@ public void testBug562637_001() {
 				},
 				"");
 		String expectedOutput =
-				" // Method descriptor #26 ()I\n" +
+				" // Method descriptor #11 ()I\n" +
 				"  // Stack: 1, Locals: 1\n" +
 				"  public int myInt();\n" +
 				"    0  aload_0 [this]\n" +
-				"    1  getfield Point.myInt : int [17]\n" +
+				"    1  getfield Point.myInt : int [15]\n" +
 				"    4  ireturn\n" +
 				"      Line numbers:\n" +
 				"        [pc: 0, line: 7]\n" +
 				"      Local variable table:\n" +
 				"        [pc: 0, pc: 5] local: this index: 0 type: Point\n" +
 				"    RuntimeVisibleAnnotations: \n" +
-				"      #28 @SimpleAnnot(\n" +
+				"      #13 @SimpleAnnot(\n" +
 				"      )\n" +
 				"    RuntimeVisibleTypeAnnotations: \n" +
 				"      #8 @TypeAnnot(\n" +
 				"        target type = 0x14 METHOD_RETURN\n" +
 				"      )\n" +
 				"  \n";
-		RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+		verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
 	}
 	public void testBug565104_001() throws IOException, ClassFormatException {
 		runConformTest(
@@ -4547,7 +4498,7 @@ public void testBug562637_001() {
 				"  // Stack: 1, Locals: 1\n" +
 				"  public X$R();\n" +
 				"    0  aload_0 [this]\n";
-		RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "X$R.class", ClassFileBytesDisassembler.SYSTEM);
+		verifyClassFile(expectedOutput, "X$R.class", ClassFileBytesDisassembler.SYSTEM);
 	}
 	public void testBug565104_002() throws IOException, ClassFormatException {
 		runConformTest(
@@ -4563,7 +4514,7 @@ public void testBug562637_001() {
 				"  // Stack: 1, Locals: 1\n" +
 				"  X$R();\n" +
 				"    0  aload_0 [this]\n";
-		RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "X$R.class", ClassFileBytesDisassembler.SYSTEM);
+		verifyClassFile(expectedOutput, "X$R.class", ClassFileBytesDisassembler.SYSTEM);
 	}
 	public void testBug565104_003() throws IOException, ClassFormatException {
 		runConformTest(
@@ -4579,7 +4530,7 @@ public void testBug562637_001() {
 				"  // Stack: 1, Locals: 1\n" +
 				"  protected X$R();\n" +
 				"    0  aload_0 [this]\n";
-		RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "X$R.class", ClassFileBytesDisassembler.SYSTEM);
+		verifyClassFile(expectedOutput, "X$R.class", ClassFileBytesDisassembler.SYSTEM);
 	}
 	public void testBug565104_004() throws IOException, ClassFormatException {
 		runConformTest(
@@ -4595,7 +4546,7 @@ public void testBug562637_001() {
 				"  // Stack: 1, Locals: 1\n" +
 				"  private X$R();\n" +
 				"    0  aload_0 [this]\n";
-		RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "X$R.class", ClassFileBytesDisassembler.SYSTEM);
+		verifyClassFile(expectedOutput, "X$R.class", ClassFileBytesDisassembler.SYSTEM);
 	}
 	public void testBug564146_001() {
 		this.runNegativeTest(
@@ -4611,7 +4562,7 @@ public void testBug562637_001() {
 			"1. ERROR in X.java (at line 2)\n" +
 			"	public X() {\n" +
 			"	       ^^^\n" +
-			"A non-canonical constructor must start with an explicit invocation to a constructor\n" +
+			"A non-canonical constructor must invoke another constructor of the same class\n" +
 			"----------\n");
 	}
 	public void testBug564146_002() {
@@ -4626,10 +4577,10 @@ public void testBug562637_001() {
 				"}",
 			},
 			"----------\n" +
-			"1. ERROR in X.java (at line 2)\n" +
-			"	public X() {\n" +
-			"	       ^^^\n" +
-			"A non-canonical constructor must start with an explicit invocation to a constructor\n" +
+			"1. ERROR in X.java (at line 3)\n" +
+			"	super();\n" +
+			"	^^^^^^^^\n" +
+			"A non-canonical constructor must invoke another constructor of the same class\n" +
 			"----------\n");
 	}
 	public void testBug564146_003() {
@@ -4688,13 +4639,12 @@ public void testBug562637_001() {
 				"X.java",
 				"public record X() {\n"+
 				" public X() {\n"+
-				"   System.out.println(10);\n"+
 				"   this(10);\n"+
 				" }\n"+
 				"}",
 			},
 			"----------\n" +
-			"1. ERROR in X.java (at line 4)\n" +
+			"1. ERROR in X.java (at line 3)\n" +
 			"	this(10);\n" +
 			"	^^^^^^^^^\n" +
 			"The body of a canonical constructor must not contain an explicit constructor call\n" +
@@ -5111,10 +5061,15 @@ public void testBug564672_019() {
 		"----------\n" +
 		"2. ERROR in X.java (at line 3)\n" +
 		"	record r=new record(i,j);\n" +
+		"	       ^\n" +
+		"Instance fields may not be declared in a record class\n" +
+		"----------\n" +
+		"3. ERROR in X.java (at line 3)\n" +
+		"	record r=new record(i,j);\n" +
 		"	             ^^^^^^\n" +
 		"\'record\' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 16\n" +
 		"----------\n" +
-		"3. ERROR in X.java (at line 4)\n" +
+		"4. ERROR in X.java (at line 4)\n" +
 		"	return r;\n" +
 		"	^^^^^^\n" +
 		"Syntax error on token \"return\", byte expected\n" +
@@ -5148,14 +5103,19 @@ public void testBug564672_020() {
 		"----------\n" +
 		"3. ERROR in X.java (at line 4)\n" +
 		"	record r=new record();\n" +
+		"	       ^\n" +
+		"Instance fields may not be declared in a record class\n" +
+		"----------\n" +
+		"4. ERROR in X.java (at line 4)\n" +
+		"	record r=new record();\n" +
 		"	             ^^^^^^\n" +
 		"\'record\' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 16\n" +
 		"----------\n" +
-		"4. ERROR in X.java (at line 5)\n" +
+		"5. ERROR in X.java (at line 5)\n" +
 		"	return r;\n" +
 		"	^^^^^^\n" +
 		"Syntax error on token \"return\", byte expected\n" +
-			"----------\n");
+		"----------\n");
 }
 public void testBug564672_021() {
 	this.runConformTest(
@@ -5657,11 +5617,6 @@ public void testBug564672_042() {
 		"----------\n" +
 		"1. ERROR in X.java (at line 1)\n" +
 		"	record Point(record x, int i) { }\n" +
-		"	^\n" +
-		"record cannot be resolved to a type\n" +
-		"----------\n" +
-		"2. ERROR in X.java (at line 1)\n" +
-		"	record Point(record x, int i) { }\n" +
 		"	             ^^^^^^\n" +
 		"\'record\' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 16\n" +
 		"----------\n");
@@ -5963,7 +5918,6 @@ public void testBug564672b_001() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -5978,10 +5932,7 @@ public void testBug564672b_001() {
 		options
 	);
 }
-@SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_002() {
-	Map options = getCompilerOptions();
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runNegativeTest(
 		new String[] {
 			"X.java",
@@ -5998,9 +5949,7 @@ public void testBug564672b_002() {
 		"\'record\' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 16\n" +
 		"----------\n",
 		null,
-		true,
-		options
-	);
+		true);
 }
 @SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_003() {
@@ -6008,7 +5957,6 @@ public void testBug564672b_003() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6023,10 +5971,7 @@ public void testBug564672b_003() {
 		options
 	);
 }
-@SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_004() {
-	Map options = getCompilerOptions();
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runNegativeTest(
 		new String[] {
 			"X.java",
@@ -6043,9 +5988,7 @@ public void testBug564672b_004() {
 		"\'record\' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 16\n" +
 		"----------\n",
 		null,
-		true,
-		options
-	);
+		true);
 }
 @SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_005() {
@@ -6053,7 +5996,6 @@ public void testBug564672b_005() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6070,10 +6012,7 @@ public void testBug564672b_005() {
 		options
 	);
 }
-@SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_006() {
-	Map options = getCompilerOptions();
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runNegativeTest(
 		new String[] {
 			"X.java",
@@ -6092,9 +6031,7 @@ public void testBug564672b_006() {
 		"\'record\' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 16\n" +
 		"----------\n",
 		null,
-		true,
-		options
-	);
+		true);
 }
 @SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_007() {
@@ -6102,7 +6039,6 @@ public void testBug564672b_007() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6119,10 +6055,7 @@ public void testBug564672b_007() {
 		options
 	);
 }
-@SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_008() {
-	Map options = getCompilerOptions();
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runNegativeTest(
 		new String[] {
 			"X.java",
@@ -6141,9 +6074,7 @@ public void testBug564672b_008() {
 		"\'record\' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 16\n" +
 		"----------\n",
 		null,
-		true,
-		options
-	);
+		true);
 }
 @SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_009() {
@@ -6151,7 +6082,6 @@ public void testBug564672b_009() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6168,10 +6098,7 @@ public void testBug564672b_009() {
 		options
 	);
 }
-@SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_010() {
-	Map options = getCompilerOptions();
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runNegativeTest(
 		new String[] {
 			"X.java",
@@ -6190,9 +6117,7 @@ public void testBug564672b_010() {
 		"\'record\' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 16\n" +
 		"----------\n",
 		null,
-		true,
-		options
-	);
+		true);
 }
 @SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_011() {
@@ -6200,7 +6125,6 @@ public void testBug564672b_011() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6217,10 +6141,7 @@ public void testBug564672b_011() {
 		options
 	);
 }
-@SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_012() {
-	Map options = getCompilerOptions();
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runNegativeTest(
 		new String[] {
 			"X.java",
@@ -6239,9 +6160,7 @@ public void testBug564672b_012() {
 		"\'record\' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 16\n" +
 		"----------\n",
 		null,
-		true,
-		options
-	);
+		true);
 }
 @SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_013() {
@@ -6249,7 +6168,6 @@ public void testBug564672b_013() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6268,10 +6186,7 @@ public void testBug564672b_013() {
 		options
 	);
 }
-@SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_014() {
-	Map options = getCompilerOptions();
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runNegativeTest(
 		new String[] {
 			"X.java",
@@ -6287,9 +6202,7 @@ public void testBug564672b_014() {
 		"\'record\' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 16\n" +
 		"----------\n",
 		null,
-		true,
-		options
-	);
+		true);
 }
 @SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_015() {
@@ -6297,7 +6210,6 @@ public void testBug564672b_015() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6316,10 +6228,7 @@ public void testBug564672b_015() {
 		options
 	);
 }
-@SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_016() {
-	Map options = getCompilerOptions();
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runNegativeTest(
 		new String[] {
 			"X.java",
@@ -6335,9 +6244,7 @@ public void testBug564672b_016() {
 		"\'record\' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 16\n" +
 		"----------\n",
 		null,
-		true,
-		options
-	);
+		true);
 }
 @SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_017() {
@@ -6345,7 +6252,6 @@ public void testBug564672b_017() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6364,10 +6270,7 @@ public void testBug564672b_017() {
 		options
 	);
 }
-@SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_018() {
-	Map options = getCompilerOptions();
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runNegativeTest(
 		new String[] {
 			"X.java",
@@ -6383,14 +6286,9 @@ public void testBug564672b_018() {
 		"\'record\' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 16\n" +
 		"----------\n",
 		null,
-		true,
-		options
-	);
+		true);
 }
-@SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_019() {
-	Map options = getCompilerOptions();
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runNegativeTest(
 		new String[] {
 			"X.java",
@@ -6412,18 +6310,21 @@ public void testBug564672b_019() {
 		"----------\n" +
 		"2. ERROR in X.java (at line 3)\n" +
 		"	record r=new record(i,j);\n" +
+		"	       ^\n" +
+		"Instance fields may not be declared in a record class\n" +
+		"----------\n" +
+		"3. ERROR in X.java (at line 3)\n" +
+		"	record r=new record(i,j);\n" +
 		"	             ^^^^^^\n" +
 		"\'record\' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 16\n" +
 		"----------\n" +
-		"3. ERROR in X.java (at line 4)\n" +
+		"4. ERROR in X.java (at line 4)\n" +
 		"	return r;\n" +
 		"	^^^^^^\n" +
 		"Syntax error on token \"return\", byte expected\n" +
 		"----------\n",
 		null,
-		true,
-		options
-	);
+		true);
 }
 @SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_020() {
@@ -6431,7 +6332,6 @@ public void testBug564672b_020() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6458,7 +6358,6 @@ public void testBug564672b_021() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6483,7 +6382,6 @@ public void testBug564672b_022() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6511,7 +6409,6 @@ public void testBug564672b_023() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6535,7 +6432,6 @@ public void testBug564672b_024() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6565,7 +6461,6 @@ public void testBug564672b_025() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6588,7 +6483,6 @@ public void testBug564672b_026() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6611,7 +6505,6 @@ public void testBug564672b_027() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6633,7 +6526,6 @@ public void testBug564672b_028() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6662,7 +6554,6 @@ public void testBug564672b_029() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6687,7 +6578,6 @@ public void testBug564672b_030() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6710,7 +6600,6 @@ public void testBug564672b_031() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6728,10 +6617,7 @@ public void testBug564672b_031() {
 		options
 	);
 }
-@SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_032() {
-	Map options = getCompilerOptions();
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 			new String[] {
 				"X.java",
@@ -6747,9 +6633,7 @@ public void testBug564672b_032() {
 				"  }\n" +
 				"}\n",
 			},
-			"Hello, World!",
-			options
-		);
+			"Hello, World!");
 }
 @SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_033() {
@@ -6757,7 +6641,6 @@ public void testBug564672b_033() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6777,10 +6660,7 @@ public void testBug564672b_033() {
 		options
 	);
 }
-@SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_034() {
-	Map options = getCompilerOptions();
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6792,9 +6672,7 @@ public void testBug564672b_034() {
 			"}\n" +
 			"class Rec {}\n"
 		},
-		"0",
-		options
-	);
+		"0");
 }
 @SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_035() {
@@ -6802,7 +6680,6 @@ public void testBug564672b_035() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6845,7 +6722,6 @@ public void testBug564672b_036() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6887,7 +6763,6 @@ public void testBug564672b_037() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6919,7 +6794,6 @@ public void testBug564672b_038() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -6941,10 +6815,7 @@ public void testBug564672b_038() {
 		options
 	);
 }
-@SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_039() {
-	Map options = getCompilerOptions();
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runNegativeTest(
 		new String[] {
 			"X.java",
@@ -6968,9 +6839,7 @@ public void testBug564672b_039() {
 		"\'record\' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 16\n" +
 		"----------\n",
 		null,
-		true,
-		options
-	);
+		true);
 }
 @SuppressWarnings({ "rawtypes", "unchecked" })
 public void testBug564672b_040() {
@@ -6978,7 +6847,6 @@ public void testBug564672b_040() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -7006,7 +6874,6 @@ public void testBug564672b_041() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -7036,7 +6903,6 @@ public void testBug564672b_042() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -7063,7 +6929,6 @@ public void testBug564672b_043() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -7090,7 +6955,6 @@ public void testBug564672b_044() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -7124,7 +6988,6 @@ public void testBug564672b_045() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -7154,7 +7017,6 @@ public void testBug564672b_046() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -7176,7 +7038,6 @@ public void testBug564672b_047() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -7209,7 +7070,6 @@ public void testBug564672b_048() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -7241,7 +7101,6 @@ public void testBug564672b_049() {
 	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_15);
 	options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_15);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 	this.runConformTest(
 		new String[] {
 			"X.java",
@@ -7269,7 +7128,6 @@ public void testBug564672b_049() {
 }
 public void testBug565388_001() {
 	if (this.complianceLevel < ClassFileConstants.JDK17) return;
-	Map<String, String> options = getCompilerOptionsWithPreviewIfApplicable();
 	this.runNegativeTest(
 		new String[] {
 			"X.java",
@@ -7282,14 +7140,10 @@ public void testBug565388_001() {
 		"Illegal modifier for the record X; only public, final and strictfp are permitted\n" +
 		"----------\n",
 		null,
-		true,
-		options
-	);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
+		true);
 }
 public void testBug565388_002() {
 	if (this.complianceLevel < ClassFileConstants.JDK17) return;
-	Map<String, String> options = getCompilerOptionsWithPreviewIfApplicable();
 	this.runNegativeTest(
 		new String[] {
 			"X.java",
@@ -7302,10 +7156,7 @@ public void testBug565388_002() {
 		"Illegal modifier for the record X; only public, final and strictfp are permitted\n" +
 		"----------\n",
 		null,
-		true,
-		options
-	);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
+		true);
 }
 public void testBug565786_001() throws IOException, ClassFormatException {
 	runConformTest(
@@ -7322,7 +7173,7 @@ public void testBug565786_001() throws IOException, ClassFormatException {
 		},
 		"0");
 	String expectedOutput =
-			"  // Method descriptor #6 ()V\n" +
+			"  // Method descriptor #24 ()V\n" +
 			"  // Stack: 1, Locals: 1\n" +
 			"  public I$R();\n";
 	verifyClassFile(expectedOutput, "I$R.class", ClassFileBytesDisassembler.SYSTEM);
@@ -7575,9 +7426,7 @@ public void testBug563182_07() {
 				"The method myInt(int) of type X.Point must override or implement a supertype method\n" +
 				"----------\n",
 				null,
-				true,
-				new String[] {"--enable-preview"},
-				getCompilerOptions());
+				true);
 	}
 	public void testBug563186_04() {
 		runConformTest(
@@ -7610,9 +7459,7 @@ public void testBug563182_07() {
 				"Syntax error, insert \"RecordHeader\" to complete RecordHeaderPart\n" +
 				"----------\n",
 				null,
-				true,
-				new String[] {"--enable-preview"},
-				getCompilerOptions());
+				true);
 	}
 	public void testBug565732_02() {
 		runNegativeTest(
@@ -7628,9 +7475,7 @@ public void testBug563182_07() {
 				"Syntax error, insert \"RecordHeader\" to complete RecordHeaderPart\n" +
 				"----------\n",
 				null,
-				true,
-				new String[] {"--enable-preview"},
-				getCompilerOptions());
+				true);
 	}
 	// Test that a record without any record components was indeed compiled
 	// to be a record at runtime
@@ -7711,9 +7556,7 @@ public void testBug563182_07() {
 				"Syntax error, insert \"RecordHeader\" to complete RecordHeaderPart\n" +
 				"----------\n",
 				null,
-				true,
-				new String[] {"--enable-preview"},
-				getCompilerOptions());
+				true);
 	}
 	public void testBug565732_08() {
 		runConformTest(
@@ -7753,8 +7596,6 @@ public void testBug563182_07() {
 		"private final int X$1Bar.x");
 	}
 public void testBug566063_001() {
-	if (this.complianceLevel < ClassFileConstants.JDK17) return;
-	Map<String, String> options = getCompilerOptionsWithPreviewIfApplicable();
 	runConformTest(
 			new String[] {
 				"X.java",
@@ -7774,14 +7615,9 @@ public void testBug566063_001() {
 				"    }\n"+
 				"}"
 			},
-			"ONE",
-			options
-		);
-		options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
+			"ONE");
 }
 public void testBug566063_002() {
-	if (this.complianceLevel < ClassFileConstants.JDK17) return;
-	Map<String, String> options = getCompilerOptionsWithPreviewIfApplicable();
 	runNegativeTest(
 			new String[] {
 				"X.java",
@@ -7808,14 +7644,9 @@ public void testBug566063_002() {
 			"Illegal modifier for local enum E; no explicit modifier is permitted\n" +
 			"----------\n",
 			null,
-			true,
-			options
-		);
-		options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
+			true);
 }
 public void testBug566063_003() {
-	if (this.complianceLevel < ClassFileConstants.JDK17) return;
-	Map<String, String> options = getCompilerOptionsWithPreviewIfApplicable();
 	runNegativeTest(
 			new String[] {
 				"X.java",
@@ -7852,14 +7683,9 @@ public void testBug566063_003() {
 			"A local class or interface Bar is implicitly static; cannot have explicit static declaration\n" +
 			"----------\n",
 			null,
-			true,
-			options
-		);
-		options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
+			true);
 }
 public void testBug566063_004() {
-	Map<String, String> options = getCompilerOptions();
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.ENABLED);
 	this.runConformTest(
 			new String[] {
 					"X.java",
@@ -7880,7 +7706,6 @@ public void testBug566063_004() {
 					"}"
 				},
 				"ONE");
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 }
 @SuppressWarnings({ "unchecked", "rawtypes" })
 public void testBug566418_001() {
@@ -7940,7 +7765,6 @@ public void testBug566554_01() {
 	runConformTest(
 		new String[] {
 			"Main.java",
-			"@SuppressWarnings(\"preview\")\n" +
 			"public class Main {\n" +
 			"	public static void main(String[] args) {\n" +
 			"		final Margin margins = new Margin(0);\n" +
@@ -7962,7 +7786,6 @@ public void testBug566554_02() {
 	runConformTest(
 		new String[] {
 			"Main.java",
-			"@SuppressWarnings(\"preview\")\n" +
 			"public class Main {\n" +
 			"	public static void main(String[] args) {\n" +
 			"		final Margin margins = new Margin(0);\n" +
@@ -7987,7 +7810,6 @@ public void testBug566554_03() {
 	runConformTest(
 		new String[] {
 			"Main.java",
-			"@SuppressWarnings(\"preview\")\n" +
 			"public class Main {\n" +
 			"	public static void main(String[] args) {\n" +
 			"		final Margin margins = new Margin(0);\n" +
@@ -8012,7 +7834,6 @@ public void testBug566554_04() {
 	runNegativeTest(
 		new String[] {
 			"Main.java",
-			"@SuppressWarnings(\"preview\")\n" +
 			"public class Main {\n" +
 			"	public static void main(String[] args) {\n" +
 			"		final Margin margins = new Margin(0);\n" +
@@ -8029,15 +7850,15 @@ public void testBug566554_04() {
 			"}",
 		},
 		"----------\n" +
-		"1. ERROR in Main.java (at line 5)\n" +
+		"1. ERROR in Main.java (at line 4)\n" +
 		"	int l = margins.left(0); \n" +
 		"	        ^^^^^^^^^^^^^^^\n" +
 		"Type mismatch: cannot convert from Margin to int\n" +
 		"----------\n");
 }
 public void testBug567731_001() {
-	if (this.complianceLevel < ClassFileConstants.JDK17) return;
-	Map<String, String> options = getCompilerOptionsWithPreviewIfApplicable();
+	if (this.complianceLevel < ClassFileConstants.JDK17)
+		return;
 	this.runNegativeTest(
 		new String[] {
 			"X.java",
@@ -8060,14 +7881,11 @@ public void testBug567731_001() {
 		"Illegal modifier for the local record B; only final and strictfp are permitted\n" +
 		"----------\n",
 		null,
-		true,
-		options
-	);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
+		true);
 }
 public void testBug567731_002() {
-	if (this.complianceLevel < ClassFileConstants.JDK17) return;
-	Map<String, String> options = getCompilerOptionsWithPreviewIfApplicable();
+	if (this.complianceLevel < ClassFileConstants.JDK17)
+		return;
 	this.runNegativeTest(
 		new String[] {
 			"X.java",
@@ -8090,22 +7908,23 @@ public void testBug567731_002() {
 		"Illegal modifier for the local record R2; only final and strictfp are permitted\n" +
 		"----------\n",
 		null,
-		true,
-		options
-	);
-	options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
+		true);
 }
 public void testBug566846_1() {
+	if (this.complianceLevel < ClassFileConstants.JDK24)
+		return;
 	runNegativeTest(
 			new String[] {
 				"X.java",
 				"public record X;\n"
 			},
-			"----------\n" +
-			"1. ERROR in X.java (at line 1)\n" +
-			"	public record X;\n" +
-			"	^\n" +
-			"The preview feature Implicitly Declared Classes and Instance Main Methods is only available with source level 22 and above\n" +
+			(this.complianceLevel < ClassFileConstants.JDK25 ?
+					"----------\n"
+					+ "1. ERROR in X.java (at line 1)\n"
+					+ "	public record X;\n"
+					+ "	^\n"
+					+ "The Java feature 'Compact Source Files and Instance Main Methods' is only available with source level 25 and above\n"
+					: "") +
 			"----------\n" +
 			"2. ERROR in X.java (at line 1)\n" +
 			"	public record X;\n" +
@@ -8118,11 +7937,11 @@ public void testBug566846_1() {
 			"\'record\' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 16\n" +
 			"----------\n",
 			null,
-			true,
-			new String[] {"--enable-preview"},
-			getCompilerOptions());
+			true);
 }
 public void testBug566846_2() {
+	if (this.complianceLevel < ClassFileConstants.JDK24)
+		return;
 	runNegativeTest(
 			new String[] {
 				"X.java",
@@ -8130,11 +7949,13 @@ public void testBug566846_2() {
 				+ "} \n"
 				+ "record R1;\n"
 			},
-			"----------\n" +
-			"1. ERROR in X.java (at line 1)\n" +
-			"	public class X {\n" +
-			"	^\n" +
-			"The preview feature Implicitly Declared Classes and Instance Main Methods is only available with source level 22 and above\n" +
+			(this.complianceLevel < ClassFileConstants.JDK25 ?
+					"----------\n"
+					+ "1. ERROR in X.java (at line 1)\n"
+					+ "	public class X {\n"
+					+ "	^\n"
+					+ "The Java feature 'Compact Source Files and Instance Main Methods' is only available with source level 25 and above\n"
+					: "") +
 			"----------\n" +
 			"2. ERROR in X.java (at line 1)\n" +
 			"	public class X {\n" +
@@ -8147,9 +7968,7 @@ public void testBug566846_2() {
 			"\'record\' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 16\n" +
 			"----------\n",
 			null,
-			true,
-			new String[] {"--enable-preview"},
-			getCompilerOptions());
+			true);
 }
 public void testBug561199_001() {
 	Map<String, String> options = getCompilerOptions();
@@ -8178,7 +7997,6 @@ public void testBug568922_001() {
 				"X.java",
 				"public class X {\n"+
 				" public static void main(String[] args) {\n"+
-				"   @SuppressWarnings(\"preview\")\n"+
 				"   record R() {\n"+
 				"     R  {\n"+
 				"       super();\n"+
@@ -8190,15 +8008,13 @@ public void testBug568922_001() {
 				"}"
 			},
 			"----------\n" +
-			"1. ERROR in X.java (at line 6)\n" +
+			"1. ERROR in X.java (at line 5)\n" +
 			"	super();\n" +
 			"	^^^^^^^^\n" +
 			"The body of a compact constructor must not contain an explicit constructor call\n" +
 			"----------\n",
 			null,
-			true,
-			new String[] {"--enable-preview"},
-			getCompilerOptions());
+			true);
 }
 public void testBug568922_002() {
 	runConformTest(
@@ -8206,7 +8022,6 @@ public void testBug568922_002() {
 			"X.java",
 			"public class X {\n"+
 			" public static void main(String[] args) {\n"+
-			"   @SuppressWarnings(\"preview\")\n"+
 			"   record R() {\n"+
 			"     R  {\n"+
 			"       System.out.println(\"helo\");\n"+
@@ -8327,7 +8142,7 @@ public void testBug571015_002() {
 			"1. ERROR in X.java (at line 2)\n" +
 			"	R(I<X> ... t) {}\n" +
 			"	^^^^^^^^^^^^^\n" +
-			"A non-canonical constructor must start with an explicit invocation to a constructor\n" +
+			"A non-canonical constructor must invoke another constructor of the same class\n" +
 			"----------\n" +
 			"2. WARNING in X.java (at line 2)\n" +
 			"	R(I<X> ... t) {}\n" +
@@ -8356,7 +8171,7 @@ public void testBug571038_1() throws Exception {
 			+ "  // Signature: ()[LMyIntf<TT;>;\n"
 			+ "  // Stack: 1, Locals: 1\n"
 			+ "  public MyIntf[] t();\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "MyRecord.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "MyRecord.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug571038_2() throws Exception {
 	runConformTest(
@@ -8380,7 +8195,7 @@ public void testBug571038_2() throws Exception {
 			+ "  // Signature: ()[LMyIntf<TT;>;\n"
 			+ "  // Stack: 1, Locals: 1\n"
 			+ "  public MyIntf[] t();\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "MyRecord.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "MyRecord.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug571038_3() throws Exception {
 	runConformTest(
@@ -8407,7 +8222,7 @@ public void testBug571038_3() throws Exception {
 			+ "  // Signature: ()[LMyIntf<TT;>;\n"
 			+ "  // Stack: 1, Locals: 1\n"
 			+ "  public MyIntf[] t();\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "MyRecord.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "MyRecord.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug571038_4() throws Exception {
 	runConformTest(
@@ -8435,7 +8250,7 @@ public void testBug571038_4() throws Exception {
 			+ "  // Signature: ()[LMyIntf<TT;>;\n"
 			+ "  // Stack: 1, Locals: 1\n"
 			+ "  public MyIntf[] t();\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "MyRecord.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "MyRecord.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug571454() {
 	this.runNegativeTest(
@@ -8636,17 +8451,22 @@ public void testBugLazyCanon_006() throws IOException, ClassFormatException {
 	},
 	"100");
 }
+// Disabled waiting for https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3347
 public void testBug571765_001() {
+	if (this.complianceLevel < ClassFileConstants.JDK24)
+		return;
 	this.runNegativeTest(
 			new String[] {
 					"module-info.java",
 					"public record R() {}\n",
 				},
-			"----------\n" +
-			"1. ERROR in module-info.java (at line 1)\n" +
-			"	public record R() {}\n" +
-			"	^\n" +
-			"The preview feature Implicitly Declared Classes and Instance Main Methods is only available with source level 22 and above\n" +
+			(this.complianceLevel < ClassFileConstants.JDK25 ?
+				"----------\n"
+				+ "1. ERROR in module-info.java (at line 1)\n"
+				+ "	public record R() {}\n"
+				+ "	^\n"
+				+ "The Java feature 'Compact Source Files and Instance Main Methods' is only available with source level 25 and above\n"
+				: "") +
 			"----------\n" +
 			"2. ERROR in module-info.java (at line 1)\n" +
 			"	public record R() {}\n" +
@@ -8676,20 +8496,17 @@ public void testBug571905_01() throws Exception {
 	 "helo");
 	String expectedOutput = // constructor
 			"  \n" +
-			"  // Method descriptor #10 ([I)V\n" +
+			"  // Method descriptor #49 ([I)V\n" +
 			"  // Stack: 2, Locals: 2\n" +
 			"  X(int[] j);\n" +
 			"     0  aload_0 [this]\n" +
-			"     1  invokespecial java.lang.Record() [12]\n" +
+			"     1  invokespecial java.lang.Record() [50]\n" +
 			"     4  aload_0 [this]\n" +
 			"     5  aload_1 [j]\n" +
-			"     6  putfield X.j : int[] [15]\n" +
+			"     6  putfield X.j : int[] [31]\n" +
 			"     9  return\n" +
 			"      Line numbers:\n" +
-			"        [pc: 0, line: 2]\n" +
-			"      Local variable table:\n" +
-			"        [pc: 0, pc: 10] local: this index: 0 type: X\n" +
-			"        [pc: 0, pc: 10] local: j index: 1 type: int[]\n" +
+			"        [pc: 0, line: 1]\n" +
 			"      Method Parameters:\n" +
 			"        j\n" +
 			"    RuntimeVisibleTypeAnnotations: \n" +
@@ -8697,11 +8514,11 @@ public void testBug571905_01() throws Exception {
 			"        target type = 0x16 METHOD_FORMAL_PARAMETER\n" +
 			"        method parameter index = 0\n" +
 			"      )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "X.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "X.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput = // accessor
 			"  public int[] j();\n" +
 			"    0  aload_0 [this]\n" +
-			"    1  getfield X.j : int[] [15]\n" +
+			"    1  getfield X.j : int[] [31]\n" +
 			"    4  areturn\n" +
 			"      Line numbers:\n" +
 			"        [pc: 0, line: 2]\n" +
@@ -8709,7 +8526,7 @@ public void testBug571905_01() throws Exception {
 			"      #8 @MyAnnot(\n" +
 			"        target type = 0x14 METHOD_RETURN\n" +
 			"      )\n" ;
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "X.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "X.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug571905_02() throws Exception {
 	runConformTest(
@@ -8728,20 +8545,17 @@ public void testBug571905_02() throws Exception {
 	 "helo");
 	String expectedOutput = // constructor
 			"  \n" +
-			"  // Method descriptor #10 ([I)V\n" +
+			"  // Method descriptor #49 ([I)V\n" +
 			"  // Stack: 2, Locals: 2\n" +
 			"  X(int... j);\n" +
 			"     0  aload_0 [this]\n" +
-			"     1  invokespecial java.lang.Record() [12]\n" +
+			"     1  invokespecial java.lang.Record() [50]\n" +
 			"     4  aload_0 [this]\n" +
 			"     5  aload_1 [j]\n" +
-			"     6  putfield X.j : int[] [15]\n" +
+			"     6  putfield X.j : int[] [31]\n" +
 			"     9  return\n" +
 			"      Line numbers:\n" +
-			"        [pc: 0, line: 2]\n" +
-			"      Local variable table:\n" +
-			"        [pc: 0, pc: 10] local: this index: 0 type: X\n" +
-			"        [pc: 0, pc: 10] local: j index: 1 type: int[]\n" +
+			"        [pc: 0, line: 1]\n" +
 			"      Method Parameters:\n" +
 			"        j\n" +
 			"    RuntimeVisibleTypeAnnotations: \n" +
@@ -8749,11 +8563,11 @@ public void testBug571905_02() throws Exception {
 			"        target type = 0x16 METHOD_FORMAL_PARAMETER\n" +
 			"        method parameter index = 0\n" +
 			"      )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "X.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "X.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput = // accessor
 			"  public int[] j();\n" +
 			"    0  aload_0 [this]\n" +
-			"    1  getfield X.j : int[] [15]\n" +
+			"    1  getfield X.j : int[] [31]\n" +
 			"    4  areturn\n" +
 			"      Line numbers:\n" +
 			"        [pc: 0, line: 2]\n" +
@@ -8761,7 +8575,7 @@ public void testBug571905_02() throws Exception {
 			"      #8 @MyAnnot(\n" +
 			"        target type = 0x14 METHOD_RETURN\n" +
 			"      )\n" ;
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "X.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "X.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug572204_001() {
 	runNegativeTest(
@@ -8897,34 +8711,31 @@ public void testBug572204_007() throws Exception {
 			"  // Stack: 2, Locals: 2\n" +
 			"  R(java.lang.String... s);\n" +
 			"     0  aload_0 [this]\n" +
-			"     1  invokespecial java.lang.Record() [12]\n" +
+			"     1  invokespecial java.lang.Record() [48]\n" +
 			"     4  aload_0 [this]\n" +
 			"     5  aload_1 [s]\n" +
-			"     6  putfield R.s : java.lang.String[] [15]\n" +
+			"     6  putfield R.s : java.lang.String[] [28]\n" +
 			"     9  return\n" +
 			"      Line numbers:\n" +
-			"        [pc: 0, line: 5]\n" +
-			"      Local variable table:\n" +
-			"        [pc: 0, pc: 10] local: this index: 0 type: R\n" +
-			"        [pc: 0, pc: 10] local: s index: 1 type: java.lang.String[]\n" +
+			"        [pc: 0, line: 1]\n" +
 			"      Method Parameters:\n" +
 			"        s\n" +
 			"    RuntimeVisibleParameterAnnotations: \n" +
 			"      Number of annotations for parameter 0: 1\n" +
-			"        #10 @I(\n" +
+			"        #47 @I(\n" +
 			"        )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "R.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "R.class", ClassFileBytesDisassembler.SYSTEM);
 	expectedOutput = // accessor
 			"  \n" +
-			"  // Method descriptor #38 ()[Ljava/lang/String;\n" +
+			"  // Method descriptor #27 ()[Ljava/lang/String;\n" +
 	 		"  // Stack: 1, Locals: 1\n" +
 			"  public java.lang.String[] s();\n" +
 			"    0  aload_0 [this]\n" +
-			"    1  getfield R.s : java.lang.String[] [15]\n" +
+			"    1  getfield R.s : java.lang.String[] [28]\n" +
 			"    4  areturn\n" +
 			"      Line numbers:\n" +
 			"        [pc: 0, line: 5]\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "R.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "R.class", ClassFileBytesDisassembler.SYSTEM);
 }
 public void testBug572934_001() {
 	Map<String, String> options = getCompilerOptions();
@@ -9027,16 +8838,16 @@ public void testBug573195_001() throws Exception {
 				},
 				"1");
 	String expectedOutput = // constructor
-			"  // Method descriptor #8 (I)V\n" +
+			"  // Method descriptor #12 (I)V\n" +
 			"  // Stack: 2, Locals: 2\n" +
 			"  protected X$R(int i);\n" +
 			"     0  aload_0 [this]\n" +
-			"     1  invokespecial java.lang.Record() [10]\n" +
+			"     1  invokespecial java.lang.Record() [36]\n" +
 			"     4  aload_0 [this]\n" +
 			"     5  iload_1 [i]\n" +
-			"     6  putfield X$R.i : int [13]\n" +
+			"     6  putfield X$R.i : int [20]\n" +
 			"     9  return\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "X$R.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "X$R.class", ClassFileBytesDisassembler.SYSTEM);
 }
 
 public void testBug574284_001() throws Exception {
@@ -9061,19 +8872,19 @@ public void testBug574284_001() throws Exception {
 			},
 		"0");
 	String expectedOutput = // constructor
-			"  // Method descriptor #10 (Z[I)V\n" +
+			"  // Method descriptor #14 (Z[I)V\n" +
 			"  // Stack: 2, Locals: 3\n" +
 			"  X$Rec(boolean isHidden, int... indexes);\n" +
 			"     0  aload_0 [this]\n" +
-			"     1  invokespecial java.lang.Record() [12]\n" +
+			"     1  invokespecial java.lang.Record() [41]\n" +
 			"     4  aload_0 [this]\n" +
 			"     5  iload_1 [isHidden]\n" +
-			"     6  putfield X$Rec.isHidden : boolean [15]\n" +
+			"     6  putfield X$Rec.isHidden : boolean [21]\n" +
 			"     9  aload_0 [this]\n" +
 			"    10  aload_2 [indexes]\n" +
-			"    11  putfield X$Rec.indexes : int[] [17]\n" +
+			"    11  putfield X$Rec.indexes : int[] [24]\n" +
 			"    14  return\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "X$Rec.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "X$Rec.class", ClassFileBytesDisassembler.SYSTEM);
 
 }
 public void testBug574284_002() {
@@ -9157,10 +8968,11 @@ public void testBug577251_001() {
 		"2. ERROR in X.java (at line 3)\n" +
 		"	Entry(int value, Entry entry) { // Entry is a raw type here\n" +
 		"	                 ^^^^^\n" +
-		"Erasure incompatibility in argument X.Entry of canonical constructor in record\n" +
+		"Type or arity incompatibility in argument X.Entry of canonical constructor in record class\n" +
 		"----------\n");
 }
-public void testBug576806_001() {
+
+public void testBug576806_001() { // behavior amended for https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3316
 	Map<String, String> options = getCompilerOptions();
 	options.put(CompilerOptions.OPTION_ReportUndocumentedEmptyBlock, CompilerOptions.ERROR);
 	this.runNegativeTest(
@@ -9170,7 +8982,6 @@ public void testBug576806_001() {
 				"X.java",
 				"public class X {\n"+
 				"  public static void main(String[] args){\n"+
-				"     System.out.println(0);\n" +
 				"  }\n"+
 				"}\n"+
 				"record Empty(){\n"+
@@ -9182,10 +8993,10 @@ public void testBug576806_001() {
 				"}"
 		},
 		"----------\n" +
-		"1. ERROR in X.java (at line 6)\n" +
-		"	record Empty(){\n" +
-		"}\n" +
-		"	             ^^^^\n" +
+		"1. ERROR in X.java (at line 2)\n" +
+		"	public static void main(String[] args){\n" +
+		"  }\n" +
+		"	                                      ^^^^^\n" +
 		"Empty block should be documented\n" +
 		"----------\n",
 		null,
@@ -9211,17 +9022,17 @@ public void testIssue365_001() throws Exception {
 			},
 		"0");
 	String expectedOutput = // constructor
-			"  // Method descriptor #10 (Ljava/util/List;)V\n" +
+			"  // Method descriptor #20 (Ljava/util/List;)V\n" +
 			"  // Signature: (Ljava/util/List<Ljava/lang/String;>;)V\n" +
 			"  // Stack: 2, Locals: 2\n" +
 			"  public A(java.util.List names);\n" +
 			"     0  aload_0 [this]\n" +
-			"     1  invokespecial java.lang.Record() [13]\n" +
+			"     1  invokespecial java.lang.Record() [64]\n" +
 			"     4  aload_0 [this]\n" +
 			"     5  aload_1 [names]\n" +
-			"     6  putfield A.names : java.util.List [16]\n" +
+			"     6  putfield A.names : java.util.List [46]\n" +
 			"     9  return\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "A.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "A.class", ClassFileBytesDisassembler.SYSTEM);
 
 }
 
@@ -9276,7 +9087,7 @@ public void testRecordConstructorWithExceptionGh487() throws Exception {
 			     8  invokespecial java.lang.RuntimeException() [15]
 			    11  athrow
 			""";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "X.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "X.class", ClassFileBytesDisassembler.SYSTEM);
 }
 
 // https://github.com/eclipse-jdt/eclipse.jdt.core/issues/1092
@@ -9329,27 +9140,22 @@ public void testGH1092() throws Exception {
 			"        location = [TYPE_ARGUMENT(0)]\n" +
 			"      )\n" +
 			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Record.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Record.class", ClassFileBytesDisassembler.SYSTEM);
 
 	// verify annotations on constructor
 	expectedOutput =
-			"  // Method descriptor #12 (Ljava/util/List;)V\n" +
+			"  // Method descriptor #34 (Ljava/util/List;)V\n" +
 			"  // Signature: (Ljava/util/List<Ljava/lang/String;>;)V\n" +
 			"  // Stack: 2, Locals: 2\n" +
 			"  Record(java.util.List list);\n" +
 			"     0  aload_0 [this]\n" +
-			"     1  invokespecial java.lang.Record() [15]\n" +
+			"     1  invokespecial java.lang.Record() [36]\n" +
 			"     4  aload_0 [this]\n" +
 			"     5  aload_1 [list]\n" +
-			"     6  putfield Record.list : java.util.List [18]\n" +
+			"     6  putfield Record.list : java.util.List [14]\n" +
 			"     9  return\n" +
 			"      Line numbers:\n" +
-			"        [pc: 0, line: 11]\n" +
-			"      Local variable table:\n" +
-			"        [pc: 0, pc: 10] local: this index: 0 type: Record\n" +
-			"        [pc: 0, pc: 10] local: list index: 1 type: java.util.List\n" +
-			"      Local variable type table:\n" +
-			"        [pc: 0, pc: 10] local: list index: 1 type: java.util.List<java.lang.String>\n" +
+			"        [pc: 0, line: 1]\n" +
 			"      Method Parameters:\n" +
 			"        list\n" +
 			"    RuntimeVisibleTypeAnnotations: \n" +
@@ -9362,17 +9168,17 @@ public void testGH1092() throws Exception {
 			"        method parameter index = 0\n" +
 			"        location = [TYPE_ARGUMENT(0)]\n" +
 			"      )\n" +
-			"  \n" ;
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Record.class", ClassFileBytesDisassembler.SYSTEM);
+			"\n" ;
+	verifyClassFile(expectedOutput, "Record.class", ClassFileBytesDisassembler.SYSTEM);
 
 	// verify annotations on accessor
 	expectedOutput =
-			"  // Method descriptor #26 ()Ljava/util/List;\n" +
+			"  // Method descriptor #11 ()Ljava/util/List;\n" +
 			"  // Signature: ()Ljava/util/List<Ljava/lang/String;>;\n" +
 			"  // Stack: 1, Locals: 1\n" +
 			"  public java.util.List list();\n" +
 			"    0  aload_0 [this]\n" +
-			"    1  getfield Record.list : java.util.List [18]\n" +
+			"    1  getfield Record.list : java.util.List [14]\n" +
 			"    4  areturn\n" +
 			"      Line numbers:\n" +
 			"        [pc: 0, line: 13]\n" +
@@ -9385,7 +9191,7 @@ public void testGH1092() throws Exception {
 			"        location = [TYPE_ARGUMENT(0)]\n" +
 			"      )\n" +
 			"  \n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Record.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Record.class", ClassFileBytesDisassembler.SYSTEM);
 
 	// verify annotations on record component
 	expectedOutput =
@@ -9400,7 +9206,7 @@ public void testGH1092() throws Exception {
 			"      target type = 0x13 FIELD\n" +
 			"      location = [TYPE_ARGUMENT(0)]\n" +
 			"    )\n";
-	RecordsRestrictedClassTest.verifyClassFile(expectedOutput, "Record.class", ClassFileBytesDisassembler.SYSTEM);
+	verifyClassFile(expectedOutput, "Record.class", ClassFileBytesDisassembler.SYSTEM);
 }
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=576719
 // Useless warning in compact constructor of a record
@@ -9473,7 +9279,7 @@ public void testIssue1218_001() {
 			"2. ERROR in X.java (at line 2)\n" +
 			"	record R(T x);\n" +
 			"	            ^\n" +
-			"Syntax error, insert \"RecordBody\" to complete ClassBodyDeclarations\n" +
+			"Syntax error, insert \"ClassBody\" to complete ClassBodyDeclarations\n" +
 			"----------\n");
 }
 @SuppressWarnings({ "rawtypes", "unchecked" })
@@ -9752,4 +9558,2527 @@ public void testGH1939() {
 			},
 		"OK!");
 }
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3745
+// [Records] ClassCastException when saving a file with a record syntax error
+public void testIssue3745() {
+	runNegativeTest(
+			new String[] {
+				"X.java",
+				"""
+				public class X {
+				    public static void main(String[] args) {}
+				    record R(int x,) {}
+				}
+				"""
+			},
+			"----------\n" +
+			"1. ERROR in X.java (at line 3)\n" +
+			"	record R(int x,) {}\n" +
+			"	              ^\n" +
+			"Syntax error on token \",\", SingleVariableDeclarator expected after this token\n" +
+			"----------\n");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3745
+// Records] ClassCastException when saving a file with a record syntax error
+public void testIssue3745_full() {
+	runNegativeTest(
+			new String[] {
+				"X.java",
+				"""
+				package test;
+
+				public class Test {
+
+				    private static final PathReplacement[] REPLACEMENTS = {
+				            new PathReplacement("", ""),
+				    };
+
+				    public static void main(String[] args) {
+
+				    }
+
+				    private record PathReplacement(String absolutePathPrefix, String bazelPath) {}
+
+				    private record BuildProperties(
+				            int resourceDirsToSkip,
+				    ) {}
+				}
+				"""
+			},
+			"----------\n" +
+			"1. ERROR in X.java (at line 3)\n" +
+			"	public class Test {\n" +
+			"	             ^^^^\n" +
+			"The public type Test must be defined in its own file\n" +
+			"----------\n" +
+			"2. ERROR in X.java (at line 16)\n" +
+			"	int resourceDirsToSkip,\n" +
+			"	                      ^\n" +
+			"Syntax error on token \",\", SingleVariableDeclarator expected after this token\n" +
+			"----------\n");
+}
+public void testBug3504_1() {
+	runNegativeTest(
+			new String[] {
+				"X.java",
+				"""
+					class X {
+					       public static void main(String[] args) {
+					           record R(int x) {
+					           		static {
+					                	static int i = 0;
+					          		}
+					        	}
+					        	R r =  new R(100);
+					        	System.out.println(r.x());
+					    	}
+					}
+				"""
+			},
+			"----------\n" +
+			"1. ERROR in X.java (at line 5)\n" +
+			"	static int i = 0;\n" +
+			"	           ^\n" +
+			"Illegal modifier for the variable i; only final is permitted\n" +
+			"----------\n");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/pull/3675
+public void testPR3675() {
+	runNegativeTest(
+			new String[] {
+				"X.java",
+				"""
+					class X {
+					       record Y() {}
+					       X {}
+					}
+				"""
+			},
+			"----------\n" +
+			"1. ERROR in X.java (at line 3)\n" +
+			"	X {}\n" +
+			"	^\n" +
+			"A compact constructor is allowed only in record classes\n" +
+			"----------\n");
+}
+
+public void testPR3675_2() {
+	runNegativeTest(
+			new String[] {
+				"X.java",
+				"""
+					public record X() {
+					       class Y {}
+					       X {}
+					}
+				"""
+			},
+			"----------\n" +
+			"1. ERROR in X.java (at line 3)\n" +
+			"	X {}\n" +
+			"	^\n" +
+			"Cannot reduce the visibility of a canonical constructor X from that of the record\n" +
+			"----------\n");
+}
+
+public void testGH3891() {
+	runNegativeTest(new String[] {
+		"Test.java",
+		"""
+		public class Test {
+			{
+				super();
+			}
+		}
+		"""
+		},
+		"""
+		----------
+		1. ERROR in Test.java (at line 3)
+			super();
+			^^^^^^^^
+		Constructor call must be the first statement in a constructor
+		----------
+		""");
+}
+public void testGH3891_preview() {
+	if (this.complianceLevel < ClassFileConstants.JDK27) return;
+	Runner runner = new Runner();
+	runner.customOptions = getCompilerOptions();
+	runner.customOptions.put(JavaCore.COMPILER_PB_ENABLE_PREVIEW_FEATURES, JavaCore.ENABLED);
+	runner.testFiles = new String[] {
+		"Test.java",
+		"""
+		public class Test {
+			{
+				super();
+			}
+		}
+		"""
+		};
+	runner.expectedCompilerLog =
+		"""
+		----------
+		1. ERROR in Test.java (at line 3)
+			super();
+			^^^^^^^^
+		Constructor call must be the first statement in a constructor
+		----------
+		""";
+	runner.runNegativeTest();
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3904
+// Unused parameters warning reported for record components
+public void testIssue3904() {
+	Map<String, String> options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_ReportUnusedParameter, CompilerOptions.ERROR);
+	this.runNegativeTest(
+	new String[] {
+			"X.java",
+			"class X {\n" +
+			"	public static void main(String[] args) {\n" +
+			"		Pair p = new Pair(\"4\", \"2\");\n" +
+			"		System.out.println(p.fTag() + p.fContent());\n" +
+			"	}\n" +
+			"	public record Pair(String fTag, String fContent) {}\n" + // should NOT warn on implicit constructor
+			"   public void foo(int unused) {\n" + // should warn on unused parameter of non-constructor
+			"   }\n" +
+			"   public record Person(String name, int age) {\n" +
+			"       public Person(String name, int age) {\n" + // Should warn here
+			"           this.name = null; this.age = 0;\n" +
+			"       }\n" +
+			"   }\n" +
+			"   public record Point (int x, int y) {\n" +
+			"       public Point {}\n" + // no warning here
+			"   }\n"+
+			"\n" +
+			"}\n",
+		},
+		"----------\n" +
+		"1. ERROR in X.java (at line 7)\n" +
+		"	public void foo(int unused) {\n" +
+		"	                    ^^^^^^\n" +
+		"The value of the parameter unused is not used\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 10)\n" +
+		"	public Person(String name, int age) {\n" +
+		"	                     ^^^^\n" +
+		"The value of the parameter name is not used\n" +
+		"----------\n" +
+		"3. ERROR in X.java (at line 10)\n" +
+		"	public Person(String name, int age) {\n" +
+		"	                               ^^^\n" +
+		"The value of the parameter age is not used\n" +
+		"----------\n",
+		null,
+		true,
+		options
+	);
+}
+public void testAnnotationsOnConstructor() {
+	runConformTest(
+			new String[] {
+					"X.java",
+					"""
+					import java.lang.annotation.*;
+					import java.lang.reflect.*;
+
+					@Retention(RetentionPolicy.RUNTIME)
+					@Target(ElementType.PARAMETER)
+					@interface ParameterAnnot {
+					}
+
+					public record X(@ParameterAnnot int x) {
+
+						public static void main(String[] args) {
+							try {
+								Class<?> c = X.class;
+								Constructor<?> constructor = c.getConstructor(int.class);
+								Annotation[][] paramAnnotations = constructor.getParameterAnnotations();
+								Parameter[] parameters = constructor.getParameters();
+
+								for (int i = 0; i < parameters.length; i++) {
+									System.out.print("Parameter " + parameters[i].getName() + ": ");
+									if (paramAnnotations[i] == null || paramAnnotations[i].length == 0) {
+										System.out.println(" No Annotations!");
+									} else {
+										for (Annotation annotation : paramAnnotations[i]) {
+											if (annotation instanceof ParameterAnnot) {
+												System.out.println("Found Parameter annotation");
+											}
+										}
+									}
+								}
+
+							} catch (NoSuchMethodException e) {
+								e.printStackTrace();
+							}
+						}
+
+					}
+					"""
+			},
+		"Parameter x: Found Parameter annotation");
+}
+public void testAnnotationsOnConstructor_2() {
+	runConformTest(
+			new String[] {
+					"X.java",
+					"""
+					import java.lang.annotation.*;
+					import java.lang.reflect.*;
+
+					@Retention(RetentionPolicy.RUNTIME)
+					@Target(ElementType.PARAMETER)
+					@interface ParameterAnnot {
+					}
+
+					public record X(@ParameterAnnot int x) {
+
+					    public X {
+					    }
+
+						public static void main(String[] args) {
+							try {
+								Class<?> c = X.class;
+								Constructor<?> constructor = c.getConstructor(int.class);
+								Annotation[][] paramAnnotations = constructor.getParameterAnnotations();
+								Parameter[] parameters = constructor.getParameters();
+
+								for (int i = 0; i < parameters.length; i++) {
+									System.out.print("Parameter " + parameters[i].getName() + ": ");
+									if (paramAnnotations[i] == null || paramAnnotations[i].length == 0) {
+										System.out.println(" No Annotations!");
+									} else {
+										for (Annotation annotation : paramAnnotations[i]) {
+											if (annotation instanceof ParameterAnnot) {
+												System.out.println("Found Parameter annotation");
+											}
+										}
+									}
+								}
+
+							} catch (NoSuchMethodException e) {
+								e.printStackTrace();
+							}
+						}
+
+					}
+					"""
+			},
+		"Parameter x: Found Parameter annotation");
+}
+public void testAnnotationsOnConstructor_3() {
+	runConformTest(
+			new String[] {
+					"X.java",
+					"""
+					import java.lang.annotation.*;
+					import java.lang.reflect.*;
+
+					@Retention(RetentionPolicy.RUNTIME)
+					@Target(ElementType.PARAMETER)
+					@interface ParameterAnnot {
+					}
+
+					public record X(@ParameterAnnot int x) {
+
+					    public X (int x) {
+					    	this.x = x;
+					    }
+
+						public static void main(String[] args) {
+							try {
+								Class<?> c = X.class;
+								Constructor<?> constructor = c.getConstructor(int.class);
+								Annotation[][] paramAnnotations = constructor.getParameterAnnotations();
+								Parameter[] parameters = constructor.getParameters();
+
+								for (int i = 0; i < parameters.length; i++) {
+									System.out.print("Parameter " + parameters[i].getName() + ": ");
+									if (paramAnnotations[i] == null || paramAnnotations[i].length == 0) {
+										System.out.println(" No Annotations!");
+									} else {
+										for (Annotation annotation : paramAnnotations[i]) {
+											if (annotation instanceof ParameterAnnot) {
+												System.out.println("Found Parameter annotation");
+											}
+										}
+									}
+								}
+
+							} catch (NoSuchMethodException e) {
+								e.printStackTrace();
+							}
+						}
+
+					}
+					"""
+			},
+		"Parameter x:  No Annotations!");
+}
+public void testAnnotationsOnConstructor_4() {
+	runConformTest(
+			new String[] {
+					"X.java",
+					"""
+					import java.lang.annotation.*;
+					import java.lang.reflect.*;
+
+					@Retention(RetentionPolicy.RUNTIME)
+					@Target(ElementType.PARAMETER)
+					@interface ParameterAnnot {
+					}
+
+					public record X(@ParameterAnnot int x) {
+
+					    public X (@ParameterAnnot int x) {
+					    	this.x = x;
+					    }
+
+						public static void main(String[] args) {
+							try {
+								Class<?> c = X.class;
+								Constructor<?> constructor = c.getConstructor(int.class);
+								Annotation[][] paramAnnotations = constructor.getParameterAnnotations();
+								Parameter[] parameters = constructor.getParameters();
+
+								for (int i = 0; i < parameters.length; i++) {
+									System.out.print("Parameter " + parameters[i].getName() + ": ");
+									if (paramAnnotations[i] == null || paramAnnotations[i].length == 0) {
+										System.out.println(" No Annotations!");
+									} else {
+										for (Annotation annotation : paramAnnotations[i]) {
+											if (annotation instanceof ParameterAnnot) {
+												System.out.println("Found Parameter annotation");
+											}
+										}
+									}
+								}
+
+							} catch (NoSuchMethodException e) {
+								e.printStackTrace();
+							}
+						}
+
+					}
+					"""
+			},
+		"Parameter x: Found Parameter annotation");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3664
+// [Records] ECJ diagnostics are totally off-key when a records declares multiple compact constructors
+public void testIssue3664() {
+	this.runNegativeTest(
+	new String[] {
+			"X.java",
+			"""
+			record R(int x) {
+
+				R {
+
+				}
+
+				R {
+
+				}
+
+			}
+			""",
+		},
+		"----------\n" +
+		"1. ERROR in X.java (at line 3)\n" +
+		"	R {\n" +
+		"	^\n" +
+		"Duplicate method R(int) in type R\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 7)\n" +
+		"	R {\n" +
+		"	^\n" +
+		"Duplicate method R(int) in type R\n" +
+		"----------\n");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3662
+// [Records] ECJ issues errors about methods generated by it
+public void testIssue3662() {
+	this.runNegativeTest(
+	new String[] {
+			"Y.java",
+			"""
+			public protected  record Y() {
+
+			}
+			""",
+		},
+		"----------\n" +
+		"1. ERROR in Y.java (at line 1)\n" +
+		"	public protected  record Y() {\n" +
+		"	                         ^\n" +
+		"Illegal modifier for the record Y; only public, final and strictfp are permitted\n" +
+		"----------\n");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3927
+// I-Build failure with PR https://github.com/eclipse-jdt/eclipse.jdt.core/pull/3896 integrated in
+public void testIssue3927() {
+	runConformTest(
+			new String[] {
+					"Test.java",
+					"""
+					import java.util.Arrays;
+					import java.util.List;
+
+					import snippet.*;
+
+					public class Test {
+						List<ElementAtZoom<ImageData>> loadFromByteStream(int fileZoom, int targetZoom) {
+							return Arrays.stream(loadFromByteStream()).map(d -> new ElementAtZoom<>(d, fileZoom)).toList();
+						}
+						ImageData[] loadFromByteStream() {
+							return null;
+						}
+						public static void main(String [] args) {
+							System.out.println("Ok!");
+						}
+					}
+					""",
+					"ElementAtZoom.java",
+					"""
+					package snippet;
+
+					public record ElementAtZoom<T>(T element, int zoom) {
+						public ElementAtZoom {
+						}
+					}
+					""",
+					"ImageData.java",
+					"""
+					package snippet;
+					public interface ImageData {
+					}
+					"""
+			},
+		"Ok!");
+}
+public void testIssue3927_2() {
+	runConformTest(
+			new String[] {
+					"Test.java",
+					"""
+					import java.util.Arrays;
+					import java.util.List;
+
+					import snippet.*;
+
+					public class Test {
+						List<ElementAtZoom<ImageData>> loadFromByteStream(int fileZoom, int targetZoom) {
+							return Arrays.stream(loadFromByteStream()).map(d -> new ElementAtZoom<>(d, fileZoom)).toList();
+						}
+						ImageData[] loadFromByteStream() {
+							return null;
+						}
+						public static void main(String [] args) {
+							System.out.println("Ok!");
+						}
+					}
+					""",
+					"ElementAtZoom.java",
+					"""
+					package snippet;
+
+					public record ElementAtZoom<T>(T element, int zoom) {
+					}
+					""",
+					"ImageData.java",
+					"""
+					package snippet;
+					public interface ImageData {
+					}
+					"""
+			},
+		"Ok!");
+}
+public void testIssue3927_3() {
+	runNegativeTest(
+			new String[] {
+					"Test.java",
+					"""
+					import java.util.Arrays;
+					import java.util.List;
+
+					import snippet.*;
+
+					public class Test {
+						List<ElementAtZoom<ImageData>> loadFromByteStream(int fileZoom, int targetZoom) {
+							return Arrays.stream(loadFromByteStream()).map(d -> new ElementAtZoom<>(d, "wrong-argument-type")).toList();
+						}
+						ImageData[] loadFromByteStream() {
+							return null;
+						}
+						public static void main(String [] args) {
+							System.out.println("Ok!");
+						}
+					}
+					""",
+					"ElementAtZoom.java",
+					"""
+					package snippet;
+
+					public record ElementAtZoom<T>(T element, int zoom) {
+					}
+					""",
+					"ImageData.java",
+					"""
+					package snippet;
+					public interface ImageData {
+					}
+					"""
+			},
+			"----------\n" +
+			"1. ERROR in Test.java (at line 8)\n" +
+			"	return Arrays.stream(loadFromByteStream()).map(d -> new ElementAtZoom<>(d, \"wrong-argument-type\")).toList();\n" +
+			"	       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
+			"Type mismatch: cannot convert from List<Object> to List<ElementAtZoom<ImageData>>\n" +
+			"----------\n" +
+			"2. ERROR in Test.java (at line 8)\n" +
+			"	return Arrays.stream(loadFromByteStream()).map(d -> new ElementAtZoom<>(d, \"wrong-argument-type\")).toList();\n" +
+			"	                                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
+			"Cannot infer type arguments for ElementAtZoom<>\n" +
+			"----------\n");
+}
+public void testSafeVarargs() {
+	runNegativeTest(
+			new String[] {
+					"X.java",
+					"""
+					public record X (@SafeVarargs int ... x) {
+					}
+					"""
+			},
+			"----------\n" +
+			"1. ERROR in X.java (at line 1)\r\n" +
+			"	public record X (@SafeVarargs int ... x) {\r\n" +
+			"	                                      ^\n" +
+			"@SafeVarargs annotation cannot be applied to record component without explicit accessor method x\n" +
+			"----------\n");
+	runConformTest(
+			new String[] {
+					"X.java",
+					"""
+					public record X (@SafeVarargs int ... x) {
+					    public int [] x() {
+					    	return this.x;
+					    }
+					    public static void main(String [] args) {
+					    	System.out.println("Ok!");
+				    	}
+					}
+					"""
+			},
+			"Ok!");
+
+}
+public void testUnderscoreName() {
+	if (this.complianceLevel < ClassFileConstants.JDK21)
+		return;
+
+	runNegativeTest(
+			new String[] {
+					"X.java",
+					"""
+					public record X (int _) {
+					}
+					"""
+			},
+			this.complianceLevel < ClassFileConstants.JDK22 ?
+					"----------\n" +
+					"1. ERROR in X.java (at line 1)\n" +
+					"	public record X (int _) {\n" +
+					"	                     ^\n" +
+					"'_' is a keyword from source level 9 onwards, cannot be used as identifier\n" +
+					"----------\n" :
+
+						"----------\n" +
+						"1. ERROR in X.java (at line 1)\n" +
+						"	public record X (int _) {\n" +
+						"	                     ^\n" +
+						"As of release 22, '_' is only allowed to declare unnamed patterns, local variables, exception parameters or lambda parameters\n" +
+						"----------\n");
+}
+public void testCompactConstuctorTypeAnnotations() {
+	runConformTest(
+			new String[] {
+					"X.java",
+					"""
+					import java.lang.annotation.*;
+					import java.lang.reflect.*;
+
+					@Target(ElementType.TYPE_USE)
+					@Retention(RetentionPolicy.RUNTIME)
+					@interface MyTypeAnno {
+					    String value();
+					}
+
+					public record X(@MyTypeAnno("constructor param") int x) {
+
+					    // Constructor with a type annotation on its parameter
+					    public X {
+					        // no-op
+					    }
+
+					    public static void main(String[] args) throws Exception {
+					        // Get the Constructor object for X(int)
+					        Constructor<X> constructor = X.class.getConstructor(int.class);
+
+					        // Get annotated types of the parameters
+					        AnnotatedType[] annotatedParams = constructor.getAnnotatedParameterTypes();
+
+					        // Print each annotation on each parameter
+					        for (int i = 0; i < annotatedParams.length; i++) {
+					            System.out.println("Constructor parameter " + i + " annotations:");
+					            for (Annotation annotation : annotatedParams[i].getAnnotations()) {
+					                System.out.println("  " + annotation);
+					            }
+					        }
+					    }
+					}
+					"""
+			},
+			"Constructor parameter 0 annotations:\n" +
+					"  @MyTypeAnno(\"constructor param\")"
+);
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3951
+// [Records] Generic signature is not preserved for compact constructors by PR #3928
+public void testIssue3951() throws Exception {
+	runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			import java.lang.annotation.Annotation;
+			import java.util.List;
+
+			public record X (List<Class<? extends Annotation>> classes) {
+				public X {
+
+				}
+
+				public static void main(String [] args) {
+					System.out.println("Ok!");
+				}
+			}
+			"""
+		},
+	 "Ok!");
+	String expectedOutput =
+			"  // Method descriptor #10 (Ljava/util/List;)V\n" +
+			"  // Signature: (Ljava/util/List<Ljava/lang/Class<+Ljava/lang/annotation/Annotation;>;>;)V\n" +
+			"  // Stack: 2, Locals: 2\n" +
+			"  public X(java.util.List classes);\n" +
+			"     0  aload_0 [this]\n" +
+			"     1  invokespecial java.lang.Record() [13]\n" +
+			"     4  aload_0 [this]\n" +
+			"     5  aload_1 [classes]\n" +
+			"     6  putfield X.classes : java.util.List [16]\n" +
+			"     9  return\n" +
+			"      Line numbers:\n" +
+			"        [pc: 0, line: 5]\n" +
+			"        [pc: 4, line: 7]\n" +
+			"      Local variable table:\n" +
+			"        [pc: 0, pc: 10] local: this index: 0 type: X\n" +
+			"        [pc: 0, pc: 10] local: classes index: 1 type: java.util.List\n" +
+			"      Local variable type table:\n" +
+			"        [pc: 0, pc: 10] local: classes index: 1 type: java.util.List<java.lang.Class<? extends java.lang.annotation.Annotation>>\n" +
+			"      Method Parameters:\n" +
+			"        mandated classes\n";
+	verifyClassFile(expectedOutput, "X.class", ClassFileBytesDisassembler.SYSTEM);
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3957
+// [Records] Missing @Override annotation on component accessors not complained about by ECJ
+public void testIssue3957() {
+	Map<String, String> customOptions = getCompilerOptions();
+	customOptions.put(
+			CompilerOptions.OPTION_ReportMissingOverrideAnnotation,
+			CompilerOptions.ERROR);
+
+	this.runNegativeTest(
+			true,
+    		new String[] {
+					"X.java",
+					"""
+					public record X(int x) {
+					    public int x() {
+					        return this.x;
+				        }
+					}
+					""",
+	            },
+	null, customOptions,
+	"----------\n" +
+	"1. ERROR in X.java (at line 2)\n" +
+	"	public int x() {\n" +
+	"	           ^^^\n" +
+	"The component accessor method x() of record class X should be tagged with @Override\n" +
+	"----------\n",
+	JavacTestOptions.SKIP);
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3663
+// [Records] ECJ compiles arity mismatched canonical constructor
+public void testIssue3663() {
+	this.runNegativeTest(
+ 		new String[] {
+					"X.java",
+					"""
+					record R(int ... x) {
+
+						R(int [] x) {
+							this.x = x;
+						}
+
+					}
+					""",
+	            },
+
+ 		"----------\n" +
+		"1. ERROR in X.java (at line 3)\n" +
+		"	R(int [] x) {\n" +
+		"	  ^^^^^^\n" +
+		"Type or arity incompatibility in argument int[] of canonical constructor in record class\n" +
+		"----------\n");
+
+	this.runNegativeTest(
+	 		new String[] {
+						"X.java",
+						"""
+						record R(int [] x) {
+
+							R(int ... x) {
+								this.x = x;
+							}
+
+						}
+						""",
+		            },
+
+	 		"----------\n" +
+			"1. ERROR in X.java (at line 3)\n" +
+			"	R(int ... x) {\n" +
+			"	  ^^^^^^^\n" +
+			"Type or arity incompatibility in argument int[] of canonical constructor in record class\n" +
+			"----------\n");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4015
+// [Records] Incorrect error "Cannot instantiate local class 'ARecord' in a static context"
+public void testIssue4015() {
+	this.runConformTest(
+		new String[] {
+					"X.java",
+					"""
+					import java.util.function.Supplier;
+
+					public class X {
+
+						public String method() {
+
+							record ARecord() {
+								public static ARecord of() {
+									return new ARecord();
+								}
+							}
+
+							ARecord ar = ARecord.of();
+							return ar.toString();
+						}
+
+						public static Supplier<Object> test() {
+							class A {}
+							return () -> new A();
+						}
+
+					    public static void main(String [] args) {
+					        System.out.println(new X().method());
+					    }
+					}
+					""",
+	            },
+
+		"ARecord[]");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4015
+// [Records] Incorrect error "Cannot instantiate local class 'ARecord' in a static context"
+public void testIssue4015_2() {
+	// test again with static enclosing method
+	this.runConformTest(
+			new String[] {
+						"X.java",
+						"""
+						import java.util.function.Supplier;
+
+						public class X {
+
+							public static String staticMethod() {
+
+								record ARecord() {
+									public static ARecord of() {
+										return new ARecord();
+									}
+								}
+
+								ARecord ar = ARecord.of();
+								return ar.toString();
+							}
+
+							public static Supplier<Object> test() {
+								class A {}
+								return () -> new A();
+							}
+
+						    public static void main(String [] args) {
+						        System.out.println(staticMethod());
+						    }
+						}
+						""",
+		            },
+
+			"ARecord[]");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4015
+// [Records] Incorrect error "Cannot instantiate local class 'ARecord' in a static context"
+public void testIssue4015_3() {
+	this.runConformTest(
+			new String[] {
+						"X.java",
+						"""
+						import java.util.function.Supplier;
+
+						public class X {
+
+							interface I {}
+
+							public String method() {
+
+								record ARecord() implements I {
+									public static ARecord of() {
+										Supplier<I> si = ARecord::new;
+										return (ARecord) si.get();
+									}
+								}
+								return ARecord.of().toString();
+							}
+
+							public static void main(String [] args) {
+						        System.out.println(new X().method());
+						    }
+						}
+						""",
+		            },
+
+			"ARecord[]");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4015
+// [Records] Incorrect error "Cannot instantiate local class 'ARecord' in a static context"
+public void testIssue4015_4() {
+	// test again with static enclosing method
+	this.runConformTest(
+		new String[] {
+					"X.java",
+					"""
+					import java.util.function.Supplier;
+
+					public class X {
+
+						interface I {}
+
+						public static String staticMethod() {
+
+							record ARecord() implements I {
+								public static ARecord of() {
+									Supplier<I> si = ARecord::new;
+									return (ARecord) si.get();
+								}
+							}
+							return ARecord.of().toString();
+						}
+
+						public static void main(String [] args) {
+					        System.out.println(staticMethod());
+					    }
+					}
+					""",
+	            },
+
+		"ARecord[]");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4025
+// [Records] Record component by name equals with an explicit accessor leads to ClassFormatError
+public void testIssue4025() {
+	this.runConformTest(
+		new String[] {
+					"X.java",
+					"""
+					public record X(boolean equals)  {
+					    public boolean equals() {
+					        return equals;
+					    }
+
+					    public static void main(String argv[]) {
+					        System.out.println("Ok!");
+					    }
+					}
+					""",
+	            },
+
+		"Ok!");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4094
+// Error on Eclipse 4.36 when compiling Record with field usage
+public void testIssue4094() {
+	this.runConformTest(
+		new String[] {
+					"X.java",
+					"""
+					public class X {
+					    public static void main(String [] args) {
+					        System.out.println(ClassB.B);
+					    }
+					}
+					""",
+					"ClassB.java",
+					"""
+					import java.util.List;
+					import java.util.function.Predicate;
+
+
+					public class ClassB {
+
+					  private final Predicate<RecordA> predicate;
+
+					  public static final ClassB B = new ClassB(recordA -> recordA.test.isEmpty());
+
+					  public ClassB(Predicate<RecordA> predicate) {
+					    this.predicate = predicate;
+					  }
+
+					  public String toString() {
+					  	  return "ClassB instance";
+					  }
+
+					  record RecordA(List<Object> test, Integer i) {
+					  }
+					}
+					"""
+	            },
+
+		"ClassB instance");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4106
+// @Override-annotation on records not correctly handled by Eclipse 4.36
+public void testIssue4106() {
+	Map<String, String> customOptions = getCompilerOptions();
+	customOptions.put(
+			CompilerOptions.OPTION_ReportMissingOverrideAnnotation,
+			CompilerOptions.ERROR);
+
+	this.runNegativeTest(
+			true,
+ 		new String[] {
+					"X.java",
+					"""
+					public record X(String withoutOverride, String withOverride) {
+
+					  public String withoutOverride() {
+					    return withoutOverride;
+					  }
+
+					  @Override
+					  public String withOverride() {
+					    return withOverride;
+					  }
+					}
+					""",
+	            },
+	null, customOptions,
+	"----------\n" +
+	"1. ERROR in X.java (at line 3)\n" +
+	"	public String withoutOverride() {\n" +
+	"	              ^^^^^^^^^^^^^^^^^\n" +
+	"The component accessor method withoutOverride() of record class X should be tagged with @Override\n" +
+	"----------\n",
+	JavacTestOptions.SKIP);
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4118
+// Record with compact ctor - Internal compiler error: java.lang.RuntimeException: Internal Error compiling
+public void testIssue4118() {
+	this.runConformTest(
+		new String[] {
+					"RecordCompactWithReader.java",
+					"""
+					import java.io.Reader;
+					import java.time.Instant;
+					import java.util.Objects;
+
+					public record RecordCompactWithReader(Instant modified, Reader reader) {
+					    public RecordCompactWithReader {
+					        Objects.requireNonNull(modified);
+					        Objects.requireNonNull(reader);
+					    }
+					    public static void main(String [] args) {
+					    	System.out.println("OK!");
+					    }
+					}
+					""",
+	            },
+		"OK!"
+		);
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4070
+// Resource closure analysis triggers NPE with compact constructors
+public void testIssue4070() {
+	this.runConformTest(
+		new String[] {
+					"Config.java",
+					"""
+					import java.net.URI;
+					import java.net.http.HttpClient;
+					import java.util.Objects;
+
+					public record Config(HttpClient httpClient, URI base, String defaultContentType) {
+
+						  @SuppressWarnings("resource")
+						  public Config {
+						    Objects.requireNonNull(httpClient, "httpClient");
+						  }
+
+						  public static void main(String [] args) {
+					    	System.out.println("OK!");
+					    }
+					}
+					""",
+	            },
+		"OK!"
+		);
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4146
+// Unable to build Record
+public void testIssue4146() {
+	this.runNegativeTest(
+		new String[] {
+					"Segment.java",
+					"""
+					package repro;
+
+					import com.fasterxml.jackson.annotation.JsonInclude;
+					import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
+
+					public record Segment(@JacksonXmlProperty(isAttribute = true) String id,
+					                      String source,
+					                      @JsonInclude(JsonInclude.Include.NON_NULL) String target) {
+
+					}
+					""",
+	            },
+		"----------\n" +
+		"1. ERROR in Segment.java (at line 3)\r\n" +
+		"	import com.fasterxml.jackson.annotation.JsonInclude;\r\n" +
+		"	       ^^^^^^^^^^^^^\n" +
+		"The import com.fasterxml cannot be resolved\n" +
+		"----------\n" +
+		"2. ERROR in Segment.java (at line 4)\r\n" +
+		"	import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;\r\n" +
+		"	       ^^^^^^^^^^^^^\n" +
+		"The import com.fasterxml cannot be resolved\n" +
+		"----------\n" +
+		"3. ERROR in Segment.java (at line 6)\r\n" +
+		"	public record Segment(@JacksonXmlProperty(isAttribute = true) String id,\r\n" +
+		"	                       ^^^^^^^^^^^^^^^^^^\n" +
+		"JacksonXmlProperty cannot be resolved to a type\n" +
+		"----------\n" +
+		"4. ERROR in Segment.java (at line 8)\r\n" +
+		"	@JsonInclude(JsonInclude.Include.NON_NULL) String target) {\r\n" +
+		"	 ^^^^^^^^^^^\n" +
+		"JsonInclude cannot be resolved to a type\n" +
+		"----------\n" +
+		"5. ERROR in Segment.java (at line 8)\r\n" +
+		"	@JsonInclude(JsonInclude.Include.NON_NULL) String target) {\r\n" +
+		"	             ^^^^^^^^^^^\n" +
+		"JsonInclude cannot be resolved to a variable\n" +
+		"----------\n");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4146
+// Unable to build Record
+public void testIssue4146_2() {
+	this.runNegativeTest(
+		new String[] {
+					"Segment.java",
+					"""
+					package repro;
+
+					import com.fasterxml.jackson.annotation.JsonInclude;
+					import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;
+
+					public record Segment(@JacksonXmlProperty(isAttribute = true) String id,
+					                      @JsonInclude(JsonInclude.Include.NON_NULL) String target,
+					                      String source) {
+
+					}
+					""",
+	            },
+		"----------\n" +
+		"1. ERROR in Segment.java (at line 3)\n" +
+		"	import com.fasterxml.jackson.annotation.JsonInclude;\n" +
+		"	       ^^^^^^^^^^^^^\n" +
+		"The import com.fasterxml cannot be resolved\n" +
+		"----------\n" +
+		"2. ERROR in Segment.java (at line 4)\n" +
+		"	import com.fasterxml.jackson.dataformat.xml.annotation.JacksonXmlProperty;\n" +
+		"	       ^^^^^^^^^^^^^\n" +
+		"The import com.fasterxml cannot be resolved\n" +
+		"----------\n" +
+		"3. ERROR in Segment.java (at line 6)\n" +
+		"	public record Segment(@JacksonXmlProperty(isAttribute = true) String id,\n" +
+		"	                       ^^^^^^^^^^^^^^^^^^\n" +
+		"JacksonXmlProperty cannot be resolved to a type\n" +
+		"----------\n" +
+		"4. ERROR in Segment.java (at line 7)\n" +
+		"	@JsonInclude(JsonInclude.Include.NON_NULL) String target,\n" +
+		"	 ^^^^^^^^^^^\n" +
+		"JsonInclude cannot be resolved to a type\n" +
+		"----------\n" +
+		"5. ERROR in Segment.java (at line 7)\n" +
+		"	@JsonInclude(JsonInclude.Include.NON_NULL) String target,\n" +
+		"	             ^^^^^^^^^^^\n" +
+		"JsonInclude cannot be resolved to a variable\n" +
+		"----------\n");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4146
+// Unable to build Record
+public void testIssue4146_3() throws Exception {
+	this.runConformTest(
+		new String[] {
+					"Segment.java",
+					"""
+					import jackson.stuff.JacksonXmlProperty;
+					import jackson.stuff.JsonInclude;
+
+					public record Segment(@JacksonXmlProperty(isAttribute = true) String id,
+					                      String source,
+					                      @JsonInclude(JsonInclude.Include.NON_NULL) String target) {
+
+						public static void main(String [] args) {
+							System.out.println("OK!");
+						}
+					}
+					""",
+					"jackson/stuff/JacksonXmlProperty.java",
+					"""
+					package jackson.stuff;
+					import java.lang.annotation.ElementType;
+					import java.lang.annotation.Retention;
+					import java.lang.annotation.RetentionPolicy;
+					import java.lang.annotation.Target;
+
+					@Target({ElementType.ANNOTATION_TYPE, ElementType.FIELD, ElementType.METHOD, ElementType.PARAMETER})
+					@Retention(RetentionPolicy.RUNTIME)
+					public @interface JacksonXmlProperty {
+					    boolean isAttribute() default false;
+					}
+					""",
+					"jackson/stuff/JsonInclude.java",
+					"""
+					package jackson.stuff;
+
+					import java.lang.annotation.ElementType;
+					import java.lang.annotation.Target;
+
+					@Target({ElementType.METHOD, ElementType.FIELD, ElementType.TYPE, ElementType.PARAMETER})
+					@JacksonAnnotation
+					public @interface JsonInclude {
+					    public enum Include {
+					    	ALWAYS,
+					        NON_NULL;
+					    }
+					    public Include value() default Include.ALWAYS;
+					}
+					""",
+					"jackson/stuff/JacksonAnnotation.java",
+					"""
+					package jackson.stuff;
+
+					import java.lang.annotation.ElementType;
+					import java.lang.annotation.Retention;
+					import java.lang.annotation.RetentionPolicy;
+					import java.lang.annotation.Target;
+
+					@Target({ElementType.ANNOTATION_TYPE})
+					@Retention(RetentionPolicy.RUNTIME)
+					public @interface JacksonAnnotation {
+
+					}
+					"""
+	            },
+				"OK!");
+
+	String expectedOutput =
+					"  // Field descriptor #6 Ljava/lang/String;\n" +
+					"  private final java.lang.String id;\n" +
+					"    RuntimeVisibleAnnotations: \n" +
+					"      #8 @jackson.stuff.JacksonXmlProperty(\n" +
+					"        #9 isAttribute=true (constant type)\n" +
+					"      )\n" +
+					"  \n" +
+					"  // Field descriptor #6 Ljava/lang/String;\n" +
+					"  private final java.lang.String source;\n" +
+					"  \n" +
+					"  // Field descriptor #6 Ljava/lang/String;\n" +
+					"  private final java.lang.String target;\n" +
+					"    RuntimeInvisibleAnnotations: \n" +
+					"      #14 @jackson.stuff.JsonInclude(\n" +
+					"        #15 value=jackson.stuff.JsonInclude.Include.NON_NULL(enum type #16.#17)\n" +
+					"      )\n";
+	verifyClassFile(expectedOutput, "Segment.class", ClassFileBytesDisassembler.SYSTEM);
+
+	expectedOutput =
+			"  // Method descriptor #39 ()Ljava/lang/String;\n" +
+			"  // Stack: 1, Locals: 1\n" +
+			"  public java.lang.String id();\n" +
+			"    0  aload_0 [this]\n" +
+			"    1  getfield Segment.id : java.lang.String [40]\n" +
+			"    4  areturn\n" +
+			"      Line numbers:\n" +
+			"        [pc: 0, line: 4]\n" +
+			"    RuntimeVisibleAnnotations: \n" +
+			"      #8 @jackson.stuff.JacksonXmlProperty(\n" +
+			"        #9 isAttribute=true (constant type)\n" +
+			"      )\n" +
+			"  \n" +
+			"  // Method descriptor #39 ()Ljava/lang/String;\n" +
+			"  // Stack: 1, Locals: 1\n" +
+			"  public java.lang.String source();\n" +
+			"    0  aload_0 [this]\n" +
+			"    1  getfield Segment.source : java.lang.String [42]\n" +
+			"    4  areturn\n" +
+			"      Line numbers:\n" +
+			"        [pc: 0, line: 5]\n" +
+			"  \n" +
+			"  // Method descriptor #39 ()Ljava/lang/String;\n" +
+			"  // Stack: 1, Locals: 1\n" +
+			"  public java.lang.String target();\n" +
+			"    0  aload_0 [this]\n" +
+			"    1  getfield Segment.target : java.lang.String [44]\n" +
+			"    4  areturn\n" +
+			"      Line numbers:\n" +
+			"        [pc: 0, line: 6]\n" +
+			"    RuntimeInvisibleAnnotations: \n" +
+			"      #14 @jackson.stuff.JsonInclude(\n" +
+			"        #15 value=jackson.stuff.JsonInclude.Include.NON_NULL(enum type #16.#17)\n" +
+			"      )\n" +
+			"  \n";
+	verifyClassFile(expectedOutput, "Segment.class", ClassFileBytesDisassembler.SYSTEM);
+
+	expectedOutput =
+			"  // Method descriptor #61 (Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)V\n" +
+			"  // Stack: 2, Locals: 4\n" +
+			"  public Segment(java.lang.String id, java.lang.String source, java.lang.String target);\n" +
+			"     0  aload_0 [this]\n" +
+			"     1  invokespecial java.lang.Record() [64]\n" +
+			"     4  aload_0 [this]\n" +
+			"     5  aload_1 [id]\n" +
+			"     6  putfield Segment.id : java.lang.String [40]\n" +
+			"     9  aload_0 [this]\n" +
+			"    10  aload_2 [source]\n" +
+			"    11  putfield Segment.source : java.lang.String [42]\n" +
+			"    14  aload_0 [this]\n" +
+			"    15  aload_3 [target]\n" +
+			"    16  putfield Segment.target : java.lang.String [44]\n" +
+			"    19  return\n" +
+			"      Line numbers:\n" +
+			"        [pc: 0, line: 1]\n" +
+			"      Method Parameters:\n" +
+			"        id\n" +
+			"        source\n" +
+			"        target\n" +
+			"    RuntimeVisibleParameterAnnotations: \n" +
+			"      Number of annotations for parameter 0: 1\n" +
+			"        #8 @jackson.stuff.JacksonXmlProperty(\n" +
+			"          #9 isAttribute=true (constant type)\n" +
+			"        )\n" +
+			"      Number of annotations for parameter 1: 0\n" +
+			"      Number of annotations for parameter 2: 0\n" +
+			"    RuntimeInvisibleParameterAnnotations: \n" +
+			"      Number of annotations for parameter 0: 0\n" +
+			"      Number of annotations for parameter 1: 0\n" +
+			"      Number of annotations for parameter 2: 1\n" +
+			"        #14 @jackson.stuff.JsonInclude(\n" +
+			"          #15 value=jackson.stuff.JsonInclude.Include.NON_NULL(enum type #16.#17)\n" +
+			"        )\n" +
+			"\n";
+	verifyClassFile(expectedOutput, "Segment.class", ClassFileBytesDisassembler.SYSTEM);
+
+}
+public void testIssue4290() throws Exception {
+	this.runConformTest(
+		new String[] {
+					"X.java",
+					"""
+					public class X {
+					    public Object a() {
+					        return new Object() {
+					            static record A(Object  a, Object b) {}
+					        };
+					    }
+					    public static void main(String[] args) {
+							System.out.println("OK");
+						}
+					}
+					""",
+	            },
+				"OK");
+
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4412
+// Internal Compile error problem since 2025-09
+public void testIssue4412() throws Exception {
+	this.runConformTest(
+		new String[] {
+					"R.java",
+					"""
+					import java.util.Collection;
+					import java.util.stream.Collectors;
+
+					@interface A {
+
+					    Id use();
+
+					    public enum Id {
+					        CLASS;
+					    }
+					}
+
+					public record R<V>(String name, @A(use = A.Id.CLASS) V value) {
+
+					    @Override
+					    public String toString() {
+					        return String.format("[%s] %s",
+					                             name,
+					                             (value instanceof Collection<?> coll
+					                                     ? coll.stream().map(Object::toString).collect(Collectors.joining(", ", "[ ", " ]"))
+					                                     : value.toString()));
+					    }
+
+					    public static void main(String [] args) {
+					    	System.out.println("OK!");
+					    }
+					}
+					""",
+	            },
+				"OK!");
+
+}
+public void testDeprecation_type() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+		"X.java",
+		"""
+		@Deprecated record R(int i, boolean f) {}
+		public class X {
+			R test() {
+				return new R(1,false);
+			}
+		}
+		"""
+		};
+	runner.expectedCompilerLog =
+		"""
+		----------
+		1. WARNING in X.java (at line 3)
+			R test() {
+			^
+		The type R is deprecated
+		----------
+		2. WARNING in X.java (at line 4)
+			return new R(1,false);
+			           ^
+		The type R is deprecated
+		----------
+		""";
+	runner.runWarningTest();
+}
+public void testDeprecation_altCtor() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+		"X.java",
+		"""
+		record R(int i, boolean f) {
+			@Deprecated R(int i) {
+				this(i, i>0);
+			}
+			R {
+				i = Math.abs(i);
+			}
+		}
+		public class X {
+			R test(int in) {
+				return switch(in) {
+					case 0 -> new R(0);
+					case 1 -> new R(1, false);
+					default -> null;
+				};
+			}
+		}
+		"""
+		};
+	runner.expectedCompilerLog =
+		"""
+		----------
+		1. WARNING in X.java (at line 12)
+			case 0 -> new R(0);
+			              ^
+		The constructor R(int) is deprecated
+		----------
+		""";
+	runner.runWarningTest();
+}
+public void testDeprecation_compactCtor() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+		"X.java",
+		"""
+		record R(int i, boolean f) {
+			R(int i) {
+				this(i, i>0);
+			}
+			@Deprecated R {
+				i = Math.abs(i);
+			}
+		}
+		public class X {
+			R test(int in) {
+				return switch(in) {
+					case 0 -> new R(0);
+					case 1 -> new R(1, false);
+					default -> null;
+				};
+			}
+		}
+		"""
+		};
+	runner.expectedCompilerLog =
+		"""
+		----------
+		1. WARNING in X.java (at line 13)
+			case 1 -> new R(1, false);
+			              ^
+		The constructor R(int, boolean) is deprecated
+		----------
+		""";
+	runner.runWarningTest();
+}
+public void testDeprecation_accessor() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+		"X.java",
+		"""
+		record R(int i, boolean f) {
+			@Deprecated public int i() {
+				return this.i;
+			}
+		}
+		public class X {
+			int test1() {
+				return new R(1,false).i();
+			}
+			boolean test2() {
+				return new R(1,false).f();
+			}
+		}
+		"""
+		};
+	runner.expectedCompilerLog =
+		"""
+		----------
+		1. WARNING in X.java (at line 8)
+			return new R(1,false).i();
+			                      ^
+		The method i() from the type R is deprecated
+		----------
+		""";
+	runner.runWarningTest();
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4551
+// ECJ fails on Record used within Enum in Annotation
+public void testIssue4551() throws Exception {
+	this.runNegativeTest(
+		new String[] {
+					"X.java",
+					"""
+					public record X(
+					  @ExampleAnnotation(value = { ExampleEnum.VALUE })
+					  String string) {
+
+					  @Target(ElementType.FIELD)
+					  public @interface ExampleAnnotation {
+					  	ExampleEnum[] value();
+					  }
+					}
+
+					enum ExampleEnum {
+					  VALUE(new SecondExampleRecord());
+
+					  private ExampleEnum(SecondExampleRecord exampleRecord) { }
+					}
+
+					record SecondExampleRecord() {
+					}
+					""",
+	            },
+				"----------\n" +
+				"1. ERROR in X.java (at line 5)\r\n" +
+				"	@Target(ElementType.FIELD)\r\n" +
+				"	 ^^^^^^\n" +
+				"Target cannot be resolved to a type\n" +
+				"----------\n" +
+				"2. ERROR in X.java (at line 5)\r\n" +
+				"	@Target(ElementType.FIELD)\r\n" +
+				"	        ^^^^^^^^^^^\n" +
+				"ElementType cannot be resolved to a variable\n" +
+				"----------\n");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4551
+// ECJ fails on Record used within Enum in Annotation
+public void testIssue4551_2() throws Exception {
+	this.runConformTest(
+		new String[] {
+					"mypackage/Test.java",
+					"""
+					package mypackage;
+
+
+					import java.lang.annotation.Target;
+					import java.lang.reflect.Method;
+					import java.lang.reflect.Modifier;
+
+					import static java.lang.annotation.ElementType.*;
+					import java.lang.annotation.Retention;
+					import java.lang.annotation.RetentionPolicy;
+					import java.math.BigDecimal;
+
+					import static mypackage.Test.TOPIC;
+
+
+					public record Test(
+					        @Schema(requiredMode = Schema.RequiredMode.NOT_REQUIRED)
+					        @JsonProperty("test") BigDecimal test
+
+					) {
+					        public static final String TOPIC = "test";
+
+					        public static void main(String[] args) {
+					        	Method[] methods = Test.class.getDeclaredMethods();
+
+					            for (Method method : methods) {
+					                // Get modifiers, return type, and name
+					                String modifiers = Modifier.toString(method.getModifiers());
+					                String returnType = method.getReturnType().getSimpleName();
+					                String name = method.getName();
+
+					                // Get parameter types
+					                Class<?>[] params = method.getParameterTypes();
+					                StringBuilder paramList = new StringBuilder();
+					                for (int i = 0; i < params.length; i++) {
+					                    if (i > 0) paramList.append(", ");
+					                    paramList.append(params[i].getSimpleName());
+					                }
+
+					                // Print it out
+					                System.out.printf("%s %s %s(%s)%n", modifiers, returnType, name, paramList);
+					            }
+							}
+					}
+
+
+					@Target({FIELD, METHOD, PARAMETER, TYPE, ANNOTATION_TYPE})
+					@Retention(RetentionPolicy.RUNTIME)
+					@interface Schema {
+						enum RequiredMode {
+						    AUTO,
+						    REQUIRED,
+						    NOT_REQUIRED;
+						}
+						static enum AccessMode {
+					        AUTO,
+					        READ_ONLY,
+					        WRITE_ONLY,
+					        READ_WRITE;
+					    }
+					    String name() default "";
+					    String title() default "";
+					    String description() default "";
+					    Class<?> implementation() default Void.class;
+					    AccessMode accessMode() default AccessMode.AUTO;
+					    RequiredMode requiredMode() default RequiredMode.AUTO;
+					    boolean hidden() default false;
+					    // … many more elements …
+					}
+
+					@Target({ANNOTATION_TYPE, FIELD, METHOD, PARAMETER})
+					@Retention(RetentionPolicy.RUNTIME)
+					@interface JsonProperty {
+					    String value() default "";
+					    boolean required() default false;
+					    int index() default -1;
+					    String defaultValue() default "";
+					   // Access access() default Access.AUTO;
+					    String namespace() default "";
+					    // …
+					}
+					""",
+	            },
+				"public static void main(String[])\n" +
+				"public final boolean equals(Object)\n" +
+				"public final String toString()\n" +
+				"public final int hashCode()\n" +
+				"public BigDecimal test()");
+
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4616
+// NPE because annotation.resolvedType is null
+public void testIssue4616() throws Exception {
+	this.runConformTest(
+		new String[] {
+					"test/Broken.java",
+					"""
+					package test;
+
+					import test.Schema.RequiredMode;
+
+					public record Broken(@Schema(description = "str", requiredMode = RequiredMode.REQUIRED) @JsonProperty("str")  Broken.UpsertEnvironmentDto environment) {
+						public record UpsertEnvironmentDto() {}
+						public static void main(String [] args) {
+						    System.out.println("OK!");
+						}
+					}
+
+					@interface JsonProperty {
+						String value();
+					}
+
+					@interface Schema {
+
+					    RequiredMode requiredMode();
+
+					    String description();
+
+					    enum RequiredMode {
+					        REQUIRED,
+					    }
+					}
+					""",
+	            },
+				"OK!");
+
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4616
+// NPE because annotation.resolvedType is null
+public void testIssue4616_fuller() throws Exception {
+	this.runConformTest(
+		new String[] {
+					"test/Broken.java",
+					"""
+					package test;
+
+					import test.Schema.RequiredMode;
+
+					import java.util.Map;
+
+					public record Broken(
+
+					        @Schema(description = "str", requiredMode = RequiredMode.NOT_REQUIRED) @JsonProperty("str")  String externalAccountId,
+
+					        @Schema(description = "str", requiredMode = RequiredMode.REQUIRED) @JsonProperty("str") String productId,
+
+					        @Schema(description = "str", requiredMode = RequiredMode.REQUIRED) @JsonProperty("str") Broken.UpsertEnvironmentDto environment,
+
+					        @Schema(description = \"\"\"
+					            str\"\"\", requiredMode = RequiredMode.NOT_REQUIRED) @JsonProperty("str") Map<String, String> metadata) {
+					    public record UpsertEnvironmentDto(
+
+					            @Schema(description = "str", requiredMode = RequiredMode.REQUIRED) @JsonProperty("str") String id,
+
+					            @Schema(description = "str", requiredMode = RequiredMode.REQUIRED) @JsonProperty("str") String url) {
+
+					    }
+					    public static void main(String [] args) {
+						    System.out.println("OK!");
+						}
+					}
+
+
+					@interface JsonProperty {
+						String value();
+					}
+
+					@interface Schema {
+
+					    RequiredMode requiredMode();
+
+					    String description();
+
+					    enum RequiredMode {
+					        REQUIRED,
+					        NOT_REQUIRED,
+					    }
+					}
+					""",
+	            },
+				"OK!");
+	String expectedOutput =
+					"  // Field descriptor #6 Ljava/lang/String;\n" +
+					"  private final java.lang.String externalAccountId;\n" +
+					"    RuntimeInvisibleAnnotations: \n" +
+					"      #8 @test.Schema(\n" +
+					"        #9 description=\"str\" (constant type)\n" +
+					"        #11 requiredMode=test.Schema.RequiredMode.NOT_REQUIRED(enum type #12.#13)\n" +
+					"      )\n" +
+					"      #14 @test.JsonProperty(\n" +
+					"        #15 value=\"str\" (constant type)\n" +
+					"      )\n" +
+					"  \n" +
+					"  // Field descriptor #6 Ljava/lang/String;\n" +
+					"  private final java.lang.String productId;\n" +
+					"    RuntimeInvisibleAnnotations: \n" +
+					"      #8 @test.Schema(\n" +
+					"        #9 description=\"str\" (constant type)\n" +
+					"        #11 requiredMode=test.Schema.RequiredMode.REQUIRED(enum type #12.#17)\n" +
+					"      )\n" +
+					"      #14 @test.JsonProperty(\n" +
+					"        #15 value=\"str\" (constant type)\n" +
+					"      )\n" +
+					"  \n" +
+					"  // Field descriptor #19 Ltest/Broken$UpsertEnvironmentDto;\n" +
+					"  private final test.Broken$UpsertEnvironmentDto environment;\n" +
+					"    RuntimeInvisibleAnnotations: \n" +
+					"      #8 @test.Schema(\n" +
+					"        #9 description=\"str\" (constant type)\n" +
+					"        #11 requiredMode=test.Schema.RequiredMode.REQUIRED(enum type #12.#17)\n" +
+					"      )\n" +
+					"      #14 @test.JsonProperty(\n" +
+					"        #15 value=\"str\" (constant type)\n" +
+					"      )\n" +
+					"  \n" +
+					"  // Field descriptor #21 Ljava/util/Map;\n" +
+					"  // Signature: Ljava/util/Map<Ljava/lang/String;Ljava/lang/String;>;\n" +
+					"  private final java.util.Map metadata;\n" +
+					"    RuntimeInvisibleAnnotations: \n" +
+					"      #8 @test.Schema(\n" +
+					"        #9 description=\"str\" (constant type)\n" +
+					"        #11 requiredMode=test.Schema.RequiredMode.NOT_REQUIRED(enum type #12.#13)\n" +
+					"      )\n" +
+					"      #14 @test.JsonProperty(\n" +
+					"        #15 value=\"str\" (constant type)\n" +
+					"      )\n" +
+					"  \n" +
+					"  // Method descriptor #25 ([Ljava/lang/String;)V\n" +
+					"  // Stack: 2, Locals: 1\n" +
+					"  public static void main(java.lang.String[] args);\n" +
+					"    0  getstatic java.lang.System.out : java.io.PrintStream [27]\n" +
+					"    3  ldc <String \"OK!\"> [33]\n" +
+					"    5  invokevirtual java.io.PrintStream.println(java.lang.String) : void [35]\n" +
+					"    8  return\n" +
+					"      Line numbers:\n" +
+					"        [pc: 0, line: 25]\n" +
+					"        [pc: 8, line: 26]\n" +
+					"      Local variable table:\n" +
+					"        [pc: 0, pc: 9] local: args index: 0 type: java.lang.String[]\n" +
+					"  \n" +
+					"  // Method descriptor #45 ()Ljava/lang/String;\n" +
+					"  // Stack: 1, Locals: 1\n" +
+					"  public java.lang.String externalAccountId();\n" +
+					"    0  aload_0 [this]\n" +
+					"    1  getfield test.Broken.externalAccountId : java.lang.String [46]\n" +
+					"    4  areturn\n" +
+					"      Line numbers:\n" +
+					"        [pc: 0, line: 9]\n" +
+					"    RuntimeInvisibleAnnotations: \n" +
+					"      #8 @test.Schema(\n" +
+					"        #9 description=\"str\" (constant type)\n" +
+					"        #11 requiredMode=test.Schema.RequiredMode.NOT_REQUIRED(enum type #12.#13)\n" +
+					"      )\n" +
+					"      #14 @test.JsonProperty(\n" +
+					"        #15 value=\"str\" (constant type)\n" +
+					"      )\n" +
+					"  \n" +
+					"  // Method descriptor #45 ()Ljava/lang/String;\n" +
+					"  // Stack: 1, Locals: 1\n" +
+					"  public java.lang.String productId();\n" +
+					"    0  aload_0 [this]\n" +
+					"    1  getfield test.Broken.productId : java.lang.String [48]\n" +
+					"    4  areturn\n" +
+					"      Line numbers:\n" +
+					"        [pc: 0, line: 11]\n" +
+					"    RuntimeInvisibleAnnotations: \n" +
+					"      #8 @test.Schema(\n" +
+					"        #9 description=\"str\" (constant type)\n" +
+					"        #11 requiredMode=test.Schema.RequiredMode.REQUIRED(enum type #12.#17)\n" +
+					"      )\n" +
+					"      #14 @test.JsonProperty(\n" +
+					"        #15 value=\"str\" (constant type)\n" +
+					"      )\n" +
+					"  \n" +
+					"  // Method descriptor #50 ()Ltest/Broken$UpsertEnvironmentDto;\n" +
+					"  // Stack: 1, Locals: 1\n" +
+					"  public test.Broken.UpsertEnvironmentDto environment();\n" +
+					"    0  aload_0 [this]\n" +
+					"    1  getfield test.Broken.environment : test.Broken.UpsertEnvironmentDto [51]\n" +
+					"    4  areturn\n" +
+					"      Line numbers:\n" +
+					"        [pc: 0, line: 13]\n" +
+					"    RuntimeInvisibleAnnotations: \n" +
+					"      #8 @test.Schema(\n" +
+					"        #9 description=\"str\" (constant type)\n" +
+					"        #11 requiredMode=test.Schema.RequiredMode.REQUIRED(enum type #12.#17)\n" +
+					"      )\n" +
+					"      #14 @test.JsonProperty(\n" +
+					"        #15 value=\"str\" (constant type)\n" +
+					"      )\n" +
+					"  \n" +
+					"  // Method descriptor #53 ()Ljava/util/Map;\n" +
+					"  // Signature: ()Ljava/util/Map<Ljava/lang/String;Ljava/lang/String;>;\n" +
+					"  // Stack: 1, Locals: 1\n" +
+					"  public java.util.Map metadata();\n" +
+					"    0  aload_0 [this]\n" +
+					"    1  getfield test.Broken.metadata : java.util.Map [55]\n" +
+					"    4  areturn\n" +
+					"      Line numbers:\n" +
+					"        [pc: 0, line: 16]\n" +
+					"    RuntimeInvisibleAnnotations: \n" +
+					"      #8 @test.Schema(\n" +
+					"        #9 description=\"str\" (constant type)\n" +
+					"        #11 requiredMode=test.Schema.RequiredMode.NOT_REQUIRED(enum type #12.#13)\n" +
+					"      )\n" +
+					"      #14 @test.JsonProperty(\n" +
+					"        #15 value=\"str\" (constant type)\n" +
+					"      )\n" +
+					"  \n" +
+					"  // Method descriptor #45 ()Ljava/lang/String;\n" +
+					"  // Stack: 2, Locals: 1\n" +
+					"  public final java.lang.String toString();\n" +
+					"    0  aload_0 [this]\n" +
+					"    1  invokedynamic 0 toString(test.Broken) : java.lang.String [58]\n" +
+					"    6  areturn\n" +
+					"      Line numbers:\n" +
+					"        [pc: 0, line: 1]\n" +
+					"  \n" +
+					"  // Method descriptor #62 ()I\n" +
+					"  // Stack: 2, Locals: 1\n" +
+					"  public final int hashCode();\n" +
+					"    0  aload_0 [this]\n" +
+					"    1  invokedynamic 0 hashCode(test.Broken) : int [63]\n" +
+					"    6  ireturn\n" +
+					"      Line numbers:\n" +
+					"        [pc: 0, line: 1]\n" +
+					"  \n" +
+					"  // Method descriptor #67 (Ljava/lang/Object;)Z\n" +
+					"  // Stack: 2, Locals: 2\n" +
+					"  public final boolean equals(java.lang.Object arg0);\n" +
+					"    0  aload_0 [this]\n" +
+					"    1  aload_1 [arg0]\n" +
+					"    2  invokedynamic 0 equals(test.Broken, java.lang.Object) : boolean [68]\n" +
+					"    7  ireturn\n" +
+					"      Line numbers:\n" +
+					"        [pc: 0, line: 1]\n" +
+					"  \n" +
+					"  // Method descriptor #72 (Ljava/lang/String;Ljava/lang/String;Ltest/Broken$UpsertEnvironmentDto;Ljava/util/Map;)V\n" +
+					"  // Signature: (Ljava/lang/String;Ljava/lang/String;Ltest/Broken$UpsertEnvironmentDto;Ljava/util/Map<Ljava/lang/String;Ljava/lang/String;>;)V\n" +
+					"  // Stack: 2, Locals: 5\n" +
+					"  public Broken(java.lang.String externalAccountId, java.lang.String productId, test.Broken.UpsertEnvironmentDto environment, java.util.Map metadata);\n" +
+					"     0  aload_0 [this]\n" +
+					"     1  invokespecial java.lang.Record() [75]\n" +
+					"     4  aload_0 [this]\n" +
+					"     5  aload_1 [externalAccountId]\n" +
+					"     6  putfield test.Broken.externalAccountId : java.lang.String [46]\n" +
+					"     9  aload_0 [this]\n" +
+					"    10  aload_2 [productId]\n" +
+					"    11  putfield test.Broken.productId : java.lang.String [48]\n" +
+					"    14  aload_0 [this]\n" +
+					"    15  aload_3 [environment]\n" +
+					"    16  putfield test.Broken.environment : test.Broken.UpsertEnvironmentDto [51]\n" +
+					"    19  aload_0 [this]\n" +
+					"    20  aload 4 [metadata]\n" +
+					"    22  putfield test.Broken.metadata : java.util.Map [55]\n" +
+					"    25  return\n" +
+					"      Line numbers:\n" +
+					"        [pc: 0, line: 1]\n" +
+					"      Method Parameters:\n" +
+					"        externalAccountId\n" +
+					"        productId\n" +
+					"        environment\n" +
+					"        metadata\n" +
+					"    RuntimeInvisibleParameterAnnotations: \n" +
+					"      Number of annotations for parameter 0: 2\n" +
+					"        #8 @test.Schema(\n" +
+					"          #9 description=\"str\" (constant type)\n" +
+					"          #11 requiredMode=test.Schema.RequiredMode.NOT_REQUIRED(enum type #12.#13)\n" +
+					"        )\n" +
+					"        #14 @test.JsonProperty(\n" +
+					"          #15 value=\"str\" (constant type)\n" +
+					"        )\n" +
+					"      Number of annotations for parameter 1: 2\n" +
+					"        #8 @test.Schema(\n" +
+					"          #9 description=\"str\" (constant type)\n" +
+					"          #11 requiredMode=test.Schema.RequiredMode.REQUIRED(enum type #12.#17)\n" +
+					"        )\n" +
+					"        #14 @test.JsonProperty(\n" +
+					"          #15 value=\"str\" (constant type)\n" +
+					"        )\n" +
+					"      Number of annotations for parameter 2: 2\n" +
+					"        #8 @test.Schema(\n" +
+					"          #9 description=\"str\" (constant type)\n" +
+					"          #11 requiredMode=test.Schema.RequiredMode.REQUIRED(enum type #12.#17)\n" +
+					"        )\n" +
+					"        #14 @test.JsonProperty(\n" +
+					"          #15 value=\"str\" (constant type)\n" +
+					"        )\n" +
+					"      Number of annotations for parameter 3: 2\n" +
+					"        #8 @test.Schema(\n" +
+					"          #9 description=\"str\" (constant type)\n" +
+					"          #11 requiredMode=test.Schema.RequiredMode.NOT_REQUIRED(enum type #12.#13)\n" +
+					"        )\n" +
+					"        #14 @test.JsonProperty(\n" +
+					"          #15 value=\"str\" (constant type)\n" +
+					"        )\n" +
+					"\n" +
+					"  Inner classes:\n" +
+					"    [inner class info: #96 java/lang/invoke/MethodHandles$Lookup, outer class info: #98 java/lang/invoke/MethodHandles\n" +
+					"     inner name: #100 Lookup, accessflags: 25 public static final],\n" +
+					"    [inner class info: #101 test/Broken$UpsertEnvironmentDto, outer class info: #1 test/Broken\n" +
+					"     inner name: #103 UpsertEnvironmentDto, accessflags: 25 public static final],\n" +
+					"    [inner class info: #104 test/Schema$RequiredMode, outer class info: #106 test/Schema\n" +
+					"     inner name: #108 RequiredMode, accessflags: 16409 public static final]\n" +
+					"\n" +
+					"Nest Members:\n" +
+					"   #101 test/Broken$UpsertEnvironmentDto\n" +
+					"\n" +
+					"Record: #Record\n" +
+					"Components:\n" +
+					"  \n" +
+					"// Component descriptor #6 Ljava/lang/String;\n" +
+					"java.lang.String externalAccountId;\n" +
+					"  RuntimeInvisibleAnnotations: \n" +
+					"    #8 @test.Schema(\n" +
+					"      #9 description=\"str\" (constant type)\n" +
+					"      #11 requiredMode=test.Schema.RequiredMode.NOT_REQUIRED(enum type #12.#13)\n" +
+					"    )\n" +
+					"    #14 @test.JsonProperty(\n" +
+					"      #15 value=\"str\" (constant type)\n" +
+					"    )\n" +
+					"// Component descriptor #6 Ljava/lang/String;\n" +
+					"java.lang.String productId;\n" +
+					"  RuntimeInvisibleAnnotations: \n" +
+					"    #8 @test.Schema(\n" +
+					"      #9 description=\"str\" (constant type)\n" +
+					"      #11 requiredMode=test.Schema.RequiredMode.REQUIRED(enum type #12.#17)\n" +
+					"    )\n" +
+					"    #14 @test.JsonProperty(\n" +
+					"      #15 value=\"str\" (constant type)\n" +
+					"    )\n" +
+					"// Component descriptor #19 Ltest/Broken$UpsertEnvironmentDto;\n" +
+					"test.Broken$UpsertEnvironmentDto environment;\n" +
+					"  RuntimeInvisibleAnnotations: \n" +
+					"    #8 @test.Schema(\n" +
+					"      #9 description=\"str\" (constant type)\n" +
+					"      #11 requiredMode=test.Schema.RequiredMode.REQUIRED(enum type #12.#17)\n" +
+					"    )\n" +
+					"    #14 @test.JsonProperty(\n" +
+					"      #15 value=\"str\" (constant type)\n" +
+					"    )\n" +
+					"// Component descriptor #21 Ljava/util/Map;\n" +
+					"// Signature: Ljava/util/Map<Ljava/lang/String;Ljava/lang/String;>;\n" +
+					"java.util.Map metadata;\n" +
+					"  RuntimeInvisibleAnnotations: \n" +
+					"    #8 @test.Schema(\n" +
+					"      #9 description=\"str\" (constant type)\n" +
+					"      #11 requiredMode=test.Schema.RequiredMode.NOT_REQUIRED(enum type #12.#13)\n" +
+					"    )\n" +
+					"    #14 @test.JsonProperty(\n" +
+					"      #15 value=\"str\" (constant type)\n" +
+					"    )\n";
+	verifyClassFile(expectedOutput, "test/Broken.class", ClassFileBytesDisassembler.SYSTEM);
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4622
+// Inconsistent classfile encountered on annotated generic types
+public void testIssue4622() throws Exception {
+	this.runConformTest(
+		new String[] {
+					"test/Record.java",
+					"""
+					package test;
+
+					import java.lang.annotation.Target;
+
+					public record Record(
+					        Patch<@ValidUrlTemplate(value = UrlValidationType.AA, message = "{}") String> labelUrl) {
+
+					        public static void main(String [] args) {
+						    	System.out.println("OK!");
+						}
+					}
+
+					class Patch<T> {
+					    public T field;
+					}
+
+					enum UrlValidationType {
+					    AA, BB
+					}
+
+					@Target(java.lang.annotation.ElementType.TYPE_USE)
+					@interface ValidUrlTemplate {
+					    UrlValidationType value();
+					    String message();
+					}
+					""",
+	            },
+				"OK!");
+	String expectedOutput =
+					"  // Field descriptor #6 Ltest/Patch;\n" +
+					"  // Signature: Ltest/Patch<Ljava/lang/String;>;\n" +
+					"  private final test.Patch labelUrl;\n" +
+					"    RuntimeInvisibleTypeAnnotations: \n" +
+					"      #10 @test.ValidUrlTemplate(\n" +
+					"        #11 value=test.UrlValidationType.AA(enum type #12.#13)\n" +
+					"        #14 message=\"{}\" (constant type)\n" +
+					"        target type = 0x13 FIELD\n" +
+					"        location = [TYPE_ARGUMENT(0)]\n" +
+					"      )\n" +
+					"  \n" +
+					"  // Method descriptor #17 ([Ljava/lang/String;)V\n" +
+					"  // Stack: 2, Locals: 1\n" +
+					"  public static void main(java.lang.String[] args);\n" +
+					"    0  getstatic java.lang.System.out : java.io.PrintStream [19]\n" +
+					"    3  ldc <String \"OK!\"> [25]\n" +
+					"    5  invokevirtual java.io.PrintStream.println(java.lang.String) : void [27]\n" +
+					"    8  return\n" +
+					"      Line numbers:\n" +
+					"        [pc: 0, line: 9]\n" +
+					"        [pc: 8, line: 10]\n" +
+					"      Local variable table:\n" +
+					"        [pc: 0, pc: 9] local: args index: 0 type: java.lang.String[]\n" +
+					"  \n" +
+					"  // Method descriptor #37 ()Ltest/Patch;\n" +
+					"  // Signature: ()Ltest/Patch<Ljava/lang/String;>;\n" +
+					"  // Stack: 1, Locals: 1\n" +
+					"  public test.Patch labelUrl();\n" +
+					"    0  aload_0 [this]\n" +
+					"    1  getfield test.Record.labelUrl : test.Patch [39]\n" +
+					"    4  areturn\n" +
+					"      Line numbers:\n" +
+					"        [pc: 0, line: 6]\n" +
+					"    RuntimeInvisibleTypeAnnotations: \n" +
+					"      #10 @test.ValidUrlTemplate(\n" +
+					"        #11 value=test.UrlValidationType.AA(enum type #12.#13)\n" +
+					"        #14 message=\"{}\" (constant type)\n" +
+					"        target type = 0x14 METHOD_RETURN\n" +
+					"        location = [TYPE_ARGUMENT(0)]\n" +
+					"      )";
+	verifyClassFile(expectedOutput, "test/Record.class", ClassFileBytesDisassembler.SYSTEM);
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4749
+// ECJ erroneously allows a local record class to access its outer local variable and crashes while generating code
+public void testIssue4749() throws Exception {
+	this.runNegativeTest(
+		new String[] {
+					"Y.java",
+					"""
+					import java.util.Objects;
+
+					public class Y
+					{
+
+					  String [] args = { "Hello" };
+
+					  record Point(int x, int y) //no extends - like enum, because it already extends java.lang.Record
+					  {
+					    Point { //optional & "compact" variant
+					      if (x<0 || y<0)
+					        throw new IllegalArgumentException();
+					    }
+					  }
+
+					  record DoublePoint(Point p1, Point p2) {
+					      DoublePoint {
+					      if (args == null)
+					          throw new Error("...");
+					        if (args.length > 0)
+					          throw new Error("...");
+					      }
+					    }
+
+					  public static void main(String[] args)
+					  {
+					    Point p1 = new Point(1, 2);
+					    System.out.print(p1); //Point[x=1, y=2]
+
+					    int xy = p1.x() + p1.y();
+
+					    //p1.x = 1; //Error The final field Records.Point.x cannot be assigned
+
+					    Point p2 = new Point(1, 2);
+					    System.out.println(p1 == p2); //false
+					    System.out.println(Objects.equals(p1, p2)); //true
+					    System.out.println(p1.hashCode() == p2.hashCode()); // true;
+
+
+
+					    DoublePoint dp = new DoublePoint(p1, p2);
+					    System.out.println(dp);
+					  }
+					}
+					""",
+					"X.java",
+					"""
+					import java.util.Objects;
+
+					public class X
+					{
+					  record Point(int x, int y) //no extends - like enum, because it already extends java.lang.Record
+					  {
+					    Point { //optional & "compact" variant
+					      if (x<0 || y<0)
+					        throw new IllegalArgumentException();
+					    }
+					  }
+
+					  public static void main(String[] args)
+					  {
+					    Point p1 = new Point(1, 2);
+					    System.out.print(p1); //Point[x=1, y=2]
+
+					    int xy = p1.x() + p1.y();
+
+					    //p1.x = 1; //Error The final field Records.Point.x cannot be assigned
+
+					    Point p2 = new Point(1, 2);
+					    System.out.println(p1 == p2); //false
+					    System.out.println(Objects.equals(p1, p2)); //true
+					    System.out.println(p1.hashCode() == p2.hashCode()); // true;
+
+					    record DoublePoint(Point p1, Point p2) {
+					      DoublePoint {
+					        if (args == null)
+					          throw new Error("...");
+					        if (args.length > 0)
+					          throw new Error("...");
+					      }
+					    }
+
+					    DoublePoint dp = new DoublePoint(p1, p2);
+					    System.out.println(dp);
+					  }
+					}
+					""",
+	            },
+				"----------\n" +
+				"1. ERROR in Y.java (at line 18)\n" +
+				"	if (args == null)\n" +
+				"	    ^^^^\n" +
+				"Cannot make a static reference to the non-static field args\n" +
+				"----------\n" +
+				"2. ERROR in Y.java (at line 20)\n" +
+				"	if (args.length > 0)\n" +
+				"	    ^^^^^^^^^^^\n" +
+				"Cannot make a static reference to the non-static field args\n" +
+				"----------\n" +
+				"----------\n" +
+				"1. ERROR in X.java (at line 29)\n" +
+				"	if (args == null)\n" +
+				"	    ^^^^\n" +
+				"Cannot make a static reference to the non-static variable args\n" +
+				"----------\n" +
+				"2. ERROR in X.java (at line 31)\n" +
+				"	if (args.length > 0)\n" +
+				"	    ^^^^^^^^^^^\n" +
+				"Cannot make a static reference to the non-static variable args\n" +
+				"----------\n");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4835
+// Constant referenced in annotation is not recognized as a constant value
+public void testIssue4835() throws Exception {
+	this.runConformTest(
+		new String[] {
+					"testing/X.java",
+					"""
+					package testing;
+
+					import testing.X.JsonProperties;
+
+					import java.lang.annotation.ElementType;
+					import java.lang.annotation.Retention;
+					import java.lang.annotation.RetentionPolicy;
+					import java.lang.annotation.Target;
+
+					@Target({ElementType.ANNOTATION_TYPE, ElementType.FIELD, ElementType.METHOD, ElementType.PARAMETER})
+					@Retention(RetentionPolicy.RUNTIME)
+
+					@interface JsonProperty {
+						String value();
+					}
+
+					@Target({ElementType.ANNOTATION_TYPE, ElementType.TYPE,
+					    ElementType.METHOD, ElementType.CONSTRUCTOR, ElementType.FIELD})
+					@Retention(RetentionPolicy.RUNTIME)
+
+					@interface JsonPropertyOrder {
+					    public String[] value() default { };
+					}
+
+
+					@JsonPropertyOrder({
+						JsonProperties.CONSTANT_ONE,
+						JsonProperties.CONSTANT_TWO,
+					})
+					public record X(
+					    @JsonProperty(JsonProperties.CONSTANT_ONE) String attributeOne, // Error in this line
+					    @JsonProperty(JsonProperties.CONSTANT_TWO) String attributeTwo) {
+
+						class JsonProperties {
+
+							public static final String CONSTANT_ONE = "one";
+
+							public static final String CONSTANT_TWO = "two";
+						}
+
+						public static void main(String [] args) {
+                            System.out.println("OK!");
+                        }
+					}
+					""",
+	            },
+		"OK!");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5428
+// [Switch Expression] Matching nested records always succeeds if inner record has no fields
+public void testIssue5428() throws Exception {
+	if (this.complianceLevel < ClassFileConstants.JDK21)
+		return;
+
+	this.runConformTest(
+		new String[] {
+					"X.java",
+					"""
+					public class X {
+					    public sealed interface I {}
+
+					    public record A() implements I {}
+
+					    public record B(int i) implements I {}
+
+					    public record R(I abc) implements I {}
+
+					    public static String stringify(R xy) {
+					        return switch (xy) {
+					            case R(A()) -> "X(A)";
+					            case R(B(var i)) -> "X(B(" + i + "))";
+					            default -> "Default";
+					        };
+					    }
+
+					    public static void main(String[] args) {
+					        String result = X.stringify(new R(new B(42)));
+					        if (!result.equals("X(B(42))"))
+					            System.out.println("Expected: " + "X(B(42))" + ", but got: " + result);
+					        else
+					            System.out.println("All well!");
+					    }
+					}
+					""",
+	            },
+		"All well!");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5428
+// [Switch Expression] Matching nested records always succeeds if inner record has no fields
+public void testIssue5428_full() throws Exception {
+	if (this.complianceLevel < ClassFileConstants.JDK21)
+		return;
+
+	this.runConformTest(
+		new String[] {
+					"test/NestedMatchingTest.java",
+					"""
+					package test;
+
+					import java.util.Objects;
+					import java.util.function.Function;
+
+					import test.NestedMatchingTest.ABC.A;
+					import test.NestedMatchingTest.ABC.B;
+					import test.NestedMatchingTest.ABC.C;
+					import test.NestedMatchingTest.XY.X;
+					import test.NestedMatchingTest.XY.Y;
+
+					public class NestedMatchingTest {
+					  public sealed interface ABC {
+					    public record A() implements ABC {}
+					    public record B(int i) implements ABC {}
+					    public record C(int i) implements ABC {}
+					  }
+
+					  public sealed interface XY {
+					    public record X(ABC abc) implements XY {}
+					    public record Y(ABC abc) implements XY {}
+					  }
+
+					  public static String stringify0(XY xy) {
+					    return switch (xy) {
+					      case X(A()) -> "X(A)";
+					      case X(B(var i)) -> "X(B(" + i + "))";
+					      case X(C(var i)) -> "X(C(" + i + "))";
+					      case Y(A()) -> "Y(A)";
+					      case Y(B(var i)) -> "Y(B(" + i + "))";
+					      case Y(C(var i)) -> "Y(C(" + i + "))";
+					    };
+					  }
+
+					  public static String stringify1(XY xy) {
+					    return switch (xy) {
+					      case X(B(var i)) -> "X(B(" + i + "))";
+					      case X(A()) -> "X(A)";
+					      case X(C(var i)) -> "X(C(" + i + "))";
+					      case Y(B(var i)) -> "Y(B(" + i + "))";
+					      case Y(A()) -> "Y(A)";
+					      case Y(C(var i)) -> "Y(C(" + i + "))";
+					    };
+					  }
+
+					  public static String stringify2(XY xy) {
+					    return switch (xy) {
+					      case X(B(var i)) -> "X(B(" + i + "))";
+					      case X(C(var i)) -> "X(C(" + i + "))";
+					      case X(A()) -> "X(A)";
+					      case Y(B(var i)) -> "Y(B(" + i + "))";
+					      case Y(C(var i)) -> "Y(C(" + i + "))";
+					      case Y(A()) -> "Y(A)";
+					    };
+					  }
+
+					  public static void main(String[] args) {
+					    print(NestedMatchingTest::stringify0);
+					    print(NestedMatchingTest::stringify1);
+					    print(NestedMatchingTest::stringify2);
+					  }
+
+					  private static void print(Function<XY, String> stringify) {
+					    printEquals("X(A)", stringify.apply(new X(new A())));
+					    printEquals("X(B(42))", stringify.apply(new X(new B(42))));
+					    printEquals("X(C(42))", stringify.apply(new X(new C(42))));
+					    printEquals("Y(A)", stringify.apply(new Y(new A())));
+					    printEquals("Y(B(42))", stringify.apply(new Y(new B(42))));
+					    printEquals("Y(C(42))", stringify.apply(new Y(new C(42))));
+					    System.out.println();
+					  }
+
+					  public static void printEquals(String expected, String actual) {
+					    if (Objects.equals(expected, actual)) {
+					      System.out.println("Matched: " + expected);
+					    } else {
+					      System.out.println("Expected: " + expected + ", but got: " + actual);
+					    }
+					  }
+					}
+					""",
+	            },
+				"Matched: X(A)\n" +
+				"Matched: X(B(42))\n" +
+				"Matched: X(C(42))\n" +
+				"Matched: Y(A)\n" +
+				"Matched: Y(B(42))\n" +
+				"Matched: Y(C(42))\n" +
+				"\n" +
+				"Matched: X(A)\n" +
+				"Matched: X(B(42))\n" +
+				"Matched: X(C(42))\n" +
+				"Matched: Y(A)\n" +
+				"Matched: Y(B(42))\n" +
+				"Matched: Y(C(42))\n" +
+				"\n" +
+				"Matched: X(A)\n" +
+				"Matched: X(B(42))\n" +
+				"Matched: X(C(42))\n" +
+				"Matched: Y(A)\n" +
+				"Matched: Y(B(42))\n" +
+				"Matched: Y(C(42))");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5428
+// [Switch Expression] Matching nested records always succeeds if inner record has no fields
+public void testIssue5428_additional() throws Exception {
+	if (this.complianceLevel <= ClassFileConstants.JDK21)
+		return;
+
+	this.runConformTest(
+		new String[] {
+					"X.java",
+					"""
+					public class X {
+					    public sealed interface I {}
+
+					    public record A() implements I {}
+
+					    public record B(int i) implements I {}
+
+					    public record R(I abc) implements I {}
+
+					    public static String stringify(R xy) {
+					        return switch (xy) {
+					            case R(B(var _)) -> "R(B(int i))";
+					            default -> "Default";
+					        };
+					    }
+
+					    public static void main(String[] args) {
+					        String result = X.stringify(new R(new A()));
+					        if (!result.equals("Default"))
+					            System.out.println("Expected: " + "X(B(42))" + ", but got: " + result);
+					        else
+					            System.out.println("All well!");
+					    }
+					}
+					""",
+	            },
+				"All well!");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5604
+// [Enhanced switch] Incorrect Illegal fall-through from a case label pattern diagnostic from recent builds of ECJ
+public void testIssue5604() {
+	if (this.complianceLevel <= ClassFileConstants.JDK21)
+		return;
+	runConformTest(new String[] {
+			"X.java",
+			"""
+			record Record(Integer a) {}
+			public class X {
+			    int fod(Object param) {
+			        int i = switch (param) {
+			        case Record(Integer _):
+			        default:
+			            yield 42;
+			        };
+			        return i;
+			    }
+
+			    public static void main(String [] args) {
+			        System.out.println(new X().fod("Hello"));
+			    }
+			}
+			"""
+	},
+	"42");
+}
+
 }

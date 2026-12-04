@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2016 IBM Corporation and others.
+ * Copyright (c) 2000, 2024 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -18,8 +18,6 @@
 package org.eclipse.jdt.internal.compiler.ast;
 
 import org.eclipse.jdt.internal.compiler.ASTVisitor;
-import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
-import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.ClassScope;
 import org.eclipse.jdt.internal.compiler.lookup.ProblemReasons;
@@ -71,8 +69,16 @@ public TypeBinding resolveType(BlockScope scope) {
 		scope.problemReporter().cannotUseSuperInJavaLangObject(this);
 		return null;
 	}
-	if (this.inPreConstructorContext)
-		scope.problemReporter().errorExpressionInPreConstructorContext(this);
+	ReferenceBinding enclosingReceiverType = scope.enclosingReceiverType();
+	// interface-qualified this selects a default method in a super interface,
+	// but here we are only interested in supers of *enclosing instances*:
+	if (enclosingReceiverType != null && !enclosingReceiverType.isInterface()) {
+		TypeBinding typeToCheck = (enclosingReceiverType.isCompatibleWith(this.resolvedType))
+				? enclosingReceiverType // cannot reference super of the current type
+				: this.resolvedType; // assumeably not a super but an outer type
+		if (scope.isInsideEarlyConstructionContext(typeToCheck, false))
+			scope.problemReporter().errorExpressionInEarlyConstructionContext(this);
+	}
 	return this.resolvedType = (this.currentCompatibleType.isInterface()
 			? this.currentCompatibleType
 			: this.currentCompatibleType.superclass());
@@ -82,10 +88,8 @@ public TypeBinding resolveType(BlockScope scope) {
 int findCompatibleEnclosing(ReferenceBinding enclosingType, TypeBinding type, BlockScope scope) {
 	if (type.isInterface()) {
 		// super call to an overridden default method? (not considering outer enclosings)
-		CompilerOptions compilerOptions = scope.compilerOptions();
 		ReferenceBinding[] supers = enclosingType.superInterfaces();
 		int length = supers.length;
-		boolean isJava8 = compilerOptions.complianceLevel >= ClassFileConstants.JDK1_8;
 		boolean isLegal = true; // false => compoundName != null && closestMatch != null
 		char[][] compoundName = null;
 		ReferenceBinding closestMatch = null;
@@ -100,14 +104,14 @@ int findCompatibleEnclosing(ReferenceBinding enclosingType, TypeBinding type, Bl
 				// keep looking to ensure we always find the referenced type (even if illegal)
 			}
 		}
-		if (!isLegal || !isJava8) {
+		if (!isLegal) {
 			this.currentCompatibleType = null;
 			// Please note the slightly unconventional use of the ProblemReferenceBinding:
 			// we use the problem's compoundName to report the type being illegally bypassed,
 			// whereas the closestMatch denotes the resolved (though illegal) target type
 			// for downstream resolving.
 			this.resolvedType =  new ProblemReferenceBinding(compoundName,
-					closestMatch, isJava8 ? ProblemReasons.AttemptToBypassDirectSuper : ProblemReasons.InterfaceMethodInvocationNotBelow18);
+					closestMatch, ProblemReasons.AttemptToBypassDirectSuper);
 		}
 		return 0; // never an outer enclosing type
 	}

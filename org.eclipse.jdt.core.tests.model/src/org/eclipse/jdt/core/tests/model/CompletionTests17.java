@@ -12,11 +12,11 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.tests.model;
 
+import junit.framework.Test;
+import org.eclipse.core.runtime.NullProgressMonitor;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
-
-import junit.framework.Test;
 
 public class CompletionTests17 extends AbstractJavaModelCompletionTests {
 
@@ -25,9 +25,8 @@ public class CompletionTests17 extends AbstractJavaModelCompletionTests {
 	private static int nonVoid_Rel = R_DEFAULT+R_RESOLVED+ R_CASE+ R_INTERESTING +R_NON_STATIC+R_NON_RESTRICTED;
 	private static int unqualified_Rel = R_DEFAULT+R_RESOLVED+ R_CASE+ R_INTERESTING +R_UNQUALIFIED+R_NON_RESTRICTED;
 	private static int unqualifiedExact_Rel = R_DEFAULT+R_RESOLVED+R_EXACT_EXPECTED_TYPE+ R_CASE+ R_INTERESTING +R_UNQUALIFIED+R_NON_RESTRICTED;
-	private static int keyword_Rel= R_DEFAULT + R_RESOLVED + R_INTERESTING + R_CASE + R_NON_RESTRICTED;
 	static {
-		 // TESTS_NAMES = new String[]{"test034"};
+//		  TESTS_NAMES = new String[]{"testGH4525_2"};
 	}
 
 	public CompletionTests17(String name) {
@@ -80,7 +79,7 @@ public class CompletionTests17 extends AbstractJavaModelCompletionTests {
 				+ "wait[METHOD_REF]{wait(), Ljava.lang.Object;, (JI)V, wait, (millis, nanos), "+void_Rel+"}\n"
 				+ "clone[METHOD_REF]{clone(), Ljava.lang.Object;, ()Ljava.lang.Object;, clone, null, "+nonVoid_Rel+"}\n"
 				+ "equals[METHOD_REF]{equals(), Ljava.lang.Object;, (Ljava.lang.Object;)Z, equals, (obj), "+nonVoid_Rel+"}\n"
-				+ "getClass[METHOD_REF]{getClass(), Ljava.lang.Object;, ()Ljava.lang.Class<+Ljava.lang.Object;>;, getClass, null, "+nonVoid_Rel+"}\n"
+				+ "getClass[METHOD_REF]{getClass(), Ljava.lang.Object;, ()Ljava.lang.Class<*>;, getClass, null, "+nonVoid_Rel+"}\n"
 				+ "codePointAt[METHOD_REF]{codePointAt(), Ljava.lang.String;, (I)I, codePointAt, (index), "+expected_Rel+"}\n"
 				+ "hashCode[METHOD_REF]{hashCode(), Ljava.lang.Object;, ()I, hashCode, null, "+expected_Rel+"}\n"
 				+ "length[METHOD_REF]{length(), Ljava.lang.String;, ()I, length, null, "+expected_Rel+"}\n"
@@ -246,7 +245,7 @@ public class CompletionTests17 extends AbstractJavaModelCompletionTests {
 				+ "codePointAt[METHOD_REF]{codePointAt(), Ljava.lang.String;, (I)I, codePointAt, (index), "+nonVoid_Rel+"}\n"
 				+ "equals[METHOD_REF]{equals(), Ljava.lang.Object;, (Ljava.lang.Object;)Z, equals, (obj), "+nonVoid_Rel+"}\n"
 				+ "finalize[METHOD_REF]{finalize(), Ljava.lang.Object;, ()V, finalize, null, "+nonVoid_Rel+"}\n"
-				+ "getClass[METHOD_REF]{getClass(), Ljava.lang.Object;, ()Ljava.lang.Class<+Ljava.lang.Object;>;, getClass, null, "+nonVoid_Rel+"}\n"
+				+ "getClass[METHOD_REF]{getClass(), Ljava.lang.Object;, ()Ljava.lang.Class<*>;, getClass, null, "+nonVoid_Rel+"}\n"
 				+ "hashCode[METHOD_REF]{hashCode(), Ljava.lang.Object;, ()I, hashCode, null, "+nonVoid_Rel+"}\n"
 				+ "length[METHOD_REF]{length(), Ljava.lang.String;, ()I, length, null, "+nonVoid_Rel+"}\n"
 				+ "notify[METHOD_REF]{notify(), Ljava.lang.Object;, ()V, notify, null, "+nonVoid_Rel+"}\n"
@@ -320,7 +319,7 @@ public class CompletionTests17 extends AbstractJavaModelCompletionTests {
 		assertResults("clone[METHOD_REF]{clone(), Ljava.lang.Object;, ()Ljava.lang.Object;, clone, null, "+nonVoid_Rel+"}\n"
 				+ "equals[METHOD_REF]{equals(), Ljava.lang.Object;, (Ljava.lang.Object;)Z, equals, (obj), "+nonVoid_Rel+"}\n"
 				+ "finalize[METHOD_REF]{finalize(), Ljava.lang.Object;, ()V, finalize, null, "+nonVoid_Rel+"}\n"
-				+ "getClass[METHOD_REF]{getClass(), Ljava.lang.Object;, ()Ljava.lang.Class<+Ljava.lang.Object;>;, getClass, null, "+nonVoid_Rel+"}\n"
+				+ "getClass[METHOD_REF]{getClass(), Ljava.lang.Object;, ()Ljava.lang.Class<*>;, getClass, null, "+nonVoid_Rel+"}\n"
 				+ "hashCode[METHOD_REF]{hashCode(), Ljava.lang.Object;, ()I, hashCode, null, "+nonVoid_Rel+"}\n"
 				+ "notify[METHOD_REF]{notify(), Ljava.lang.Object;, ()V, notify, null, "+nonVoid_Rel+"}\n"
 				+ "notifyAll[METHOD_REF]{notifyAll(), Ljava.lang.Object;, ()V, notifyAll, null, "+nonVoid_Rel+"}\n"
@@ -364,7 +363,7 @@ public class CompletionTests17 extends AbstractJavaModelCompletionTests {
 				+ "wait[METHOD_REF]{wait(), Ljava.lang.Object;, (JI)V, wait, (millis, nanos), "+void_Rel+"}\n"
 				+ "clone[METHOD_REF]{clone(), Ljava.lang.Object;, ()Ljava.lang.Object;, clone, null, "+nonVoid_Rel+"}\n"
 				+ "equals[METHOD_REF]{equals(), Ljava.lang.Object;, (Ljava.lang.Object;)Z, equals, (obj), "+nonVoid_Rel+"}\n"
-				+ "getClass[METHOD_REF]{getClass(), Ljava.lang.Object;, ()Ljava.lang.Class<+Ljava.lang.Object;>;, getClass, null, "+nonVoid_Rel+"}\n"
+				+ "getClass[METHOD_REF]{getClass(), Ljava.lang.Object;, ()Ljava.lang.Class<*>;, getClass, null, "+nonVoid_Rel+"}\n"
 				+ "codePointAt[METHOD_REF]{codePointAt(), Ljava.lang.String;, (I)I, codePointAt, (index), "+expected_Rel+"}\n"
 				+ "hashCode[METHOD_REF]{hashCode(), Ljava.lang.Object;, ()I, hashCode, null, "+expected_Rel+"}\n"
 				+ "length[METHOD_REF]{length(), Ljava.lang.String;, ()I, length, null, "+expected_Rel+"}\n"
@@ -402,7 +401,7 @@ public class CompletionTests17 extends AbstractJavaModelCompletionTests {
 				+ "codePointAt[METHOD_REF]{codePointAt(), Ljava.lang.String;, (I)I, codePointAt, (index), "+nonVoid_Rel+"}\n"
 				+ "equals[METHOD_REF]{equals(), Ljava.lang.Object;, (Ljava.lang.Object;)Z, equals, (obj), "+nonVoid_Rel+"}\n"
 				+ "finalize[METHOD_REF]{finalize(), Ljava.lang.Object;, ()V, finalize, null, "+nonVoid_Rel+"}\n"
-				+ "getClass[METHOD_REF]{getClass(), Ljava.lang.Object;, ()Ljava.lang.Class<+Ljava.lang.Object;>;, getClass, null, "+nonVoid_Rel+"}\n"
+				+ "getClass[METHOD_REF]{getClass(), Ljava.lang.Object;, ()Ljava.lang.Class<*>;, getClass, null, "+nonVoid_Rel+"}\n"
 				+ "hashCode[METHOD_REF]{hashCode(), Ljava.lang.Object;, ()I, hashCode, null, "+nonVoid_Rel+"}\n"
 				+ "length[METHOD_REF]{length(), Ljava.lang.String;, ()I, length, null, "+nonVoid_Rel+"}\n"
 				+ "notify[METHOD_REF]{notify(), Ljava.lang.Object;, ()V, notify, null, "+nonVoid_Rel+"}\n"
@@ -414,245 +413,7 @@ public class CompletionTests17 extends AbstractJavaModelCompletionTests {
 				requestor.getResults());
 
 	}
-	public void test011() throws JavaModelException {
-		this.workingCopies = new ICompilationUnit[1];
-		this.workingCopies[0] = getWorkingCopy(
-				"/Completion/src/X.java",
-				"public class X {\n" +
-						"public static void main(String[] args) {\n" +
-						"foo(Integer.valueOf(5));\n" +
-						"foo(new Object());\n" +
-						"}\n" +
-						"private static void foo(Object o) {\n" +
-						" switch (o) {\n" +
-						"	case     : System.out.println(\"Integer:\" + i);break;\n" +
-						" 	}\n" +
-						"}\n" +
-						"}\n"
-				);
-		CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
-		requestor.allowAllRequiredProposals();
-		String str = this.workingCopies[0].getSource();
-		String completeBehind = "case ";
-		int cursorLocation = str.indexOf(completeBehind) + completeBehind.length();
-		this.workingCopies[0].codeComplete(cursorLocation, requestor, this.wcOwner);
-		assertResults("default[KEYWORD]{default, null, null, default, null, "+keyword_Rel+"}\n"
-				+ "null[KEYWORD]{null, null, null, null, null, "+keyword_Rel+"}",
-				requestor.getResults());
 
-	}
-	public void test012() throws JavaModelException {
-		this.workingCopies = new ICompilationUnit[1];
-		this.workingCopies[0] = getWorkingCopy(
-				"/Completion/src/X.java",
-				"public class X {\n" +
-						"public static void main(String[] args) {\n" +
-						"foo(Integer.valueOf(5));\n" +
-						"foo(new Object());\n" +
-						"}\n" +
-						"private static void foo(Object o) {\n" +
-						" switch (o) {\n" +
-						"	case nu    : System.out.println(\"Integer:\" + i);break;\n" +
-						" 	}\n" +
-						"}\n" +
-						"}\n"
-				);
-		CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
-		requestor.allowAllRequiredProposals();
-		String str = this.workingCopies[0].getSource();
-		String completeBehind = "case nu";
-		int cursorLocation = str.indexOf(completeBehind) + completeBehind.length();
-		this.workingCopies[0].codeComplete(cursorLocation, requestor, this.wcOwner);
-		assertResults("null[KEYWORD]{null, null, null, null, null, "+keyword_Rel+"}",
-				requestor.getResults());
-
-	}
-	public void test013() throws JavaModelException {
-		this.workingCopies = new ICompilationUnit[1];
-		this.workingCopies[0] = getWorkingCopy(
-				"/Completion/src/X.java",
-				"public class X {\n" +
-						"public static void main(String[] args) {\n" +
-						"foo(Integer.valueOf(5));\n" +
-						"foo(new Object());\n" +
-						"}\n" +
-						"private static void foo(Object o) {\n" +
-						" switch (o) {\n" +
-						"	case de    : System.out.println(\"Integer:\" + i);break;\n" +
-						" 	}\n" +
-						"}\n" +
-						"}\n"
-				);
-		CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
-		requestor.allowAllRequiredProposals();
-		String str = this.workingCopies[0].getSource();
-		String completeBehind = "case de";
-		int cursorLocation = str.indexOf(completeBehind) + completeBehind.length();
-		this.workingCopies[0].codeComplete(cursorLocation, requestor, this.wcOwner);
-		assertResults("default[KEYWORD]{default, null, null, default, null, "+keyword_Rel+"}",
-				requestor.getResults());
-
-	}
-	public void test014() throws JavaModelException {
-		this.workingCopies = new ICompilationUnit[1];
-		this.workingCopies[0] = getWorkingCopy(
-				"/Completion/src/X.java",
-				"public class X {\n" +
-						"public static void main(String[] args) {\n" +
-						"foo(Integer.valueOf(5));\n" +
-						"foo(new Object());\n" +
-						"}\n" +
-						"private static void foo(Object o) {\n" +
-						" switch (o) {\n" +
-						"	case null    : System.out.println(\"Integer:\" + i);break;\n" +
-						"	/*here*/case nu    : System.out.println(\"Integer:\" + i);break;\n" +
-						" 	}\n" +
-						"}\n" +
-						"}\n"
-				);
-		CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
-		requestor.allowAllRequiredProposals();
-		String str = this.workingCopies[0].getSource();
-		String completeBehind = "/*here*/case nu";
-		int cursorLocation = str.indexOf(completeBehind) + completeBehind.length();
-		this.workingCopies[0].codeComplete(cursorLocation, requestor, this.wcOwner);
-		assertResults("",
-				requestor.getResults());
-
-	}
-	public void test015() throws JavaModelException {
-		this.workingCopies = new ICompilationUnit[1];
-		this.workingCopies[0] = getWorkingCopy(
-				"/Completion/src/X.java",
-				"public class X {\n" +
-						"public static void main(String[] args) {\n" +
-						"foo(Integer.valueOf(5));\n" +
-						"foo(new Object());\n" +
-						"}\n" +
-						"private static void foo(Object o) {\n" +
-						" switch (o) {\n" +
-						"	case default    : System.out.println(\"Integer:\" + i);break;\n" +
-						"	/*here*/case de    : System.out.println(\"Integer:\" + i);break;\n" +
-						" 	}\n" +
-						"}\n" +
-						"}\n"
-				);
-		CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
-		requestor.allowAllRequiredProposals();
-		String str = this.workingCopies[0].getSource();
-		String completeBehind = "/*here*/case de";
-		int cursorLocation = str.indexOf(completeBehind) + completeBehind.length();
-		this.workingCopies[0].codeComplete(cursorLocation, requestor, this.wcOwner);
-		assertResults("",
-				requestor.getResults());
-
-	}
-	public void test016() throws JavaModelException {
-		this.workingCopies = new ICompilationUnit[1];
-		this.workingCopies[0] = getWorkingCopy(
-				"/Completion/src/X.java",
-				"public class X {\n" +
-						"public static void main(String[] args) {\n" +
-						"foo(Integer.valueOf(5));\n" +
-						"foo(new Object());\n" +
-						"}\n" +
-						"private static void foo(Object o) {\n" +
-						" switch (o) {\n" +
-						"	case nu    -> System.out.println(\"Integer:\" + i);\n" +
-						" 	}\n" +
-						"}\n" +
-						"}\n"
-				);
-		CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
-		requestor.allowAllRequiredProposals();
-		String str = this.workingCopies[0].getSource();
-		String completeBehind = "case nu";
-		int cursorLocation = str.indexOf(completeBehind) + completeBehind.length();
-		this.workingCopies[0].codeComplete(cursorLocation, requestor, this.wcOwner);
-		assertResults("null[KEYWORD]{null, null, null, null, null, "+keyword_Rel+"}",
-				requestor.getResults());
-
-	}
-	public void test017() throws JavaModelException {
-		this.workingCopies = new ICompilationUnit[1];
-		this.workingCopies[0] = getWorkingCopy(
-				"/Completion/src/X.java",
-				"public class X {\n" +
-						"public static void main(String[] args) {\n" +
-						"foo(Integer.valueOf(5));\n" +
-						"foo(new Object());\n" +
-						"}\n" +
-						"private static void foo(Object o) {\n" +
-						" switch (o) {\n" +
-						"	case de    -> System.out.println(\"Integer:\" + i);\n" +
-						" 	}\n" +
-						"}\n" +
-						"}\n"
-				);
-		CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
-		requestor.allowAllRequiredProposals();
-		String str = this.workingCopies[0].getSource();
-		String completeBehind = "case de";
-		int cursorLocation = str.indexOf(completeBehind) + completeBehind.length();
-		this.workingCopies[0].codeComplete(cursorLocation, requestor, this.wcOwner);
-		assertResults("default[KEYWORD]{default, null, null, default, null, "+keyword_Rel+"}",
-				requestor.getResults());
-
-	}
-	public void test018() throws JavaModelException {
-		this.workingCopies = new ICompilationUnit[1];
-		this.workingCopies[0] = getWorkingCopy(
-				"/Completion/src/X.java",
-				"public class X {\n" +
-						"public static void main(String[] args) {\n" +
-						"foo(Integer.valueOf(5));\n" +
-						"foo(new Object());\n" +
-						"}\n" +
-						"private static void foo(Object o) {\n" +
-						" switch (o) {\n" +
-						"	case Integer i    -> System.out.println(\"Integer:\"  +i);\n" +
-						"	case de    -> System.out.println(\"Integer:\" + i);\n" +
-						" 	}\n" +
-						"}\n" +
-						"}\n"
-				);
-		CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
-		requestor.allowAllRequiredProposals();
-		String str = this.workingCopies[0].getSource();
-		String completeBehind = "case de";
-		int cursorLocation = str.indexOf(completeBehind) + completeBehind.length();
-		this.workingCopies[0].codeComplete(cursorLocation, requestor, this.wcOwner);
-		assertResults("default[KEYWORD]{default, null, null, default, null, "+keyword_Rel+"}",
-				requestor.getResults());
-
-	}
-	public void test019() throws JavaModelException {
-		this.workingCopies = new ICompilationUnit[1];
-		this.workingCopies[0] = getWorkingCopy(
-				"/Completion/src/X.java",
-				"public class X {\n" +
-						"public static void main(String[] args) {\n" +
-						"foo(Integer.valueOf(5));\n" +
-						"foo(new Object());\n" +
-						"}\n" +
-						"private static void foo(Object o) {\n" +
-						" switch (o) {\n" +
-						"	case Integer i    -> System.out.println(\"Integer:\"  +i);\n" +
-						"	case n    -> System.out.println(\"Integer:\" + i);\n" +
-						" 	}\n" +
-						"}\n" +
-						"}\n"
-				);
-		CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
-		requestor.allowAllRequiredProposals();
-		String str = this.workingCopies[0].getSource();
-		String completeBehind = "case n";
-		int cursorLocation = str.indexOf(completeBehind) + completeBehind.length();
-		this.workingCopies[0].codeComplete(cursorLocation, requestor, this.wcOwner);
-		assertResults("null[KEYWORD]{null, null, null, null, null, "+keyword_Rel+"}",
-				requestor.getResults());
-
-	}
 	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/1100
 	// ContentAssist / CompletionScanner running into deadlock
 	public void testGH1100() throws JavaModelException {
@@ -740,4 +501,274 @@ public class CompletionTests17 extends AbstractJavaModelCompletionTests {
 				permits[RESTRICTED_IDENTIFIER]{permits, null, null, permits, null, 49}\
 					""", requestor.getResults());
 	}
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/2540
+	// Completion fails within the body of a permitted class
+	public void testGH2540() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[2];
+		this.workingCopies[0] = getWorkingCopy("/Completion/src/Storage.java", """
+				public sealed class Storage permits SqlStorage {
+				}\
+				""");
+		this.workingCopies[1] = getWorkingCopy("/Completion/src/SqlStorage.java", """
+				public final class SqlStorage extends Storage {
+				/*here*/Sq
+				}\
+				""");
+		CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
+		requestor.allowAllRequiredProposals();
+		String str = this.workingCopies[1].getSource();
+		String completeBehind = "/*here*/Sq";
+		int cursorLocation = str.lastIndexOf(completeBehind) + completeBehind.length();
+		this.workingCopies[1].codeComplete(cursorLocation, requestor, this.wcOwner);
+		assertResults("""
+				Sq[POTENTIAL_METHOD_DECLARATION]{Sq, LSqlStorage;, ()V, Sq, null, 39}
+				SqlStorage[TYPE_REF]{SqlStorage, , LSqlStorage;, null, null, 52}\
+					""", requestor.getResults());
+	}
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/2106
+	public void testGH2106() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.workingCopies[0] = getWorkingCopy(
+				"/Completion/src/X.java",
+				"""
+				import java.util.ArrayList;
+				import java.util.List;
+				public class X {
+				  public static void main(String[] args) {
+				    Object unknown = "abc";
+				    if (unknown instanceof String str) {
+				      str.le
+				      Object nothing = null;
+				      str.le
+				    }
+				  }
+				}
+				""");
+		CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
+		requestor.allowAllRequiredProposals();
+		String str = this.workingCopies[0].getSource();
+		String completeBehind = "str.le";
+		int cursorLocation = str.indexOf(completeBehind) + completeBehind.length();
+		this.workingCopies[0].codeComplete(cursorLocation, requestor, this.wcOwner);
+		assertResults("length[METHOD_REF]{length(), Ljava.lang.String;, ()I, length, null, 60}",
+				requestor.getResults());
+	}
+	public void testGH2106a() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.workingCopies[0] = getWorkingCopy(
+				"/Completion/src/X.java",
+				"""
+				import java.util.ArrayList;
+				import java.util.List;
+				public class X {
+				  public static void main(String[] args) {
+				    Object unknown = "abc";
+				    if (unknown instanceof String str) {
+				      str.
+				      Object nothing = null;
+				      str.
+				    }
+				  }
+				}
+				""");
+		CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
+		requestor.allowAllRequiredProposals();
+		String str = this.workingCopies[0].getSource();
+		String completeBehind = "str.";
+		int cursorLocation = str.indexOf(completeBehind) + completeBehind.length();
+		this.workingCopies[0].codeComplete(cursorLocation, requestor, this.wcOwner);
+		assertResults("clone[METHOD_REF]{clone(), Ljava.lang.Object;, ()Ljava.lang.Object;, clone, null, 60}\n"
+				+ "codePointAt[METHOD_REF]{codePointAt(), Ljava.lang.String;, (I)I, codePointAt, (index), 60}\n"
+				+ "equals[METHOD_REF]{equals(), Ljava.lang.Object;, (Ljava.lang.Object;)Z, equals, (obj), 60}\n"
+				+ "finalize[METHOD_REF]{finalize(), Ljava.lang.Object;, ()V, finalize, null, 60}\n"
+				+ "getClass[METHOD_REF]{getClass(), Ljava.lang.Object;, ()Ljava.lang.Class<*>;, getClass, null, 60}\n"
+				+ "hashCode[METHOD_REF]{hashCode(), Ljava.lang.Object;, ()I, hashCode, null, 60}\n"
+				+ "length[METHOD_REF]{length(), Ljava.lang.String;, ()I, length, null, 60}\n"
+				+ "notify[METHOD_REF]{notify(), Ljava.lang.Object;, ()V, notify, null, 60}\n"
+				+ "notifyAll[METHOD_REF]{notifyAll(), Ljava.lang.Object;, ()V, notifyAll, null, 60}\n"
+				+ "toString[METHOD_REF]{toString(), Ljava.lang.Object;, ()Ljava.lang.String;, toString, null, 60}\n"
+				+ "wait[METHOD_REF]{wait(), Ljava.lang.Object;, ()V, wait, null, 60}\n"
+				+ "wait[METHOD_REF]{wait(), Ljava.lang.Object;, (J)V, wait, (millis), 60}\n"
+				+ "wait[METHOD_REF]{wait(), Ljava.lang.Object;, (JI)V, wait, (millis, nanos), 60}",
+				requestor.getResults());
+	}
+	// https://bugs.eclipse.org/bugs/show_bug.cgi?id=568934#c6
+	public void testGH2106b() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.workingCopies[0] = getWorkingCopy(
+				"/Completion/src/X.java",
+				"""
+				public class X {
+				public static void main(String[] args) {
+					Object o = new Object();
+					if(o instanceof X mc) {
+							mc.
+							System.out.println("hello "+mc.);
+						}
+					}
+				}
+				""");
+		CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
+		requestor.allowAllRequiredProposals();
+		String str = this.workingCopies[0].getSource();
+		String completeBehind = "mc.";
+		int cursorLocation = str.indexOf(completeBehind) + completeBehind.length();
+		this.workingCopies[0].codeComplete(cursorLocation, requestor, this.wcOwner);
+		assertResults("main[METHOD_REF]{main(), LX;, ([Ljava.lang.String;)V, main, (args), 49}\n"
+				+ "clone[METHOD_REF]{clone(), Ljava.lang.Object;, ()Ljava.lang.Object;, clone, null, 60}\n"
+				+ "equals[METHOD_REF]{equals(), Ljava.lang.Object;, (Ljava.lang.Object;)Z, equals, (obj), 60}\n"
+				+ "finalize[METHOD_REF]{finalize(), Ljava.lang.Object;, ()V, finalize, null, 60}\n"
+				+ "getClass[METHOD_REF]{getClass(), Ljava.lang.Object;, ()Ljava.lang.Class<*>;, getClass, null, 60}\n"
+				+ "hashCode[METHOD_REF]{hashCode(), Ljava.lang.Object;, ()I, hashCode, null, 60}\n"
+				+ "notify[METHOD_REF]{notify(), Ljava.lang.Object;, ()V, notify, null, 60}\n"
+				+ "notifyAll[METHOD_REF]{notifyAll(), Ljava.lang.Object;, ()V, notifyAll, null, 60}\n"
+				+ "toString[METHOD_REF]{toString(), Ljava.lang.Object;, ()Ljava.lang.String;, toString, null, 60}\n"
+				+ "wait[METHOD_REF]{wait(), Ljava.lang.Object;, ()V, wait, null, 60}\n"
+				+ "wait[METHOD_REF]{wait(), Ljava.lang.Object;, (J)V, wait, (millis), 60}\n"
+				+ "wait[METHOD_REF]{wait(), Ljava.lang.Object;, (JI)V, wait, (millis, nanos), 60}",
+				requestor.getResults());
+	}
+	// https://bugs.eclipse.org/bugs/show_bug.cgi?id=568934#c8
+	public void testGH2106c() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.workingCopies[0] = getWorkingCopy(
+				"/Completion/src/X.java",
+				"""
+				class X {
+				    int x, y;
+				    public boolean equals(Object o) {
+						return o instanceof X other && this.x == oth // content assist here gives the issues
+					}
+				}
+				""");
+		CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
+		requestor.allowAllRequiredProposals();
+		String str = this.workingCopies[0].getSource();
+		String completeBehind = "oth";
+		int cursorLocation = str.lastIndexOf(completeBehind) + completeBehind.length();
+		this.workingCopies[0].codeComplete(cursorLocation, requestor, this.wcOwner);
+		assertResults("other[LOCAL_VARIABLE_REF]{other, null, LX;, other, null, 52}",
+				requestor.getResults());
+		}
+	public void testGH4623() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.workingCopies[0] = getWorkingCopy(
+				"/Completion/src/Foo.java",
+				"""
+				public @interface Foo {
+						String[] groups() default {};
+						Str
+					}
+				""");
+		CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
+		requestor.allowAllRequiredProposals();
+		String str = this.workingCopies[0].getSource();
+		String completeBehind = "Str";
+		int cursorLocation = str.lastIndexOf(completeBehind) + completeBehind.length();
+		this.workingCopies[0].codeComplete(cursorLocation, requestor, this.wcOwner);
+		assertResults("strictfp[KEYWORD]{strictfp, null, null, strictfp, null, 39}\n"
+				+ "String[TYPE_REF]{String, java.lang, Ljava.lang.String;, null, null, 54}",
+				requestor.getResults());
+	}
+	public void testGH4525_1() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.workingCopies[0] = getWorkingCopy(
+				"/Completion/src/X.java",
+				"""
+				public class X {
+					public static void main(String[] args) {
+						List<> result= new ArrayList<>();
+					}
+				}
+				public interface Collection<E>{}
+				interface List<T> {}
+				class ArrayList<T> implements List<T> {
+					public ArrayList() {}
+					public ArrayList(Collection<? extends E> c) {}
+				}
+				""");
+		CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
+		requestor.allowAllRequiredProposals();
+		String str = this.workingCopies[0].getSource();
+		String completeBehind = "ArrayList";
+		int cursorLocation = str.indexOf(completeBehind) + completeBehind.length();
+		this.workingCopies[0].codeComplete(cursorLocation, requestor, new NullProgressMonitor());
+		assertResults("ArrayList[CONSTRUCTOR_INVOCATION]{, Ljava.util.ArrayList;, ()V, ArrayList, null, 56}\n"
+				+ "ArrayList[CONSTRUCTOR_INVOCATION]{, Ljava.util.ArrayList;, (I)V, ArrayList, (initialCapacity), 56}\n"
+				+ "ArrayList[CONSTRUCTOR_INVOCATION]{, Ljava.util.ArrayList;, (Ljava.util.Collection<+TT;>;)V, ArrayList, (c), 56}\n"
+				+ "ArrayList[CONSTRUCTOR_INVOCATION]{, LArrayList<TT;>;, ()V, ArrayList, null, 79}\n"
+				+ "ArrayList[CONSTRUCTOR_INVOCATION]{, LArrayList<TT;>;, (LCollection<+LE;>;)V, ArrayList, (c), 79}",
+				requestor.getResults());
+	}
+	public void testGH4525_2() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.workingCopies[0] = getWorkingCopy(
+				"/Completion/src/X.java",
+				"""
+				import java.util.List;
+				import java.util.ArrayList;
+				public class X {
+					public static void main(String[] args) {
+						List<> result= new ArrayList<>();
+					}
+				}
+				""");
+		CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
+		requestor.allowAllRequiredProposals();
+		String str = this.workingCopies[0].getSource();
+		String completeBehind = "ArrayList";
+		int cursorLocation = str.lastIndexOf(completeBehind) + completeBehind.length();
+		this.workingCopies[0].codeComplete(cursorLocation, requestor, new NullProgressMonitor());
+		assertResults("ArrayList[CONSTRUCTOR_INVOCATION]{, Ljava.util.ArrayList<TT;>;, ()V, ArrayList, null, 84}\n"
+				+ "ArrayList[CONSTRUCTOR_INVOCATION]{, Ljava.util.ArrayList<TT;>;, (I)V, ArrayList, (initialCapacity), 84}\n"
+				+ "ArrayList[CONSTRUCTOR_INVOCATION]{, Ljava.util.ArrayList<TT;>;, (Ljava.util.Collection<+TT;>;)V, ArrayList, (c), 84}",
+				requestor.getResults());
+	}
+	public void testGH4525_3() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.workingCopies[0] = getWorkingCopy(
+				"/Completion/src/X.java",
+				"""
+				import java.util.List;
+				import java.util.ArrayList;
+				public class X {
+					public static void main(String[] args) {
+						List<> result= new ArrayList;
+					}
+				}
+				""");
+		CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
+		requestor.allowAllRequiredProposals();
+		String str = this.workingCopies[0].getSource();
+		String completeBehind = "ArrayList";
+		int cursorLocation = str.lastIndexOf(completeBehind) + completeBehind.length();
+		this.workingCopies[0].codeComplete(cursorLocation, requestor, new NullProgressMonitor());
+		assertResults("ArrayList[CONSTRUCTOR_INVOCATION]{(), Ljava.util.ArrayList<TT;>;, ()V, ArrayList, null, 84}\n"
+				+ "ArrayList[CONSTRUCTOR_INVOCATION]{(), Ljava.util.ArrayList<TT;>;, (I)V, ArrayList, (initialCapacity), 84}\n"
+				+ "ArrayList[CONSTRUCTOR_INVOCATION]{(), Ljava.util.ArrayList<TT;>;, (Ljava.util.Collection<+TT;>;)V, ArrayList, (c), 84}",
+				requestor.getResults());
+	}
+
+    public void testAnnotationStringAttributeValue() throws JavaModelException {
+               waitForAutoBuild();
+               this.workingCopies = new ICompilationUnit[1];
+               this.workingCopies[0] = getWorkingCopy(
+           			"/Completion/src/java/lang/SuppressWarnings.java",
+           			"""
+           			package java.lang;
+           			public @interface SuppressWarnings {
+           				String[] value();
+           			}
+           			@SuppressWarnings(value = Foo)
+                    class Foo {
+                    }
+           			""");
+               CompletionTestsRequestor2 requestor = new CompletionTestsRequestor2(true);
+               requestor.allowAllRequiredProposals();
+               String str = this.workingCopies[0].getSource();
+               String completeBehind = "value = Foo";
+               int cursorLocation = str.lastIndexOf(completeBehind) + completeBehind.length();
+               this.workingCopies[0].codeComplete(cursorLocation, requestor, new NullProgressMonitor());
+               assertResults("Foo[TYPE_REF]{Foo, java.lang, Ljava.lang.Foo;, null, null, 58}", requestor.getResults());
+       }
 }

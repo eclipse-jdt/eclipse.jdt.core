@@ -15,6 +15,8 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.classfmt;
 
+import static org.eclipse.jdt.internal.compiler.util.Util.*;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -22,7 +24,6 @@ import java.io.LineNumberReader;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Map.Entry;
-
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.env.IBinaryAnnotation;
 import org.eclipse.jdt.internal.compiler.env.IBinaryElementValuePair;
@@ -31,8 +32,6 @@ import org.eclipse.jdt.internal.compiler.lookup.LookupEnvironment;
 import org.eclipse.jdt.internal.compiler.lookup.SignatureWrapper;
 import org.eclipse.jdt.internal.compiler.lookup.TypeConstants;
 import org.eclipse.jdt.internal.compiler.util.Util;
-
-import static org.eclipse.jdt.internal.compiler.util.Util.*;
 
 public class ExternalAnnotationProvider {
 
@@ -151,6 +150,8 @@ public class ExternalAnnotationProvider {
 
 				// discard optional meta data (separated by whitespace):
 				annotSig = trimTail(annotSig);
+				rawSig = normalizeWildcards(rawSig, false);
+				annotSig = normalizeWildcards(annotSig, true);
 				if (isSuper) {
 					if (this.supertypeAnnotationSources == null)
 						this.supertypeAnnotationSources = new HashMap<>();
@@ -166,6 +167,23 @@ public class ExternalAnnotationProvider {
 				}
 			} while (((line = pendingLine) != null) || (line = reader.readLine()) != null);
 		}
+	}
+
+	private String normalizeWildcards(String signature, boolean isAnnotated) {
+		signature = signature.replaceAll("\\+Ljava/lang/Object;", "*"); //$NON-NLS-1$ //$NON-NLS-2$
+		if (isAnnotated) {
+			// '1' on either the wildcard or its Object bound or both => treat like '@NonNull ?'
+			final String nonNullWildcard = "*1"; //$NON-NLS-1$
+			signature = signature.replaceAll("\\+1L1java/lang/Object;", nonNullWildcard); //$NON-NLS-1$
+			signature = signature.replaceAll("\\+L1java/lang/Object;", nonNullWildcard); //$NON-NLS-1$
+			signature = signature.replaceAll("\\+1Ljava/lang/Object;", nonNullWildcard); //$NON-NLS-1$
+			// '0' on either the wildcard or its Object bound or both => treat like '@Nullable ?'
+			final String nullableWildcard = "*0"; //$NON-NLS-1$
+			signature = signature.replaceAll("\\+0L0java/lang/Object;", nullableWildcard); //$NON-NLS-1$
+			signature = signature.replaceAll("\\+L0java/lang/Object;", nullableWildcard); //$NON-NLS-1$
+			signature = signature.replaceAll("\\+0Ljava/lang/Object;", nullableWildcard); //$NON-NLS-1$
+		}
+		return signature;
 	}
 
 	private boolean isValidSignature(String trim, boolean expectTypeArguments) {

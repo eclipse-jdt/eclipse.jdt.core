@@ -14,7 +14,7 @@
 package org.eclipse.jdt.core.tests.model;
 
 import java.io.IOException;
-
+import junit.framework.Test;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.Path;
@@ -39,8 +39,6 @@ import org.eclipse.jdt.internal.core.LambdaMethod;
 import org.eclipse.jdt.internal.core.search.indexing.IndexManager;
 import org.eclipse.jdt.internal.core.search.matching.AndPattern;
 import org.eclipse.jdt.internal.core.search.matching.MethodPattern;
-
-import junit.framework.Test;
 
 /**
  * Non-regression tests for bugs fixed in Java Search engine.
@@ -4482,7 +4480,7 @@ public void testBug435480_0002() throws CoreException {
 public void testBug454401() throws CoreException, JavaModelException {
 	try {
 		createJavaProject("P", new String[] { "src" },
-				new String[] {"JCL_LIB"}, "bin");
+				new String[] {"JCL18_LIB"}, "bin");
 		createFolder("/P/src/com/test");
 		createFile("/P/src/com/test/X.java",
 				"package com.test;\n" +
@@ -5043,6 +5041,61 @@ public void testBug574194() throws CoreException {
 		"src/X.java void X.def() [abc (int f , char t)] EXACT_MATCH"
 	);
 }
-// Add new tests in JavaSearchBugs8Tests
+/**
+ * Searching references of a varargs method must not fail when the varargs type of a matched invocation is inferred as an intersection type,
+ * see https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5508
+ */
+public void testIssue5508() throws CoreException {
+	this.workingCopies = new ICompilationUnit[1];
+	this.workingCopies[0] = getWorkingCopy("/JavaSearchBugs/src/X.java",
+		"import java.util.List;\n" +
+		"interface I {}\n" +
+		"interface J {}\n" +
+		"class A implements I, J {}\n" +
+		"class B implements I, J {}\n" +
+		"public class X {\n" +
+		"	public <T> List<T> asList(T... a) {\n" +
+		"		return null;\n" +
+		"	}\n" +
+		"	void test() {\n" +
+		"		asList(new A(), new B());\n" +
+		"	}\n" +
+		"}\n"
+		);
+	IMethod method = this.workingCopies[0].getType("X").getMethod("asList", new String[] { "[QT;" });
+	assertTrue("method should exist", method.exists());
+	search(method, REFERENCES, ERASURE_RULE);
+	assertSearchResults(
+		"src/X.java void X.test() [asList(new A(), new B())] EXACT_MATCH"
+	);
+}
+public void testIssue5508a() throws CoreException {
+	// same code as testIssue5508, but search with a precise method pattern mentioning one of the intersecting types.
+	this.workingCopies = new ICompilationUnit[1];
+	this.workingCopies[0] = getWorkingCopy("/JavaSearchBugs/src/X.java",
+		"import java.util.List;\n" +
+		"interface I {}\n" +
+		"interface J {}\n" +
+		"class A implements I, J {}\n" +
+		"class B implements I, J {}\n" +
+		"public class X {\n" +
+		"	public <T> List<T> asList(T... a) {\n" +
+		"		return null;\n" +
+		"	}\n" +
+		"	void test() {\n" +
+		"		asList(new A(), new B());\n" +
+		"	}\n" +
+		"}\n"
+		);
+	MethodPattern methodPattern = (MethodPattern) SearchPattern.createPattern("X.asList(J[])",
+																	IJavaSearchConstants.METHOD,
+																	IJavaSearchConstants.REFERENCES,
+																	SearchPattern.R_EQUIVALENT_MATCH);
+	methodPattern.varargs = true;
+	search(methodPattern, getJavaSearchScope(), this.resultCollector);
+	assertSearchResults(
+		"src/X.java void X.test() [asList(new A(), new B())] EXACT_MATCH"
+	);
+}
 }
 

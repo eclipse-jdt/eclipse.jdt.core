@@ -14,15 +14,18 @@
 package org.eclipse.jdt.internal.core;
 
 import java.util.Enumeration;
+import java.util.List;
 import java.util.Map;
-
-import org.eclipse.core.resources.*;
+import org.eclipse.core.resources.IContainer;
+import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.core.runtime.PerformanceStats;
 import org.eclipse.jdt.core.*;
 import org.eclipse.jdt.internal.codeassist.CompletionEngine;
+import org.eclipse.jdt.internal.codeassist.ICompletionEngine;
+import org.eclipse.jdt.internal.codeassist.ICompletionEngineProvider;
 import org.eclipse.jdt.internal.codeassist.SelectionEngine;
 import org.eclipse.jdt.internal.compiler.env.IElementInfo;
 import org.eclipse.jdt.internal.core.util.Util;
@@ -49,6 +52,7 @@ protected Openable(JavaElement parent) {
  */
 @Override
 public void bufferChanged(BufferChangedEvent event) {
+	JavaModelManager.sourceEnvironmentChanged();
 	if (event.getBuffer().isClosed()) {
 		JavaModelManager.getJavaModelManager().getElementsOutOfSynchWithBuffers().remove(this);
 		getBufferManager().removeBuffer(event.getBuffer());
@@ -125,14 +129,17 @@ protected void codeComplete(
 		throw new JavaModelException(new JavaModelStatus(IJavaModelStatusConstants.INDEX_OUT_OF_BOUNDS));
 	}
 	JavaProject project = getJavaProject();
-	SearchableEnvironment environment = project.newSearchableNameEnvironment(owner, requestor.isTestCodeExcluded());
+	int release = JavaProject.getRelease(this);
+	SearchableEnvironment environment = project.newSearchableNameEnvironment(owner, requestor.isTestCodeExcluded(), release);
 
 	// set unit to skip
 	environment.unitToSkip = unitToSkip;
 
 	// code complete
-	CompletionEngine engine = new CompletionEngine(environment, requestor, project.getOptions(true), project, owner, monitor);
-	engine.complete(cu, position, 0, typeRoot);
+	ICompletionEngineProvider completionEngineProvider = CompletionEngineProviderDiscovery.getInstance();
+	ICompletionEngine completionEngine = completionEngineProvider.newCompletionEngine(environment, requestor, project.getOptions(true), project, owner, monitor);
+	completionEngine.complete(cu, position, 0, typeRoot);
+
 	if(performanceStats != null) {
 		performanceStats.endRun();
 	}
@@ -149,8 +156,10 @@ protected IJavaElement[] codeSelect(org.eclipse.jdt.internal.compiler.env.ICompi
 	}
 
 	JavaProject project = getJavaProject();
-	SearchableEnvironment environment = project.newSearchableNameEnvironment(owner);
-
+	// resolve types and modules as seen from the source folder the unit lives in, so that a release specific
+	// module-info.java (multi-release project) is honoured (avoids duplicate selection results).
+	int release = JavaProject.getRelease(this);
+	SearchableEnvironment environment = project.newSearchableNameEnvironment(owner, false, release);
 	SelectionRequestor requestor= new SelectionRequestor(environment.nameLookup, this);
 	IBuffer buffer = getBuffer();
 	if (buffer == null) {
@@ -198,7 +207,7 @@ public boolean exists() {
 				} catch (JavaModelException e) {
 					return false;
 				}
-				return rootInfo.rawPackageInfo.containsKey(((PackageFragment) this).names);
+				return rootInfo.rawPackageInfo.containsKey(List.of(((PackageFragment) this).names));
 			}
 			break;
 		case IJavaElement.CLASS_FILE:

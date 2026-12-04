@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2014, 2022 Mateusz Matela and others.
+ * Copyright (c) 2014, 2025 Mateusz Matela and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -16,68 +16,12 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.formatter;
 
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.TokenNameAT;
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.TokenNameCOLON;
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.TokenNameCOMMA;
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.TokenNameCOMMENT_JAVADOC;
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.TokenNameLBRACE;
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.TokenNameRBRACE;
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.TokenNameSEMICOLON;
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.TokenNameTextBlock;
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.TokenNameelse;
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.TokenNamefinally;
-import static org.eclipse.jdt.internal.compiler.parser.TerminalTokens.TokenNamewhile;
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.*;
+import static org.eclipse.jdt.internal.formatter.TokenManager.ANY;
 
 import java.util.ArrayList;
 import java.util.List;
-
-import org.eclipse.jdt.core.dom.ASTNode;
-import org.eclipse.jdt.core.dom.ASTVisitor;
-import org.eclipse.jdt.core.dom.AbstractTypeDeclaration;
-import org.eclipse.jdt.core.dom.Annotation;
-import org.eclipse.jdt.core.dom.AnnotationTypeDeclaration;
-import org.eclipse.jdt.core.dom.AnnotationTypeMemberDeclaration;
-import org.eclipse.jdt.core.dom.AnonymousClassDeclaration;
-import org.eclipse.jdt.core.dom.ArrayInitializer;
-import org.eclipse.jdt.core.dom.Block;
-import org.eclipse.jdt.core.dom.BodyDeclaration;
-import org.eclipse.jdt.core.dom.BreakStatement;
-import org.eclipse.jdt.core.dom.CatchClause;
-import org.eclipse.jdt.core.dom.CompilationUnit;
-import org.eclipse.jdt.core.dom.ContinueStatement;
-import org.eclipse.jdt.core.dom.DoStatement;
-import org.eclipse.jdt.core.dom.EmptyStatement;
-import org.eclipse.jdt.core.dom.EnhancedForStatement;
-import org.eclipse.jdt.core.dom.EnumConstantDeclaration;
-import org.eclipse.jdt.core.dom.EnumDeclaration;
-import org.eclipse.jdt.core.dom.FieldDeclaration;
-import org.eclipse.jdt.core.dom.ForStatement;
-import org.eclipse.jdt.core.dom.IExtendedModifier;
-import org.eclipse.jdt.core.dom.IfStatement;
-import org.eclipse.jdt.core.dom.ImportDeclaration;
-import org.eclipse.jdt.core.dom.Initializer;
-import org.eclipse.jdt.core.dom.LabeledStatement;
-import org.eclipse.jdt.core.dom.LambdaExpression;
-import org.eclipse.jdt.core.dom.MethodDeclaration;
-import org.eclipse.jdt.core.dom.ModuleDeclaration;
-import org.eclipse.jdt.core.dom.ModuleDirective;
-import org.eclipse.jdt.core.dom.PackageDeclaration;
-import org.eclipse.jdt.core.dom.RecordDeclaration;
-import org.eclipse.jdt.core.dom.ReturnStatement;
-import org.eclipse.jdt.core.dom.SingleVariableDeclaration;
-import org.eclipse.jdt.core.dom.Statement;
-import org.eclipse.jdt.core.dom.SwitchCase;
-import org.eclipse.jdt.core.dom.SwitchExpression;
-import org.eclipse.jdt.core.dom.SwitchStatement;
-import org.eclipse.jdt.core.dom.TextBlock;
-import org.eclipse.jdt.core.dom.ThrowStatement;
-import org.eclipse.jdt.core.dom.TryStatement;
-import org.eclipse.jdt.core.dom.TypeDeclaration;
-import org.eclipse.jdt.core.dom.ImplicitTypeDeclaration;
-import org.eclipse.jdt.core.dom.VariableDeclarationExpression;
-import org.eclipse.jdt.core.dom.VariableDeclarationStatement;
-import org.eclipse.jdt.core.dom.WhileStatement;
-import org.eclipse.jdt.core.dom.YieldStatement;
+import org.eclipse.jdt.core.dom.*;
 import org.eclipse.jdt.core.formatter.DefaultCodeFormatterConstants;
 import org.eclipse.jdt.internal.formatter.DefaultCodeFormatterOptions.Alignment;
 import org.eclipse.jdt.internal.formatter.Token.WrapMode;
@@ -101,12 +45,12 @@ public class LineBreaksPreparator extends ASTVisitor {
 	@Override
 	public boolean visit(CompilationUnit node) {
 		List<ImportDeclaration> imports = node.imports();
-		if (!imports.isEmpty() && this.tm.firstIndexIn(imports.get(0), -1) > 0)
+		if (!imports.isEmpty() && this.tm.firstIndexIn(imports.get(0), ANY) > 0)
 			putBlankLinesBefore(imports.get(0), this.options.blank_lines_before_imports);
 
 		for (int i = 1; i < imports.size(); i++) {
-			int from = this.tm.lastIndexIn(imports.get(i - 1), -1);
-			int to = this.tm.firstIndexIn(imports.get(i), -1);
+			int from = this.tm.lastIndexIn(imports.get(i - 1), ANY);
+			int to = this.tm.firstIndexIn(imports.get(i), ANY);
 			for (int j = from; j < to; j++) {
 				Token token1 = this.tm.get(j);
 				Token token2 = this.tm.get(j + 1);
@@ -130,11 +74,11 @@ public class LineBreaksPreparator extends ASTVisitor {
 		if (node.getJavadoc() == null) {
 			putBlankLinesBefore(node, this.options.blank_lines_before_package);
 		} else {
-			putBlankLinesAfter(this.tm.lastTokenIn(node.getJavadoc(), -1), this.options.blank_lines_before_package);
+			putBlankLinesAfter(this.tm.lastTokenIn(node.getJavadoc(), ANY), this.options.blank_lines_before_package);
 		}
 
 		handleAnnotations(node.annotations(), this.options.insert_new_line_after_annotation_on_package);
-		putBlankLinesAfter(this.tm.lastTokenIn(node, -1), this.options.blank_lines_after_package);
+		putBlankLinesAfter(this.tm.lastTokenIn(node, ANY), this.options.blank_lines_after_package);
 		return true;
 	}
 
@@ -184,7 +128,7 @@ public class LineBreaksPreparator extends ASTVisitor {
 		if (previous != null) {
 			ASTNode parent = previous.getParent();
 			if (!(parent instanceof TypeDeclaration && this.tm.isFake((TypeDeclaration) parent) || parent instanceof ImplicitTypeDeclaration)) {
-				Token lastToken = this.tm.lastTokenIn(parent, -1);
+				Token lastToken = this.tm.lastTokenIn(parent, ANY);
 				putBlankLinesBefore(lastToken, this.options.blank_lines_after_last_class_body_declaration);
 			}
 		}
@@ -220,14 +164,14 @@ public class LineBreaksPreparator extends ASTVisitor {
 		for (int i = 0; i < enumConstants.size(); i++) {
 			EnumConstantDeclaration declaration = enumConstants.get(i);
 			if (declaration.getJavadoc() != null)
-				this.tm.firstTokenIn(declaration, TokenNameCOMMENT_JAVADOC).breakBefore();
+				this.tm.firstTokenIn(declaration.getJavadoc(), ANY).breakBefore();
 			if (declaration.getAnonymousClassDeclaration() != null && i < enumConstants.size() - 1)
 				this.tm.firstTokenAfter(declaration, TokenNameCOMMA).breakAfter();
 		}
 
 		// put breaks after semicolons
 		int index = enumConstants.isEmpty() ? this.tm.firstIndexAfter(node.getName(), TokenNameLBRACE) + 1
-				: this.tm.firstIndexAfter(enumConstants.get(enumConstants.size() - 1), -1);
+				: this.tm.firstIndexAfter(enumConstants.get(enumConstants.size() - 1), ANY);
 		for (;; index++) {
 			Token token = this.tm.get(index);
 			if (token.isComment())
@@ -338,7 +282,7 @@ public class LineBreaksPreparator extends ASTVisitor {
 			if (blockIndex + 1 < siblings.size() && siblings.get(blockIndex + 1) instanceof EmptyStatement)
 				return;
 		}
-		putBlankLinesAfter(this.tm.lastTokenIn(blockStatement, -1), this.options.blank_lines_after_code_block);
+		putBlankLinesAfter(this.tm.lastTokenIn(blockStatement, ANY), this.options.blank_lines_after_code_block);
 	}
 
 	@Override
@@ -376,18 +320,18 @@ public class LineBreaksPreparator extends ASTVisitor {
 			for (Statement statement : statements) {
 				boolean isBreaking = isSwitchBreakingStatement(statement);
 				if (isBreaking && !(statement instanceof Block))
-					adjustEmptyLineAfter(this.tm.lastIndexIn(statement, -1), -1);
+					adjustEmptyLineAfter(this.tm.lastIndexIn(statement, ANY), -1);
 				if (statement instanceof SwitchCase) {
 					if (nonBreakStatementEnd >= 0) {
 						// indent only comments between previous and current statement
 						this.tm.get(nonBreakStatementEnd + 1).indent();
-						this.tm.firstTokenIn(statement, -1).unindent();
+						this.tm.firstTokenIn(statement, ANY).unindent();
 					}
 				} else if (!(statement instanceof BreakStatement || statement instanceof YieldStatement
 						|| statement instanceof Block)) {
 					indent(statement);
 				}
-				nonBreakStatementEnd = isBreaking ? -1 : this.tm.lastIndexIn(statement, -1);
+				nonBreakStatementEnd = isBreaking ? -1 : this.tm.lastIndexIn(statement, ANY);
 			}
 			if (nonBreakStatementEnd >= 0) {
 				// indent comments between last statement and closing brace
@@ -477,6 +421,8 @@ public class LineBreaksPreparator extends ASTVisitor {
 				openBraceToken.breakAfter();
 			if (this.options.insert_new_line_before_closing_brace_in_array_initializer)
 				closeBraceToken.breakBefore();
+			else if (this.options.insert_new_line_before_closing_brace_in_array_initializer_on_wrap)
+				closeBraceToken.setNextLineOnWrap();
 		}
 		return true;
 	}
@@ -489,10 +435,17 @@ public class LineBreaksPreparator extends ASTVisitor {
 
 	@Override
 	public boolean visit(SingleVariableDeclaration node) {
-		handleAnnotations(node.modifiers(),
-				node.getParent() instanceof EnhancedForStatement
-						? this.options.insert_new_line_after_annotation_on_local_variable
-						: this.options.insert_new_line_after_annotation_on_parameter);
+		boolean parameterConfigValue = false;
+		boolean shouldAddNewLine = isRecordOrMethodDecl(node);
+		if (node.getParent() instanceof RecordDeclaration) {
+			parameterConfigValue = this.options.insert_new_line_after_annotation_on_record_parameter;
+		} else if (node.getParent() instanceof EnhancedForStatement) {
+			parameterConfigValue = this.options.insert_new_line_after_annotation_on_local_variable;
+		} else {
+			parameterConfigValue = this.options.insert_new_line_after_annotation_on_parameter;
+		}
+		handleAnnotations(node.modifiers(), parameterConfigValue, shouldAddNewLine);
+
 		return true;
 	}
 
@@ -520,17 +473,34 @@ public class LineBreaksPreparator extends ASTVisitor {
 		return true;
 	}
 
+	private boolean isRecordOrMethodDecl(SingleVariableDeclaration node) {
+		if ( node.getParent() instanceof MethodDeclaration || node.getParent() instanceof RecordDeclaration) {
+			return true;
+		}
+		return false;
+	}
+
 	private void handleAnnotations(List<? extends IExtendedModifier> modifiers, boolean breakAfter) {
+		handleAnnotations(modifiers, breakAfter, false);
+	}
+
+	private void handleAnnotations(List<? extends IExtendedModifier> modifiers, boolean breakAfter, boolean shouldAddNewLines) {
 		Annotation last = null;
 		int i;
 		for (i = 0; i < modifiers.size(); i++) {
 			if (modifiers.get(i).isModifier())
 				break;
 			last = (Annotation) modifiers.get(i);
+			if ( last != null && breakAfter && shouldAddNewLines) {
+				breakLineBefore(last);
+				if (i == modifiers.size()-1) this.tm.lastTokenIn(last, ANY).breakAfter();
+			}
 		}
+
 		if (last != null && breakAfter) {
-			this.tm.lastTokenIn(last, -1).breakAfter();
+			this.tm.lastTokenIn(last, ANY).breakAfter();
 		}
+
 
 		if (i < modifiers.size()) {
 			// any annotations following other modifiers will be associated with declaration type
@@ -567,7 +537,7 @@ public class LineBreaksPreparator extends ASTVisitor {
 				&& !(body.getParent() instanceof IfStatement))
 			return;
 		breakLineBefore(body);
-		adjustEmptyLineAfter(this.tm.lastIndexIn(body, -1), -1);
+		adjustEmptyLineAfter(this.tm.lastIndexIn(body, ANY), -1);
 		indent(body);
 	}
 
@@ -633,12 +603,16 @@ public class LineBreaksPreparator extends ASTVisitor {
 	@Override
 	public boolean visit(TextBlock node) {
 		int indentOption = this.options.text_block_indentation;
-		if (indentOption == Alignment.M_INDENT_PRESERVE)
+		if (indentOption == Alignment.M_INDENT_PRESERVE && !this.options.put_text_block_quotes_on_new_line)
 			return true;
 		Token block = this.tm.firstTokenIn(node, TokenNameTextBlock);
-		ArrayList<Token> lines = new ArrayList<>();
-		lines.add(new Token(block.originalStart, block.originalStart + 2, 0)); // first line; """
 		int incidentalWhitespace = Integer.MAX_VALUE;
+		ArrayList<Token> lines = new ArrayList<>();
+		Token newLine = new Token(block.originalStart, block.originalStart + 2, TokenNameNotAToken); // first line; """
+		lines.add(newLine); // first line; """
+		if (this.options.put_text_block_quotes_on_new_line) {
+				breakLineBefore(node);
+		}
 		int blankLines = -1; // will go to 0 on line break after first line
 		int i = block.originalStart + 3;
 		while (i <= block.originalEnd) {
@@ -660,7 +634,7 @@ public class LineBreaksPreparator extends ASTVisitor {
 				}
 			}
 			if (firstNonBlank != -1) {
-				Token line = new Token(lineStart, lastNonBlank, 0);
+				Token line = new Token(lineStart, lastNonBlank, TokenNameNotAToken);
 				line.putLineBreaksBefore(blankLines + 1);
 				blankLines = 0;
 				lines.add(line);
@@ -676,16 +650,41 @@ public class LineBreaksPreparator extends ASTVisitor {
 			line.setWrapPolicy(wrapPolicy);
 			lines.set(i, line);
 		}
-		block.setInternalStructure(lines);
+		if (lines.size() > 1)
+			block.setInternalStructure(lines);
+		if (this.options.put_text_block_quotes_on_new_line) {
+			if (block instanceof TokenTextBlock && !checkSemicolonTextBlock(block)) {
+				breakLineAfter(node);
+			}
+		}
+
 		return true;
 	}
 
+	private boolean checkSemicolonTextBlock(Token token) {
+		boolean semicolonFound = false;
+		if (token instanceof TokenTextBlock) {
+			String source = this.tm.getSource();
+			for(int i=token.originalEnd+1; i < source.length(); i++) {
+				char curChar = source.charAt(i);
+				if (curChar == ' ' || curChar == '\t') continue;
+				if (curChar == ';') semicolonFound = true;
+				break;
+			}
+		}
+		return semicolonFound;
+	}
+
 	private void breakLineBefore(ASTNode node) {
-		this.tm.firstTokenIn(node, -1).breakBefore();
+		this.tm.firstTokenIn(node, ANY).breakBefore();
+	}
+
+	private void breakLineAfter(ASTNode node) {
+		this.tm.firstTokenIn(node, ANY).breakAfter();
 	}
 
 	private void putBlankLinesBefore(ASTNode node, int linesCount) {
-		int index = this.tm.firstIndexIn(node, -1);
+		int index = this.tm.firstIndexIn(node, ANY);
 		while (index > 0 && this.tm.get(index - 1).tokenType == TokenNameCOMMENT_JAVADOC)
 			index--;
 		putBlankLinesBefore(this.tm.get(index), linesCount);
@@ -715,9 +714,22 @@ public class LineBreaksPreparator extends ASTVisitor {
 
 	private void handleBracedCode(ASTNode node, ASTNode nodeBeforeOpenBrace, String bracePosition, boolean indentBody,
 			int blankLinesAfterOpeningBrace, int blankLinesBeforeClosingBrace) {
-		int openBraceIndex = nodeBeforeOpenBrace == null
-				? this.tm.firstIndexIn(node, TokenNameLBRACE)
-				: this.tm.firstIndexAfter(nodeBeforeOpenBrace, TokenNameLBRACE);
+		int openBraceIndex;
+
+		//If node is a RecordDeclaration, we need to get the opening brace position in a different way
+		//since differently from a MethodDEclaration, where the Block is passed, with records we don't have this information.
+		//and there could be some edge cases where we have annotations on record parameters, with array initializer
+		//that if not handled correctly will result in the wrong openBraceIndex/Position returned.
+		//Mode details are on the githu8b issue: https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5239
+		if (node instanceof RecordDeclaration) {
+			List<SingleVariableDeclaration> declarations = ((RecordDeclaration)node).recordComponents();
+			ASTNode nodeToUse = declarations.isEmpty() ? nodeBeforeOpenBrace : declarations.get(declarations.size() - 1);
+			openBraceIndex = this.tm.firstIndexAfter(nodeToUse, TokenNameLBRACE);
+		} else {
+			openBraceIndex = nodeBeforeOpenBrace == null
+					? this.tm.firstIndexIn(node, TokenNameLBRACE)
+					: this.tm.firstIndexAfter(nodeBeforeOpenBrace, TokenNameLBRACE);
+		}
 		int closeBraceIndex = this.tm.lastIndexIn(node, TokenNameRBRACE);
 		Token openBraceToken = this.tm.get(openBraceIndex);
 		Token closeBraceToken = this.tm.get(closeBraceIndex);
@@ -758,11 +770,11 @@ public class LineBreaksPreparator extends ASTVisitor {
 	}
 
 	private void indent(ASTNode node) {
-		int startIndex = this.tm.firstIndexIn(node, -1);
+		int startIndex = this.tm.firstIndexIn(node, ANY);
 		while (startIndex > 0 && this.tm.get(startIndex - 1).isComment())
 			startIndex--;
 		this.tm.get(startIndex).indent();
-		int lastIndex = this.tm.lastIndexIn(node, -1);
+		int lastIndex = this.tm.lastIndexIn(node, ANY);
 		if (lastIndex + 1 < this.tm.size())
 			this.tm.get(lastIndex + 1).unindent();
 	}

@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2024 IBM Corporation and others.
+ * Copyright (c) 2024, 2025 IBM Corporation and others.
  *
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License v1.0
@@ -15,7 +15,7 @@
 package org.eclipse.jdt.core.tests.dom;
 
 import java.util.List;
-
+import junit.framework.Test;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
@@ -27,22 +27,19 @@ import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.dom.MethodDeclaration;
 import org.eclipse.jdt.core.dom.TypeDeclaration;
 
-import junit.framework.Test;
-
 public class ASTConverterSuperAfterStatements extends ConverterTestSetup {
 
+	private static String CONV_PREFIX = "Converter_25";
 	ICompilationUnit workingCopy;
 
 	public void setUpSuite() throws Exception {
 		super.setUpSuite();
 		this.ast = AST.newAST(getASTLatest(), true);
-		this.currentProject = getJavaProject("Converter_22");
-		if (this.ast.apiLevel() == AST.JLS22) {
-			this.currentProject.setOption(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_22);
-			this.currentProject.setOption(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_22);
-			this.currentProject.setOption(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, JavaCore.VERSION_22);
-			this.currentProject.setOption(JavaCore.COMPILER_PB_ENABLE_PREVIEW_FEATURES, JavaCore.ENABLED);
-			this.currentProject.setOption(JavaCore.COMPILER_PB_REPORT_PREVIEW_FEATURES, JavaCore.IGNORE);
+		this.currentProject = getJavaProject(CONV_PREFIX);
+		if (this.ast.apiLevel() == AST.JLS25) {
+			this.currentProject.setOption(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_25);
+			this.currentProject.setOption(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_25);
+			this.currentProject.setOption(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, JavaCore.VERSION_25);
 		}
 	}
 
@@ -66,11 +63,11 @@ public class ASTConverterSuperAfterStatements extends ConverterTestSetup {
 	}
 
 	private void printJREError() {
-		System.err.println("Test "+getName()+" requires a JRE 22");
+		System.err.println("Test "+getName()+" requires a JRE 25");
 	}
 
 	public void test001() throws JavaModelException {
-		if (!isJRE22) {
+		if (!isJRE25) {
 			printJREError();
 			return;
 		}
@@ -88,7 +85,7 @@ public class ASTConverterSuperAfterStatements extends ConverterTestSetup {
 				}
 				""";
 
-		this.workingCopy = getWorkingCopy("/Converter_22/src/X.java", true/*resolve*/);
+		this.workingCopy = getWorkingCopy("/" + CONV_PREFIX + "/src/X.java", true/*resolve*/);
 		ASTNode node = buildAST(contents, this.workingCopy);
 		assertEquals("Wrong type of statement", ASTNode.COMPILATION_UNIT, node.getNodeType());
 		CompilationUnit compilationUnit = (CompilationUnit) node;
@@ -107,7 +104,7 @@ public class ASTConverterSuperAfterStatements extends ConverterTestSetup {
 	}
 
 	public void test002() throws JavaModelException {
-		if (!isJRE22) {
+		if (!isJRE25) {
 			printJREError();
 			return;
 		}
@@ -128,7 +125,7 @@ public class ASTConverterSuperAfterStatements extends ConverterTestSetup {
 					}
 				""";
 
-		this.workingCopy = getWorkingCopy("/Converter_22/src/X.java", true/*resolve*/);
+		this.workingCopy = getWorkingCopy("/" + CONV_PREFIX + "/src/X.java", true/*resolve*/);
 		ASTNode node = buildAST(contents, this.workingCopy);
 		assertEquals("Wrong type of statement", ASTNode.COMPILATION_UNIT, node.getNodeType());
 		CompilationUnit compilationUnit = (CompilationUnit) node;
@@ -146,7 +143,7 @@ public class ASTConverterSuperAfterStatements extends ConverterTestSetup {
 	}
 
 	public void test003() throws JavaModelException {
-		if (!isJRE22) {
+		if (!isJRE25) {
 			printJREError();
 			return;
 		}
@@ -176,7 +173,7 @@ public class ASTConverterSuperAfterStatements extends ConverterTestSetup {
 					}
 				}
 				""";
-		this.workingCopy = getWorkingCopy("/Converter_22/src/X.java", true/*resolve*/);
+		this.workingCopy = getWorkingCopy("/" + CONV_PREFIX + "/src/X.java", true/*resolve*/);
 		ASTNode node = buildAST(contents, this.workingCopy);
 		assertEquals("Wrong type of statement", ASTNode.COMPILATION_UNIT, node.getNodeType());
 		CompilationUnit compilationUnit = (CompilationUnit) node;
@@ -199,7 +196,7 @@ public class ASTConverterSuperAfterStatements extends ConverterTestSetup {
 	}
 
 	public void test004() throws JavaModelException {
-		if (!isJRE22) {
+		if (!isJRE25) {
 			printJREError();
 			return;
 		}
@@ -216,7 +213,7 @@ public class ASTConverterSuperAfterStatements extends ConverterTestSetup {
 				class S {}
 				""";
 
-		this.workingCopy = getWorkingCopy("/Converter_22/src/X.java", true/*resolve*/);
+		this.workingCopy = getWorkingCopy("/" + CONV_PREFIX + "/src/X.java", true/*resolve*/);
 		ASTNode node = buildAST(contents, this.workingCopy);
 		assertEquals("Wrong type of statement", ASTNode.COMPILATION_UNIT, node.getNodeType());
 		CompilationUnit compilationUnit = (CompilationUnit) node;

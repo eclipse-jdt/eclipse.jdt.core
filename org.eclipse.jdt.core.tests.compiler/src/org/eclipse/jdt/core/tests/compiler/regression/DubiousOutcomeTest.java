@@ -13,9 +13,8 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.tests.compiler.regression;
 
-import org.eclipse.jdt.core.tests.compiler.regression.AbstractRegressionTest.JavacTestOptions.DubiousOutcome;
-
 import junit.framework.Test;
+import org.eclipse.jdt.core.tests.compiler.regression.AbstractRegressionTest.JavacTestOptions.DubiousOutcome;
 
 /**
  * <b>README:</b> this class captures the actual outcome of examples where we doubt if the outcome is correct,
@@ -27,6 +26,7 @@ import junit.framework.Test;
  * <li>if the new outcome is good, thus removing the doubt, then move the test to a 'regular' suite class
  * </ol>
  */
+@RunJavac
 public class DubiousOutcomeTest extends AbstractRegressionTest {
 
 	static {
@@ -43,38 +43,6 @@ public class DubiousOutcomeTest extends AbstractRegressionTest {
 	}
 	public static Test suite() {
 		return buildMinimalComplianceTestSuite(testClass(), F_1_8);
-	}
-
-	public void testGH1591() {
-		// javac accepts
-		Runner runner = new Runner();
-		runner.testFiles = new String[] {
-				"Outer.java",
-				"""
-				import java.io.Serializable;
-				import java.util.List;
-				import java.util.function.Supplier;
-
-				public class Outer {
-					public void test() {
-						Supplier<? extends List<? extends Serializable>> supplier = () -> null;
-						error(supplier.get(), "");
-					}
-
-					public <T, V extends Serializable> void error(List<V> v2, T t) {}
-
-					}
-				"""
-			};
-		runner.expectedCompilerLog =
-			"----------\n" +
-			"1. ERROR in Outer.java (at line 8)\n" +
-			"	error(supplier.get(), \"\");\n" +
-			"	^^^^^\n" +
-			"The method error(List<V>, T) in the type Outer is not applicable for the arguments (capture#1-of ? extends List<? extends Serializable>, String)\n" +
-			"----------\n";
-		runner.javacTestOptions = DubiousOutcome.EclipseErrorsJavacNone;
-		runner.runNegativeTest();
 	}
 
 	public void testHohwille_20160104() {
@@ -253,5 +221,85 @@ public class DubiousOutcomeTest extends AbstractRegressionTest {
 			};
 		runner.javacTestOptions = DubiousOutcome.JDK8319461;
 		runner.runConformTest();
+	}
+
+	public void testGH4226() {
+		Runner runner = new Runner();
+		runner.testFiles = new String[] {
+			"NumberGenerator.java",
+			"""
+			interface Culprit {}
+
+			class EntityInfo<E extends NumberGenerator<?> & Culprit> {}
+
+			class NumberGenerator<N extends Number> implements NumberSupplier<N> {
+
+				@Override
+				public N getNumber() {
+					return null;
+				}
+			}
+
+			interface NumberSupplier<N extends Number>  {
+
+				N getNumber();
+			}
+			"""
+		};
+		runner.javacTestOptions = DubiousOutcome.JDK8364144;
+		runner.runConformTest();
+	}
+	public void testGH4263() {
+		Runner runner = new Runner();
+		runner.testFiles = new String[] {
+				"X.java",
+				"""
+				class AClass<T> {
+					AClass(T t) {}
+				}
+				interface I<T> {}
+				class Concrete<T> implements I<T> {}
+				public class X {
+					public static void main(String args[]) {
+						foo(new AClass<I<? super Integer>>(new Concrete<java.io.Serializable>()));
+					}
+					static <T extends I<? super String>> String foo(AClass<? super T> ac) {
+						return "foo";
+					}
+				}
+				"""
+			};
+		runner.javacTestOptions = DubiousOutcome.JavacErrorsEclipseNone;
+		runner.runConformTest();
+	}
+	public void testGH5368() {
+		// javac is to be fixed via https://bugs.openjdk.org/browse/JDK-8386318
+		// ecj shows the same result, likely for different reasons, though.
+		runConformTest(new String[] {
+			"Pair.java",
+			"""
+			public class Pair<A,B>{
+				A left;
+				B right;
+				static <X,Y> Pair<X,Y> change(Pair<X,Y> a){ return a;}
+
+				static <A> Pair<A,?> left(Pair<A,Integer> p){return p;}
+
+				public static void main(String[] args){
+					Pair<Object,Integer> p1 = new Pair<Object,Integer>();
+					p1.left = "1";
+					p1.right = 2;
+					Pair<Object,Object> p = change(left(p1));
+					p.right = p.left;
+					try {
+						System.out.println(p1.right + p1.right);
+					} catch (ClassCastException cce) {
+						System.out.print("CCE");
+					}
+				}
+			}
+			"""
+		},
+		"CCE");
 	}
 }

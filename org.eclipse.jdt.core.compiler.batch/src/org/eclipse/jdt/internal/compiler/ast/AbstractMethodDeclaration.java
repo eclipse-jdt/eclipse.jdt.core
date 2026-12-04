@@ -30,25 +30,33 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.ast;
 
-import java.util.List;
-
 import static org.eclipse.jdt.internal.compiler.lookup.MethodBinding.PARAM_NONNULL;
+import static org.eclipse.jdt.internal.compiler.lookup.MethodBinding.PARAM_NOTOWNING;
 import static org.eclipse.jdt.internal.compiler.lookup.MethodBinding.PARAM_NULLABLE;
 import static org.eclipse.jdt.internal.compiler.lookup.MethodBinding.PARAM_NULLITY;
 import static org.eclipse.jdt.internal.compiler.lookup.MethodBinding.PARAM_OWNING;
-import static org.eclipse.jdt.internal.compiler.lookup.MethodBinding.PARAM_NOTOWNING;
 
-import org.eclipse.jdt.core.compiler.*;
-import org.eclipse.jdt.internal.compiler.*;
+import java.util.List;
+import org.eclipse.jdt.core.compiler.CategorizedProblem;
+import org.eclipse.jdt.core.compiler.CharOperation;
+import org.eclipse.jdt.core.compiler.IProblem;
+import org.eclipse.jdt.internal.compiler.ASTVisitor;
+import org.eclipse.jdt.internal.compiler.ClassFile;
+import org.eclipse.jdt.internal.compiler.CompilationResult;
 import org.eclipse.jdt.internal.compiler.ast.TypeReference.AnnotationPosition;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
+import org.eclipse.jdt.internal.compiler.codegen.CodeStream;
 import org.eclipse.jdt.internal.compiler.flow.FlowContext;
 import org.eclipse.jdt.internal.compiler.flow.FlowInfo;
-import org.eclipse.jdt.internal.compiler.impl.*;
-import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
-import org.eclipse.jdt.internal.compiler.codegen.*;
+import org.eclipse.jdt.internal.compiler.impl.ReferenceContext;
 import org.eclipse.jdt.internal.compiler.lookup.*;
-import org.eclipse.jdt.internal.compiler.problem.*;
-import org.eclipse.jdt.internal.compiler.parser.*;
+import org.eclipse.jdt.internal.compiler.parser.Parser;
+import org.eclipse.jdt.internal.compiler.problem.AbortCompilation;
+import org.eclipse.jdt.internal.compiler.problem.AbortCompilationUnit;
+import org.eclipse.jdt.internal.compiler.problem.AbortMethod;
+import org.eclipse.jdt.internal.compiler.problem.AbortType;
+import org.eclipse.jdt.internal.compiler.problem.ProblemReporter;
+import org.eclipse.jdt.internal.compiler.problem.ProblemSeverities;
 import org.eclipse.jdt.internal.compiler.util.Util;
 
 @SuppressWarnings({"rawtypes"})
@@ -102,6 +110,14 @@ public abstract class AbstractMethodDeclaration
 		}
 	}
 
+	public Argument [] arguments () {
+		return this.arguments;
+	}
+
+	public AbstractVariableDeclaration [] arguments (boolean includedElided) {
+		return this.arguments; // overridden in compact constructor.
+	}
+
 	/**
 	 * When a method is accessed via SourceTypeBinding.resolveTypesFor(MethodBinding)
 	 * we create the argument binding and resolve annotations in order to compute null annotation tagbits.
@@ -113,33 +129,40 @@ public abstract class AbstractMethodDeclaration
 	static void createArgumentBindings(Argument[] arguments, MethodBinding binding, MethodScope scope) {
 		boolean useTypeAnnotations = scope.environment().usesNullTypeAnnotations();
 		if (arguments != null && binding != null) {
-			for (int i = 0, length = arguments.length; i < length; i++) {
+			int argLen = arguments.length;
+			for (int i = 0, length = argLen; i < length; i++) {
 				Argument argument = arguments[i];
 				binding.parameters[i] = argument.createBinding(scope, binding.parameters[i]);
 				long argumentTagBits = argument.binding.tagBits;
-				if ((argumentTagBits & TagBits.AnnotationOwning) != 0) {
-					if (binding.parameterFlowBits == null) {
-						binding.parameterFlowBits = new byte[arguments.length];
-					}
-					binding.parameterFlowBits[i] |= PARAM_OWNING;
-				} else if ((argumentTagBits & TagBits.AnnotationNotOwning) != 0) {
-					if (binding.parameterFlowBits == null) {
-						binding.parameterFlowBits = new byte[arguments.length];
-					}
-					binding.parameterFlowBits[i] |= PARAM_NOTOWNING;
-				}
-				if (useTypeAnnotations)
-					continue; // no business with SE7 null annotations in the 1.8 case.
-				// createBinding() has resolved annotations, now transfer nullness info from the argument to the method:
-				long argTypeTagBits = (argumentTagBits & TagBits.AnnotationNullMASK);
-				if (argTypeTagBits != 0) {
-					if (binding.parameterFlowBits == null) {
-						binding.parameterFlowBits = new byte[arguments.length];
-						binding.tagBits |= TagBits.IsNullnessKnown;
-					}
-					binding.parameterFlowBits[i] = MethodBinding.flowBitFromAnnotationTagBit(argTypeTagBits);
-				}
+				computeParamFlowBits(binding, argLen, argumentTagBits, i, useTypeAnnotations);
 			}
+		}
+	}
+
+	public static void computeParamFlowBits(MethodBinding binding, int argLen, long paramTagBits, int paramRank,
+			boolean useTypeAnnotations)
+	{
+		if ((paramTagBits & TagBits.AnnotationOwning) != 0) {
+			if (binding.parameterFlowBits == null) {
+				binding.parameterFlowBits = new byte[argLen];
+			}
+			binding.parameterFlowBits[paramRank] |= PARAM_OWNING;
+		} else if ((paramTagBits & TagBits.AnnotationNotOwning) != 0) {
+			if (binding.parameterFlowBits == null) {
+				binding.parameterFlowBits = new byte[argLen];
+			}
+			binding.parameterFlowBits[paramRank] |= PARAM_NOTOWNING;
+		}
+		if (useTypeAnnotations)
+			return; // no business with SE7 null annotations in the 1.8 case.
+		// createBinding() has resolved annotations, now transfer nullness info from the argument to the method:
+		long argTypeTagBits = (paramTagBits & TagBits.AnnotationNullMASK);
+		if (argTypeTagBits != 0) {
+			if (binding.parameterFlowBits == null) {
+				binding.parameterFlowBits = new byte[argLen];
+				binding.tagBits |= TagBits.IsNullnessKnown;
+			}
+			binding.parameterFlowBits[paramRank] = MethodBinding.flowBitFromAnnotationTagBit(argTypeTagBits);
 		}
 	}
 
@@ -148,6 +171,7 @@ public abstract class AbstractMethodDeclaration
 	 */
 	public void bindArguments() {
 
+		this.scope.firstLocalIndex = this.scope.outerMostMethodScope().analysisIndex;
 		if (this.arguments != null) {
 			// by default arguments in abstract/native methods are considered to be used (no complaint is expected)
 			if (this.binding == null) {
@@ -173,17 +197,9 @@ public abstract class AbstractMethodDeclaration
 					paramAnnotations[i] = Binding.NO_ANNOTATIONS;
 				}
 			}
-			if (paramAnnotations == null) {
-				paramAnnotations = getPropagatedRecordComponentAnnotations();
-			}
-
 			if (paramAnnotations != null)
 				this.binding.setParameterAnnotations(paramAnnotations);
 		}
-	}
-
-	protected AnnotationBinding[][] getPropagatedRecordComponentAnnotations() {
-		return null;
 	}
 
 	/**
@@ -237,15 +253,17 @@ public abstract class AbstractMethodDeclaration
 	 * <li>NotOwning - for resource leak analysis
 	 * </ul>
 	 */
-	static void analyseArguments(LookupEnvironment environment, FlowInfo flowInfo, FlowContext flowContext, Argument[] methodArguments, MethodBinding methodBinding) {
+	static void analyseArguments(MethodScope scope, FlowInfo flowInfo, FlowContext flowContext, AbstractVariableDeclaration[] methodArguments, MethodBinding methodBinding) {
 		if (methodArguments != null) {
+			LookupEnvironment environment = scope.environment();
 			boolean usesNullTypeAnnotations = environment.usesNullTypeAnnotations();
 			boolean usesOwningAnnotations = environment.usesOwningAnnotations();
 
 			int length = Math.min(methodBinding.parameters.length, methodArguments.length);
 			for (int i = 0; i < length; i++) {
 				TypeBinding parameterBinding = methodBinding.parameters[i];
-				LocalVariableBinding local = methodArguments[i].binding;
+				AbstractVariableDeclaration methodArgument = methodArguments[i];
+				LocalVariableBinding local = methodArgument instanceof Argument argument ? argument.binding : scope.findVariable(methodArgument.name);
 				if (usesNullTypeAnnotations) {
 					// leverage null type annotations:
 					long tagBits = parameterBinding.tagBits & TagBits.AnnotationNullMASK;
@@ -306,12 +324,15 @@ public abstract class AbstractMethodDeclaration
 		}
 		int problemResetPC = 0;
 		CompilationResult unitResult = null;
+		CategorizedProblem problems[] = new CategorizedProblem[0];
 		int problemCount = 0;
 		if (classScope != null) {
 			TypeDeclaration referenceContext = classScope.referenceContext;
 			if (referenceContext != null) {
 				unitResult = referenceContext.compilationResult();
 				problemCount = unitResult.problemCount;
+				if (problemCount > 0)
+					System.arraycopy(unitResult.problems, 0, (problems = new CategorizedProblem[problemCount]), 0, problemCount);
 			}
 		}
 		boolean restart = false;
@@ -332,6 +353,7 @@ public abstract class AbstractMethodDeclaration
 					// reset the problem count to prevent reporting the same warning twice
 					if (unitResult != null) {
 						unitResult.problemCount = problemCount;
+						unitResult.problems = problems;
 					}
 					restart = true;
 				} else if (e.compilationResult == CodeStream.RESTART_CODE_GEN_FOR_UNUSED_LOCALS_MODE) {
@@ -341,6 +363,7 @@ public abstract class AbstractMethodDeclaration
 					// reset the problem count to prevent reporting the same warning twice
 					if (unitResult != null) {
 						unitResult.problemCount = problemCount;
+						unitResult.problems = problems;
 					}
 					restart = true;
 				} else {
@@ -352,8 +375,7 @@ public abstract class AbstractMethodDeclaration
 		// produce a problem method accounting for this fatal error
 		if (abort) {
 			int problemsLength;
-			CategorizedProblem[] problems =
-				this.scope.referenceCompilationUnit().compilationResult.getAllProblems();
+			problems = this.scope.referenceCompilationUnit().compilationResult.getAllProblems();
 			CategorizedProblem[] problemsCopy = new CategorizedProblem[problemsLength = problems.length];
 			System.arraycopy(problems, 0, problemsCopy, 0, problemsLength);
 			classFile.addProblemMethod(this, this.binding, problemsCopy, problemResetPC);
@@ -474,9 +496,13 @@ public abstract class AbstractMethodDeclaration
 	}
 
 	public boolean isCanonicalConstructor() {
-
 		return false;
 	}
+
+	public boolean isCompactConstructor() {
+		return false;
+	}
+
 	public boolean isDefaultConstructor() {
 
 		return false;
@@ -501,10 +527,6 @@ public abstract class AbstractMethodDeclaration
 		if (this.binding != null)
 			return this.binding.isNative();
 		return (this.modifiers & ClassFileConstants.AccNative) != 0;
-	}
-
-	public RecordComponent getRecordComponent() {
-		return null;
 	}
 
 	public boolean isStatic() {
@@ -548,7 +570,9 @@ public abstract class AbstractMethodDeclaration
 			output.append('>');
 		}
 
-		printReturnType(0, output).append(this.selector).append('(');
+		printReturnType(0, output).append(this.selector);
+		if (!this.isCompactConstructor())
+			output.append('(');
 		if (this.receiver != null) {
 			this.receiver.print(0, output);
 		}
@@ -558,7 +582,8 @@ public abstract class AbstractMethodDeclaration
 				this.arguments[i].print(0, output);
 			}
 		}
-		output.append(')');
+		if (!this.isCompactConstructor())
+			output.append(')');
 		if (this.thrownExceptions != null) {
 			output.append(" throws "); //$NON-NLS-1$
 			for (int i = 0; i < this.thrownExceptions.length; i++) {
@@ -603,17 +628,11 @@ public abstract class AbstractMethodDeclaration
 			resolveReceiver();
 			bindThrownExceptions();
 			resolveAnnotations(this.scope, this.annotations, this.binding, this.isConstructor());
-
-			long sourceLevel = this.scope.compilerOptions().sourceLevel;
-			if (sourceLevel < ClassFileConstants.JDK1_8) // otherwise already checked via Argument.createBinding
-				validateNullAnnotations(this.scope.environment().usesNullTypeAnnotations());
-
 			resolveStatements();
 			// check @Deprecated annotation presence
 			if (this.binding != null
 					&& (this.binding.getAnnotationTagBits() & TagBits.AnnotationDeprecated) == 0
-					&& (this.binding.modifiers & ClassFileConstants.AccDeprecated) != 0
-					&& sourceLevel >= ClassFileConstants.JDK1_5) {
+					&& (this.binding.modifiers & ClassFileConstants.AccDeprecated) != 0) {
 				this.scope.problemReporter().missingDeprecatedAnnotationForMethod(this);
 			}
 		} catch (AbortMethod e) {
@@ -711,7 +730,9 @@ public abstract class AbstractMethodDeclaration
 
 		if (this.statements != null) {
 			resolveStatements(this.statements, this.scope);
-		} else if ((this.bits & UndocumentedEmptyBlock) != 0) {
+		}
+		// An empty constructor gets injected with a super() call, so don't rely on this.statements == null being true for an empty block!
+		if ((this.bits & UndocumentedEmptyBlock) != 0) {
 			if (!this.isConstructor() || this.arguments != null) { // https://bugs.eclipse.org/bugs/show_bug.cgi?id=319626
 				this.scope.problemReporter().undocumentedEmptyBlock(this.bodyStart-1, this.bodyEnd+1);
 			}

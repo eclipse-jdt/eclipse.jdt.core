@@ -14,8 +14,15 @@
 package org.eclipse.jdt.internal.core;
 
 import java.util.Arrays;
-
-import org.eclipse.jdt.core.*;
+import org.eclipse.jdt.core.Flags;
+import org.eclipse.jdt.core.IJavaElement;
+import org.eclipse.jdt.core.ILocalVariable;
+import org.eclipse.jdt.core.IMemberValuePair;
+import org.eclipse.jdt.core.IMethod;
+import org.eclipse.jdt.core.IType;
+import org.eclipse.jdt.core.ITypeParameter;
+import org.eclipse.jdt.core.JavaModelException;
+import org.eclipse.jdt.core.Signature;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.lookup.Binding;
 import org.eclipse.jdt.internal.core.util.Util;
@@ -199,7 +206,7 @@ public String[] getTypeParameterSignatures() throws JavaModelException {
 public JavaElement getPrimaryElement(boolean checkOwner) {
 	if (checkOwner) {
 		CompilationUnit cu = (CompilationUnit)getAncestor(COMPILATION_UNIT);
-		if (cu.isPrimary()) return this;
+		if (cu == null || cu.isPrimary()) return this;
 	}
 	IJavaElement primaryParent = this.getParent().getPrimaryElement(false);
 	return (JavaElement) ((IType)primaryParent).getMethod(this.name, this.parameterTypes);

@@ -16,20 +16,54 @@ package org.eclipse.jdt.internal.core.builder;
 
 import static org.eclipse.jdt.internal.core.JavaModelManager.trace;
 
-import org.eclipse.core.resources.*;
-import org.eclipse.core.runtime.*;
-
-import org.eclipse.jdt.core.*;
-import org.eclipse.jdt.core.compiler.*;
-import org.eclipse.jdt.internal.compiler.util.SimpleLookupTable;
-import org.eclipse.jdt.internal.core.*;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Date;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Map.Entry;
+import java.util.Set;
+import org.eclipse.core.resources.ICommand;
+import org.eclipse.core.resources.IContainer;
+import org.eclipse.core.resources.IMarker;
+import org.eclipse.core.resources.IProject;
+import org.eclipse.core.resources.IResource;
+import org.eclipse.core.resources.IResourceDelta;
+import org.eclipse.core.resources.IWorkspaceRoot;
+import org.eclipse.core.resources.IncrementalProjectBuilder;
+import org.eclipse.core.runtime.CoreException;
+import org.eclipse.core.runtime.IPath;
+import org.eclipse.core.runtime.IProgressMonitor;
+import org.eclipse.core.runtime.IStatus;
+import org.eclipse.core.runtime.Path;
+import org.eclipse.jdt.core.IClasspathEntry;
+import org.eclipse.jdt.core.IJavaModelMarker;
+import org.eclipse.jdt.core.IJavaModelStatusConstants;
+import org.eclipse.jdt.core.IJavaProject;
+import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.core.JavaModelException;
+import org.eclipse.jdt.core.compiler.CategorizedProblem;
+import org.eclipse.jdt.core.compiler.CharOperation;
+import org.eclipse.jdt.core.compiler.CompilationParticipant;
+import org.eclipse.jdt.internal.compiler.env.INameEnvironment;
+import org.eclipse.jdt.internal.core.ClasspathEntry;
+import org.eclipse.jdt.internal.core.ClasspathValidation;
+import org.eclipse.jdt.internal.core.CompilationGroup;
+import org.eclipse.jdt.internal.core.ExternalFoldersManager;
+import org.eclipse.jdt.internal.core.JavaModelManager;
+import org.eclipse.jdt.internal.core.JavaProject;
 import org.eclipse.jdt.internal.core.util.Messages;
 import org.eclipse.jdt.internal.core.util.Util;
 
-import java.io.*;
-import java.util.*;
-
-@SuppressWarnings({"rawtypes", "unchecked"})
 public class JavaBuilder extends IncrementalProjectBuilder {
 
 IProject currentProject;
@@ -38,15 +72,15 @@ IWorkspaceRoot workspaceRoot;
 CompilationParticipant[] participants;
 NameEnvironment nameEnvironment;
 NameEnvironment testNameEnvironment;
-SimpleLookupTable binaryLocationsPerProject; // maps a project to its binary resources (output folders, class folders, zip/jar files)
+Map<IProject, ClasspathLocation[]> binaryLocationsPerProject; // maps a project to its binary resources (output folders, class folders, zip/jar files)
 public State lastState;
 BuildNotifier notifier;
 char[][] extraResourceFileFilters;
 String[] extraResourceFolderFilters;
 public static final String SOURCE_ID = "JDT"; //$NON-NLS-1$
 
-public static boolean DEBUG = false;
-public static boolean SHOW_STATS = false;
+public static boolean DEBUG;
+public static boolean SHOW_STATS;
 
 /**
  * Bug 549457: In case auto-building on a JDT core settings change (e.g. compiler compliance) is not desired,
@@ -66,15 +100,14 @@ public static IMarker[] getProblemsFor(IResource resource) {
 	try {
 		if (resource != null && resource.exists()) {
 			IMarker[] markers = resource.findMarkers(IJavaModelMarker.JAVA_MODEL_PROBLEM_MARKER, false, IResource.DEPTH_INFINITE);
-			Set markerTypes = JavaModelManager.getJavaModelManager().compilationParticipants.managedMarkerTypes();
+			Set<String> markerTypes = JavaModelManager.getJavaModelManager().compilationParticipants.managedMarkerTypes();
 			if (markerTypes.isEmpty()) return markers;
-			ArrayList markerList = new ArrayList(5);
+			ArrayList<IMarker> markerList = new ArrayList<>(5);
 			for (IMarker marker : markers) {
 				markerList.add(marker);
 			}
-			Iterator iterator = markerTypes.iterator();
-			while (iterator.hasNext()) {
-				markers = resource.findMarkers((String) iterator.next(), false, IResource.DEPTH_INFINITE);
+			for (String markerType: markerTypes) {
+				markers = resource.findMarkers(markerType, false, IResource.DEPTH_INFINITE);
 				for (IMarker marker : markers) {
 					markerList.add(marker);
 				}
@@ -121,11 +154,11 @@ public static void removeProblemsFor(IResource resource) {
 			resource.deleteMarkers(IJavaModelMarker.JAVA_MODEL_PROBLEM_MARKER, false, IResource.DEPTH_INFINITE);
 
 			// delete managed markers
-			Set markerTypes = JavaModelManager.getJavaModelManager().compilationParticipants.managedMarkerTypes();
+			Set<String> markerTypes = JavaModelManager.getJavaModelManager().compilationParticipants.managedMarkerTypes();
 			if (markerTypes.size() == 0) return;
-			Iterator iterator = markerTypes.iterator();
-			while (iterator.hasNext())
-				resource.deleteMarkers((String) iterator.next(), false, IResource.DEPTH_INFINITE);
+			for (String markerType: markerTypes) {
+				resource.deleteMarkers(markerType, false, IResource.DEPTH_INFINITE);
+			}
 		}
 	} catch (CoreException e) {
 		// assume there were no problems
@@ -148,11 +181,11 @@ public static void removeProblemsAndTasksFor(IResource resource) {
 			resource.deleteMarkers(IJavaModelMarker.TASK_MARKER, false, IResource.DEPTH_INFINITE);
 
 			// delete managed markers
-			Set markerTypes = JavaModelManager.getJavaModelManager().compilationParticipants.managedMarkerTypes();
+			Set<String> markerTypes = JavaModelManager.getJavaModelManager().compilationParticipants.managedMarkerTypes();
 			if (markerTypes.size() == 0) return;
-			Iterator iterator = markerTypes.iterator();
-			while (iterator.hasNext())
-				resource.deleteMarkers((String) iterator.next(), false, IResource.DEPTH_INFINITE);
+			for (String markerType: markerTypes) {
+				resource.deleteMarkers(markerType, false, IResource.DEPTH_INFINITE);
+			}
 		}
 	} catch (CoreException e) {
 		// assume there were no problems
@@ -168,7 +201,7 @@ public static void writeState(Object state, DataOutputStream out) throws IOExcep
 }
 
 @Override
-protected IProject[] build(int kind, Map ignored, IProgressMonitor monitor) throws CoreException {
+protected IProject[] build(int kind, Map<String, String> ignoredArgs, IProgressMonitor monitor) throws CoreException {
 	this.currentProject = getProject();
 	if (this.currentProject == null || !this.currentProject.isAccessible()) return new IProject[0];
 
@@ -205,13 +238,13 @@ protected IProject[] build(int kind, Map ignored, IProgressMonitor monitor) thro
 					buildAll();
 				} else if (this.nameEnvironment.sourceLocations.length > 0 || this.testNameEnvironment.sourceLocations.length > 0) {
 					// if there is no source to compile & no classpath changes then we are done
-					SimpleLookupTable deltas = findDeltas();
+					Map<IProject, IResourceDelta> deltas = findDeltas();
 					if (deltas == null) {
 						if (DEBUG) {
 							trace("JavaBuilder: Performing full build since deltas are missing after incremental request"); //$NON-NLS-1$
 						}
 						buildAll();
-					} else if (deltas.elementSize > 0) {
+					} else if (!deltas.isEmpty()) {
 						if (hasJdtCoreSettingsChange(deltas) && !DISABLE_AUTO_BUILDING_ON_SETTINGS_CHANGE) {
 							if (DEBUG) {
 								trace("JavaBuilder: Performing full build since project settings have changed"); //$NON-NLS-1$
@@ -293,7 +326,7 @@ private void buildAll() {
 	recordNewState(imageBuilder.newState);
 }
 
-private void buildDeltas(SimpleLookupTable deltas) {
+private void buildDeltas(Map<IProject, IResourceDelta> deltas) {
 	this.notifier.checkCancel();
 	this.notifier.subTask(Messages.bind(Messages.build_preparingBuild, this.currentProject.getName()));
 	if (DEBUG && this.lastState != null) {
@@ -346,7 +379,7 @@ protected void clean(IProgressMonitor monitor) throws CoreException {
 	}
 }
 
-private void createInconsistentBuildMarker(CoreException coreException) throws CoreException {
+void createInconsistentBuildMarker(CoreException coreException) throws CoreException {
 	String message = null;
 	IStatus status = coreException.getStatus();
  	if (status.isMultiStatus()) {
@@ -380,6 +413,10 @@ private void cleanup() {
 	this.notifier = null;
 	this.extraResourceFileFilters = null;
 	this.extraResourceFolderFilters = null;
+	if (this.releaseSpecificEnvironments != null) {
+		this.releaseSpecificEnvironments.values().forEach(INameEnvironment::cleanup);
+		this.releaseSpecificEnvironments = null;
+	}
 }
 
 private void clearLastState() {
@@ -407,10 +444,10 @@ boolean filterExtraResource(IResource resource) {
 	return false;
 }
 
-private SimpleLookupTable findDeltas() {
+private Map<IProject, IResourceDelta> findDeltas() {
 	this.notifier.subTask(Messages.bind(Messages.build_readingDelta, this.currentProject.getName()));
 	IResourceDelta delta = getDelta(this.currentProject);
-	SimpleLookupTable deltas = new SimpleLookupTable(3);
+	Map<IProject, IResourceDelta> deltas = new HashMap<>();
 	if (delta != null) {
 		if (delta.getKind() != IResourceDelta.NO_CHANGE) {
 			if (DEBUG) {
@@ -426,16 +463,14 @@ private SimpleLookupTable findDeltas() {
 		return null;
 	}
 
-	Object[] keyTable = this.binaryLocationsPerProject.keyTable;
-	Object[] valueTable = this.binaryLocationsPerProject.valueTable;
-	nextProject : for (int i = 0, l = keyTable.length; i < l; i++) {
-		IProject p = (IProject) keyTable[i];
+	nextProject: for (Entry<IProject, ClasspathLocation[]> entry : this.binaryLocationsPerProject.entrySet()) {
+		IProject p = entry.getKey();
 		if (p != null && p != this.currentProject) {
 			State s = getLastState(p);
 			if (!this.lastState.wasStructurallyChanged(p, s)) { // see if we can skip its delta
 				if (s.wasNoopBuild())
 					continue nextProject; // project has no source folders and can be skipped
-				ClasspathLocation[] classFoldersAndJars = (ClasspathLocation[]) valueTable[i];
+				ClasspathLocation[] classFoldersAndJars = entry.getValue();
 				boolean canSkip = true;
 				for (int j = 0, m = classFoldersAndJars.length; j < m; j++) {
 					if (classFoldersAndJars[j].isOutputFolder())
@@ -457,7 +492,7 @@ private SimpleLookupTable findDeltas() {
 				}
 			} else {
 				if (DEBUG) {
-					trace("JavaBuilder: Missing delta for: " + p.getName());	 //$NON-NLS-1$
+					trace("JavaBuilder: Missing delta for: " + p.getName()); //$NON-NLS-1$
 				}
 				this.notifier.subTask(""); //$NON-NLS-1$
 				return null;
@@ -497,13 +532,34 @@ private IProject[] getRequiredProjects(boolean includeBinaryPrerequisites) {
 				case IClasspathEntry.CPE_LIBRARY :
 					if (includeBinaryPrerequisites && path.segmentCount() > 0) {
 						// some binary resources on the class path can come from projects that are not included in the project references
-						IResource resource = this.workspaceRoot.findMember(path.segment(0));
-						if (resource instanceof IProject) {
-							p = (IProject) resource;
+						IResource resource = null;
+
+						// Try to check first if the full binary entry path exactly matches an external folder,
+						// before assuming its first segment matches some project name in the workspace
+						resource = externalFoldersManager.getFolder(path);
+						if (DEBUG && resource != null && !path.lastSegment().contains("jrt-fs.jar")) { //$NON-NLS-1$
+							trace("JavaBuilder: found resource containing binary classpath entry: \nExternal: " + this.currentProject.getName() + " -> " + path); //$NON-NLS-1$ //$NON-NLS-2$
+						}
+
+						// Second try: it could be a full workspace path, where first segment is the project name.
+						// Note, the path may not exist physically yet, it is allowed to reference not (yet) existing resources.
+						// Unfortunately this can also match fully unrelated projects in the workspace on Linux/Mac,
+						// current .classpath format does not provide possibilities to ensure that
+						// "<classpathentry kind="lib" path="/some/folder/name"/>"
+						// specifies an absolute OS path or full workspace path, both may not exist yet.
+						if (resource == null && path.isAbsolute() && path.getDevice() == null) {
+							resource = this.workspaceRoot.findMember(path.segment(0));
+						}
+
+						if (resource != null) {
+							p = resource.getProject();
+							if (DEBUG && !path.lastSegment().contains("jrt-fs.jar")) { //$NON-NLS-1$
+								trace("JavaBuilder: found workspace project containing binary classpath entry: \nExternal: " + this.currentProject.getName() + " -> " + path); //$NON-NLS-1$ //$NON-NLS-2$
+							}
 						} else {
-							resource = externalFoldersManager.getFolder(path);
-							if (resource != null)
-								p = resource.getProject();
+							if (DEBUG && !path.lastSegment().contains("jrt-fs.jar")) { //$NON-NLS-1$
+								trace("JavaBuilder: Could not find resource containing binary classpath entry: \n" + this.currentProject.getName() + " -> " + path); //$NON-NLS-1$ //$NON-NLS-2$
+							}
 						}
 					}
 			}
@@ -526,15 +582,15 @@ boolean hasBuildpathErrors() throws CoreException {
 	return false;
 }
 
-private boolean hasJdtCoreSettingsChange(SimpleLookupTable deltas) {
-	Object resourceDelta = deltas.get(this.currentProject);
-	if (resourceDelta instanceof IResourceDelta) {
-		return ((IResourceDelta) resourceDelta).findMember(JDT_CORE_SETTINGS_PATH) != null;
+private boolean hasJdtCoreSettingsChange(Map<IProject, IResourceDelta> deltas) {
+	IResourceDelta resourceDelta = deltas.get(this.currentProject);
+	if (resourceDelta == null) {
+		return false;
 	}
-	return false;
+	return resourceDelta.findMember(JDT_CORE_SETTINGS_PATH) != null;
 }
 
-private boolean hasClasspathChanged() {
+protected boolean hasClasspathChanged() {
 	return hasClasspathChanged(CompilationGroup.MAIN) || hasClasspathChanged(CompilationGroup.TEST);
 }
 
@@ -622,7 +678,7 @@ private boolean hasStructuralDelta() {
 	// handle case when currentProject has only .class file folders and/or jar files... no source/output folders
 	IResourceDelta delta = getDelta(this.currentProject);
 	if (delta != null && delta.getKind() != IResourceDelta.NO_CHANGE) {
-		ClasspathLocation[] classFoldersAndJars = (ClasspathLocation[]) this.binaryLocationsPerProject.get(this.currentProject);
+		ClasspathLocation[] classFoldersAndJars = this.binaryLocationsPerProject.get(this.currentProject);
 		if (classFoldersAndJars != null) {
 			for (ClasspathLocation classFolderOrJar : classFoldersAndJars) {
 				if (classFolderOrJar != null) {
@@ -655,14 +711,19 @@ private int initializeBuilder(int kind, boolean forBuild) throws CoreException {
 		// Flush the existing external files cache if this is the beginning of a build cycle
 		String projectName = this.currentProject.getName();
 		if (builtProjects == null || builtProjects.contains(projectName)) {
-			builtProjects = new LinkedHashSet();
+			builtProjects = new LinkedHashSet<>();
 		}
 		builtProjects.add(projectName);
+
+		if (kind != CLEAN_BUILD && kind != FULL_BUILD) {
+			// check if we need to switch to full build due to missing output folder(s)
+			kind = checkOutputFolders(this.javaProject, kind);
+		}
 	}
 
-	this.binaryLocationsPerProject = new SimpleLookupTable(3);
-	this.nameEnvironment = new NameEnvironment(this.workspaceRoot, this.javaProject, this.binaryLocationsPerProject, this.notifier, CompilationGroup.MAIN);
-	this.testNameEnvironment = new NameEnvironment(this.workspaceRoot, this.javaProject, this.binaryLocationsPerProject, this.notifier, CompilationGroup.TEST);
+	this.binaryLocationsPerProject = new LinkedHashMap<>(3);
+	this.nameEnvironment = new NameEnvironment(this.workspaceRoot, this.javaProject, this.binaryLocationsPerProject, this.notifier, CompilationGroup.MAIN, JavaProject.NO_RELEASE);
+	this.testNameEnvironment = new NameEnvironment(this.workspaceRoot, this.javaProject, this.binaryLocationsPerProject, this.notifier, CompilationGroup.TEST, JavaProject.NO_RELEASE);
 
 	if (forBuild) {
 		String filterSequence = this.javaProject.getOption(JavaCore.CORE_JAVA_BUILD_RESOURCE_COPY_FILTER, true);
@@ -690,6 +751,21 @@ private int initializeBuilder(int kind, boolean forBuild) throws CoreException {
 		}
 	}
 	return kind;
+}
+
+private Map<Integer, INameEnvironment> releaseSpecificEnvironments;
+
+INameEnvironment getNameEnvironment(int release) throws CoreException {
+	if (this.releaseSpecificEnvironments == null) {
+		this.releaseSpecificEnvironments = new HashMap<>();
+	}
+	INameEnvironment environment = this.releaseSpecificEnvironments.get(release);
+	if (environment == null) {
+		environment = new NameEnvironment(this.workspaceRoot, this.javaProject, this.binaryLocationsPerProject,
+				this.notifier, CompilationGroup.MAIN, release);
+		this.releaseSpecificEnvironments.put(release, environment);
+	}
+	return environment;
 }
 
 private boolean isClasspathBroken(JavaProject jProj, boolean tryRepair) throws CoreException {
@@ -785,30 +861,65 @@ private boolean isWorthBuilding() throws CoreException {
 
 /*
  * Instruct the build manager that this project is involved in a cycle and
- * needs to propagate structural changes to the other projects in the cycle.
+ * needs to propagate structural changes to the projects depending on it,
+ * either in the cycle or outside of it, which were already built.
  */
 void mustPropagateStructuralChanges() {
-	LinkedHashSet cycleParticipants = new LinkedHashSet(3);
-	this.javaProject.updateCycleParticipants(new ArrayList(), cycleParticipants, new HashMap<>(), this.workspaceRoot, new HashSet(3), null);
-	IPath currentPath = this.javaProject.getPath();
+	Set<IProject> dependents = collectDependents();
 	Set<IProject> toRebuild = new HashSet<>();
-	Iterator i= cycleParticipants.iterator();
-	while (i.hasNext()) {
-		IPath participantPath = (IPath) i.next();
-		if (participantPath != currentPath) {
-			IProject project = this.workspaceRoot.getProject(participantPath.segment(0));
-			if (hasBeenBuilt(project)) {
-				if (DEBUG) {
-					trace("JavaBuilder: Requesting another build iteration since cycle participant " + project.getName() //$NON-NLS-1$
-						+ " has not yet seen some structural changes"); //$NON-NLS-1$
-				}
-				toRebuild.add(project);
+	for (IProject project : dependents) {
+		if (!project.equals(this.currentProject) && hasBeenBuilt(project)) {
+			if (DEBUG) {
+				trace("JavaBuilder: Requesting another build iteration since dependent project " + project.getName() //$NON-NLS-1$
+					+ " has not yet seen some structural changes"); //$NON-NLS-1$
 			}
+			toRebuild.add(project);
 		}
 	}
 	if (!toRebuild.isEmpty()) {
 		requestProjectsRebuild(toRebuild);
 	}
+}
+
+/*
+ * Computes all Java projects which directly or indirectly depend on the current project.
+ * Uses the same input as cycle detection (see JavaProject#validateCycles()), i.e. the
+ * project entries of the resolved classpath, and not IProject#getReferencingProjects(),
+ * which would also include references recorded in .project / build configurations.
+ */
+private Set<IProject> collectDependents() {
+	IWorkspaceRoot root = this.currentProject.getWorkspace().getRoot();
+	// required project -> projects directly requiring it
+	Map<IProject, List<IProject>> directDependents = new HashMap<>();
+	for (IProject project : root.getProjects()) {
+		if (!JavaProject.hasJavaNature(project)) {
+			continue;
+		}
+		JavaProject jProject = (JavaProject) JavaCore.create(project);
+		try {
+			for (IClasspathEntry entry : jProject.getResolvedClasspath()) {
+				if (entry.getEntryKind() == IClasspathEntry.CPE_PROJECT) {
+					IProject required = root.getProject(entry.getPath().lastSegment());
+					directDependents.computeIfAbsent(required, _ -> new ArrayList<>()).add(project);
+				}
+			}
+		} catch (JavaModelException e) {
+			// ignore projects with unresolvable classpath, like cycle detection does
+		}
+	}
+
+	Set<IProject> dependents = new LinkedHashSet<>();
+	Deque<IProject> pending = new ArrayDeque<>();
+	pending.add(this.currentProject);
+	while (!pending.isEmpty()) {
+		IProject required = pending.poll();
+		for (IProject dependent : directDependents.getOrDefault(required, Collections.emptyList())) {
+			if (dependents.add(dependent)) {
+				pending.add(dependent);
+			}
+		}
+	}
+	return dependents;
 }
 
 private void printLocations(ClasspathLocation[] newLocations, ClasspathLocation[] oldLocations) {
@@ -823,7 +934,7 @@ private void printLocations(ClasspathLocation[] newLocations, ClasspathLocation[
 }
 
 private void recordNewState(State state) {
-	Object[] keyTable = this.binaryLocationsPerProject.keyTable;
+	Set<IProject> keyTable = this.binaryLocationsPerProject.keySet();
 	for (Object proj : keyTable) {
 		IProject prereqProject = (IProject) proj;
 		if (prereqProject != null && prereqProject != this.currentProject)
@@ -835,6 +946,60 @@ private void recordNewState(State state) {
 	}
 	// state.dump();
 	JavaModelManager.getJavaModelManager().setLastBuiltState(this.currentProject, state);
+}
+
+/**
+ * Checks whether all output folders for the given project exist on disk.
+ *
+ * @param project
+ *                    The Java project to check
+ * @return If any output folder is missing, {@link IncrementalProjectBuilder#FULL_BUILD} is returned and original
+ *         <code>buildKind</code> argument otherwise.
+ */
+protected int checkOutputFolders(IJavaProject project, int buildKind) {
+	if (!JavaCore.ENABLED
+			.equals(project.getOption(JavaCore.CORE_JAVA_BUILD_RECREATE_MODIFIED_CLASS_FILES_IN_OUTPUT_FOLDER, true))) {
+		return buildKind;
+	}
+	try {
+		boolean checkDefault = true;
+		IWorkspaceRoot root = project.getProject().getWorkspace().getRoot();
+		for (IClasspathEntry entry : project.getRawClasspath()) {
+			if (entry.getEntryKind() != IClasspathEntry.CPE_SOURCE) {
+				continue;
+			}
+			IPath outputLocation = entry.getOutputLocation();
+			if (outputLocation == null && checkDefault) {
+				outputLocation = project.getOutputLocation();
+				checkDefault = false;
+			}
+			if (outputLocation != null) {
+				IContainer outputContainer;
+				if(outputLocation.segmentCount() == 1) {
+					outputContainer = project.getProject();
+				} else {
+					outputContainer = root.getFolder(outputLocation);
+				}
+				if (!existsOnDisk(outputContainer)) {
+					return FULL_BUILD;
+				}
+			}
+		}
+	} catch (JavaModelException e) {
+		// If we can't read the classpath, just return the original build kind
+	}
+	return buildKind;
+}
+
+private static boolean existsOnDisk(IContainer defaultOutputLocation) {
+	boolean exists = defaultOutputLocation.exists();
+	// Resource is not present in workspace model
+	if (!exists) {
+		return false;
+	}
+	// check that the folder *really* exists on disk and is a folder
+	IPath location = defaultOutputLocation.getLocation();
+	return location != null && location.toFile().isDirectory();
 }
 
 /**

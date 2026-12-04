@@ -18,7 +18,6 @@
 package org.eclipse.jdt.internal.core.util;
 
 import java.text.MessageFormat;
-
 import org.eclipse.osgi.util.NLS;
 
 public final class Messages extends NLS {
@@ -29,6 +28,8 @@ public final class Messages extends NLS {
 		// Do not instantiate
 	}
 
+	public static String AbstractImageBuilder_mr_missmatch_main;
+	public static String AbstractImageBuilder_release_required;
 	public static String hierarchy_nullProject;
 	public static String hierarchy_nullRegion;
 	public static String hierarchy_nullFocusType;

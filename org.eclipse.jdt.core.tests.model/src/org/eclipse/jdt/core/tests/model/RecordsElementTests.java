@@ -14,25 +14,13 @@
 package org.eclipse.jdt.core.tests.model;
 
 import java.io.File;
-
+import junit.framework.Test;
 import org.eclipse.core.resources.IncrementalProjectBuilder;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.Path;
-import org.eclipse.jdt.core.ICompilationUnit;
-import org.eclipse.jdt.core.IField;
-import org.eclipse.jdt.core.IJavaElement;
-import org.eclipse.jdt.core.IJavaProject;
-import org.eclipse.jdt.core.IMethod;
-import org.eclipse.jdt.core.IOrdinaryClassFile;
-import org.eclipse.jdt.core.IPackageFragment;
-import org.eclipse.jdt.core.IPackageFragmentRoot;
-import org.eclipse.jdt.core.ISourceRange;
-import org.eclipse.jdt.core.IType;
-import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.core.*;
 import org.eclipse.jdt.core.tests.util.AbstractCompilerTest;
 import org.eclipse.jdt.core.tests.util.Util;
-
-import junit.framework.Test;
 
 public class RecordsElementTests extends AbstractJavaModelTests {
 
@@ -120,7 +108,7 @@ public class RecordsElementTests extends AbstractJavaModelTests {
 				IField[] fields = types[0].getFields();
 				assertEquals("Incorret no of fields", 0, fields.length);
 				IField[] recordComponents = types[0].getRecordComponents();
-				assertNotNull("should be null", recordComponents);
+				assertNotNull("should not be null", recordComponents);
 				assertEquals("Incorret no of components", 2, recordComponents.length);
 				IField comp = recordComponents[0];
 				assertEquals("type should be a record component", IJavaElement.FIELD, comp.getElementType());
@@ -213,10 +201,7 @@ public class RecordsElementTests extends AbstractJavaModelTests {
 			assertEquals("type should be a record", IJavaElement.LOCAL_VARIABLE, element.getElementType());
 			element = element.getParent();
 			assertNotNull("should not be null", element);
-			// unlike constructors whose parameters are explicitly declared,
-			// in case of compact constructors, the element is attached as a child of
-			// the field that represents the record component.
-			assertEquals("should be a method", IJavaElement.FIELD, element.getElementType());
+			assertEquals("should be a method", IJavaElement.METHOD, element.getElementType());
 		}
 		finally {
 			deleteProject("RecordsElement");

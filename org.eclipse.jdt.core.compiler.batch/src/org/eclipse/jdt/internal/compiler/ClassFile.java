@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2023 IBM Corporation and others.
+ * Copyright (c) 2000, 2024 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -38,91 +38,27 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
-
 import org.eclipse.jdt.core.compiler.CategorizedProblem;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.core.compiler.IProblem;
-import org.eclipse.jdt.internal.compiler.ast.ASTNode;
-import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.Annotation;
-import org.eclipse.jdt.internal.compiler.ast.AnnotationMethodDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.Argument;
-import org.eclipse.jdt.internal.compiler.ast.ArrayInitializer;
-import org.eclipse.jdt.internal.compiler.ast.CaseStatement;
-import org.eclipse.jdt.internal.compiler.ast.CaseStatement.ResolvedCase;
-import org.eclipse.jdt.internal.compiler.ast.ClassLiteralAccess;
-import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ExportsStatement;
-import org.eclipse.jdt.internal.compiler.ast.Expression;
-import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.FunctionalExpression;
-import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
-import org.eclipse.jdt.internal.compiler.ast.LocalDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.MemberValuePair;
-import org.eclipse.jdt.internal.compiler.ast.MethodDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ModuleDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.NormalAnnotation;
-import org.eclipse.jdt.internal.compiler.ast.NullLiteral;
-import org.eclipse.jdt.internal.compiler.ast.OpensStatement;
-import org.eclipse.jdt.internal.compiler.ast.QualifiedNameReference;
-import org.eclipse.jdt.internal.compiler.ast.Receiver;
-import org.eclipse.jdt.internal.compiler.ast.RecordComponent;
-import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
-import org.eclipse.jdt.internal.compiler.ast.RequiresStatement;
-import org.eclipse.jdt.internal.compiler.ast.SingleMemberAnnotation;
-import org.eclipse.jdt.internal.compiler.ast.SingleNameReference;
-import org.eclipse.jdt.internal.compiler.ast.StringLiteral;
-import org.eclipse.jdt.internal.compiler.ast.StringTemplate;
-import org.eclipse.jdt.internal.compiler.ast.SwitchStatement;
-import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.TypeParameter;
-import org.eclipse.jdt.internal.compiler.ast.TypeReference;
+import org.eclipse.jdt.internal.compiler.ast.*;
+import org.eclipse.jdt.internal.compiler.ast.CaseStatement.LabelExpression;
+import org.eclipse.jdt.internal.compiler.ast.SwitchStatement.SingletonBootstrap;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
-import org.eclipse.jdt.internal.compiler.codegen.AnnotationContext;
-import org.eclipse.jdt.internal.compiler.codegen.AnnotationTargetTypeConstants;
-import org.eclipse.jdt.internal.compiler.codegen.AttributeNamesConstants;
-import org.eclipse.jdt.internal.compiler.codegen.CodeStream;
-import org.eclipse.jdt.internal.compiler.codegen.ConstantPool;
-import org.eclipse.jdt.internal.compiler.codegen.ExceptionLabel;
-import org.eclipse.jdt.internal.compiler.codegen.Opcodes;
-import org.eclipse.jdt.internal.compiler.codegen.OperandStack;
-import org.eclipse.jdt.internal.compiler.codegen.StackMapFrame;
-import org.eclipse.jdt.internal.compiler.codegen.StackMapFrameCodeStream;
+import org.eclipse.jdt.internal.compiler.codegen.*;
 import org.eclipse.jdt.internal.compiler.codegen.StackMapFrameCodeStream.ExceptionMarker;
-import org.eclipse.jdt.internal.compiler.codegen.TypeAnnotationCodeStream;
-import org.eclipse.jdt.internal.compiler.codegen.VerificationTypeInfo;
+import org.eclipse.jdt.internal.compiler.impl.BooleanConstant;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.impl.Constant;
 import org.eclipse.jdt.internal.compiler.impl.StringConstant;
-import org.eclipse.jdt.internal.compiler.lookup.ArrayBinding;
-import org.eclipse.jdt.internal.compiler.lookup.Binding;
-import org.eclipse.jdt.internal.compiler.lookup.FieldBinding;
-import org.eclipse.jdt.internal.compiler.lookup.LocalTypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.LocalVariableBinding;
-import org.eclipse.jdt.internal.compiler.lookup.LookupEnvironment;
-import org.eclipse.jdt.internal.compiler.lookup.MethodBinding;
-import org.eclipse.jdt.internal.compiler.lookup.MethodScope;
-import org.eclipse.jdt.internal.compiler.lookup.ModuleBinding;
-import org.eclipse.jdt.internal.compiler.lookup.PolymorphicMethodBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ProblemReasons;
-import org.eclipse.jdt.internal.compiler.lookup.ProblemReferenceBinding;
-import org.eclipse.jdt.internal.compiler.lookup.RecordComponentBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ReferenceBinding;
-import org.eclipse.jdt.internal.compiler.lookup.Scope;
-import org.eclipse.jdt.internal.compiler.lookup.SourceTypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.SyntheticArgumentBinding;
-import org.eclipse.jdt.internal.compiler.lookup.SyntheticMethodBinding;
-import org.eclipse.jdt.internal.compiler.lookup.TagBits;
-import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.TypeConstants;
-import org.eclipse.jdt.internal.compiler.lookup.TypeIds;
-import org.eclipse.jdt.internal.compiler.lookup.TypeVariableBinding;
+import org.eclipse.jdt.internal.compiler.lookup.*;
 import org.eclipse.jdt.internal.compiler.problem.AbortMethod;
 import org.eclipse.jdt.internal.compiler.problem.AbortType;
 import org.eclipse.jdt.internal.compiler.problem.ProblemReporter;
@@ -169,7 +105,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 	// that collection contains all the remaining bytes of the .class file
 	public int headerOffset;
 	public Map<TypeBinding, Boolean> innerClassesBindings;
-	public Set<SourceTypeBinding> nestMembers;
 	public List<Object> bootstrapMethods = null;
 	public int methodCount;
 	public int methodCountOffset;
@@ -189,7 +124,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 	public static final int INITIAL_CONTENTS_SIZE = 400;
 	public static final int INITIAL_HEADER_SIZE = 1500;
 	public static final int INNER_CLASSES_SIZE = 5;
-	public static final int NESTED_MEMBER_SIZE = 5;
 
 	// TODO: Move these to an enum?
 	public static final String ALTMETAFACTORY_STRING = new String(ConstantPool.ALTMETAFACTORY);
@@ -202,10 +136,12 @@ public class ClassFile implements TypeConstants, TypeIds {
 	public static final String ENUMDESC_OF = "EnumDesc.of"; //$NON-NLS-1$
 	public static final String CLASSDESC = "ClassDesc"; //$NON-NLS-1$
 	public static final String CLASSDESC_OF = "ClassDesc.of"; //$NON-NLS-1$
-	public static final String PROCESS_STRING = "process"; //$NON-NLS-1$
-	public static final String NEW_STRING_TEMPLATE = "newStringTemplate"; //$NON-NLS-1$
+	public static final String CONSTANT_BOOTSTRAP__GET_STATIC_FINAL = "ConstantBootStraps.getStaticFinal"; //$NON-NLS-1$
+	public static final String CONSTANT_BOOTSTRAP__PRIMITIVE_CLASS = "ConstantBootStraps.primitiveClass"; //$NON-NLS-1$
 	public static final String[] BOOTSTRAP_METHODS = { ALTMETAFACTORY_STRING, METAFACTORY_STRING, BOOTSTRAP_STRING,
-			TYPESWITCH_STRING, ENUMSWITCH_STRING, CONCAT_CONSTANTS, INVOKE_STRING, ENUMDESC_OF, CLASSDESC, CLASSDESC_OF, PROCESS_STRING, NEW_STRING_TEMPLATE};
+			TYPESWITCH_STRING, ENUMSWITCH_STRING, CONCAT_CONSTANTS, INVOKE_STRING, ENUMDESC_OF, CLASSDESC, CLASSDESC_OF,
+			CONSTANT_BOOTSTRAP__GET_STATIC_FINAL, CONSTANT_BOOTSTRAP__PRIMITIVE_CLASS };
+
 	/**
 	 * INTERNAL USE-ONLY
 	 * Request the creation of a ClassFile compatible representation of a problematic type
@@ -267,8 +203,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 		boolean abstractMethodsOnly = false;
 		if (methodDecls != null) {
 			if (typeBinding.isInterface()) {
-				if (typeBinding.scope.compilerOptions().sourceLevel < ClassFileConstants.JDK1_8)
-					abstractMethodsOnly = true;
 				// We generate a clinit which contains all the problems, since we may not be able to generate problem methods (< 1.8) and problem constructors (all levels).
 				classFile.addProblemClinit(problemsCopy);
 			}
@@ -287,8 +221,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 					classFile.addProblemMethod(methodDecl, method, problemsCopy);
 				}
 			}
-			// add abstract methods
-			classFile.addDefaultAbstractMethods();
 		}
 
 		// propagate generation of (problem) member types
@@ -322,23 +254,11 @@ public class ClassFile implements TypeConstants, TypeIds {
 		this.produceAttributes = options.produceDebugAttributes;
 		this.referenceBinding = typeBinding;
 		this.isNestedType = typeBinding.isNestedType();
-		if (this.targetJDK >= ClassFileConstants.JDK1_6) {
-			this.produceAttributes |= ClassFileConstants.ATTR_STACK_MAP_TABLE;
-			if (this.targetJDK >= ClassFileConstants.JDK1_8) {
-				this.produceAttributes |= ClassFileConstants.ATTR_TYPE_ANNOTATION;
-				this.codeStream = new TypeAnnotationCodeStream(this);
-				if (options.produceMethodParameters) {
-					this.produceAttributes |= ClassFileConstants.ATTR_METHOD_PARAMETERS;
-				}
-			} else {
-				this.codeStream = new StackMapFrameCodeStream(this);
-			}
-		} else if (this.targetJDK == ClassFileConstants.CLDC_1_1) {
-			this.targetJDK = ClassFileConstants.JDK1_1; // put back 45.3
-			this.produceAttributes |= ClassFileConstants.ATTR_STACK_MAP;
-			this.codeStream = new StackMapFrameCodeStream(this);
-		} else {
-			this.codeStream = new CodeStream(this);
+		this.produceAttributes |= ClassFileConstants.ATTR_STACK_MAP_TABLE;
+		this.produceAttributes |= ClassFileConstants.ATTR_TYPE_ANNOTATION;
+		this.codeStream = new TypeAnnotationCodeStream(this);
+		if (options.produceMethodParameters) {
+			this.produceAttributes |= ClassFileConstants.ATTR_METHOD_PARAMETERS;
 		}
 		initByteArrays(this.referenceBinding.methods().length + this.referenceBinding.fields().length);
 	}
@@ -409,26 +329,23 @@ public class ClassFile implements TypeConstants, TypeIds {
 		if (genericSignature != null) {
 			attributesNumber += generateSignatureAttribute(genericSignature);
 		}
-		if (this.targetJDK >= ClassFileConstants.JDK1_5
-				&& this.referenceBinding.isNestedType()
+		if (this.referenceBinding.isNestedType()
 				&& !this.referenceBinding.isMemberType()) {
 			// add enclosing method attribute (1.5 mode only)
 			attributesNumber += generateEnclosingMethodAttribute();
 		}
-		if (this.targetJDK >= ClassFileConstants.JDK1_4) {
-			TypeDeclaration typeDeclaration = this.referenceBinding.scope.referenceContext;
-			if (typeDeclaration != null) {
-				final Annotation[] annotations = typeDeclaration.annotations;
-				if (annotations != null) {
-					long targetMask;
-					if (typeDeclaration.isPackageInfo())
-						targetMask = TagBits.AnnotationForPackage;
-					else if (this.referenceBinding.isAnnotationType())
-						targetMask = TagBits.AnnotationForType | TagBits.AnnotationForAnnotationType;
-					else
-						targetMask = TagBits.AnnotationForType | TagBits.AnnotationForTypeUse; // 9.7.4 ... applicable to type declarations or in type contexts
-					attributesNumber += generateRuntimeAnnotations(annotations, targetMask);
-				}
+		TypeDeclaration typeDeclaration = this.referenceBinding.scope.referenceContext;
+		if (typeDeclaration != null) {
+			final Annotation[] annotations = typeDeclaration.annotations;
+			if (annotations != null) {
+				long targetMask;
+				if (typeDeclaration.isPackageInfo())
+					targetMask = TagBits.AnnotationForPackage;
+				else if (this.referenceBinding.isAnnotationType())
+					targetMask = TagBits.AnnotationForType | TagBits.AnnotationForAnnotationType;
+				else
+					targetMask = TagBits.AnnotationForType | TagBits.AnnotationForTypeUse; // 9.7.4 ... applicable to type declarations or in type contexts
+				attributesNumber += generateRuntimeAnnotations(annotations, targetMask);
 			}
 		}
 
@@ -448,8 +365,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 			attributesNumber += generateBootstrapMethods(this.bootstrapMethods);
 		}
 		if (this.targetJDK >= ClassFileConstants.JDK17) {
-			// add record attributes
-			attributesNumber += generatePermittedTypeAttributes();
+			attributesNumber += generatePermittedSubclassesAttribute();
 		}
 		// Inner class attribute
 		int numberOfInnerClasses = this.innerClassesBindings == null ? 0 : this.innerClassesBindings.size();
@@ -483,12 +399,10 @@ public class ClassFile implements TypeConstants, TypeIds {
 		attributesNumber += generateTypeAnnotationAttributeForTypeDeclaration();
 
 		if (this.targetJDK >= ClassFileConstants.JDK11) {
-			// add nestMember and nestHost attributes
-			attributesNumber += generateNestAttributes();
+			attributesNumber += generateNestAttributes(); // add nestMember and nestHost attributes
 		}
-		if (this.targetJDK >= ClassFileConstants.JDK14) {
-			// add record attributes
-			attributesNumber += generateRecordAttributes();
+		if (this.targetJDK >= ClassFileConstants.JDK16) {
+			attributesNumber += generateRecordAttribute();
 		}
 		// update the number of attributes
 		if (attributeOffset + 2 >= this.contents.length) {
@@ -555,22 +469,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 		this.header[this.constantPoolOffset] = (byte) constantPoolCount;
 	}
 
-	/**
-	 * INTERNAL USE-ONLY
-	 * This methods generate all the default abstract method infos that correpond to
-	 * the abstract methods inherited from superinterfaces.
-	 */
-	public void addDefaultAbstractMethods() { // default abstract methods
-		MethodBinding[] defaultAbstractMethods =
-			this.referenceBinding.getDefaultAbstractMethods();
-		for (MethodBinding methodBinding : defaultAbstractMethods) {
-			generateMethodInfoHeader(methodBinding);
-			int methodAttributeOffset = this.contentsOffset;
-			int attributeNumber = generateMethodInfoAttributes(methodBinding);
-			completeMethodInfo(methodBinding, methodAttributeOffset, attributeNumber);
-		}
-	}
-
 	private int addFieldAttributes(FieldBinding fieldBinding, int fieldAttributeOffset) {
 		int attributesNumber = 0;
 		// 4.7.2 only static constant fields get a ConstantAttribute
@@ -578,9 +476,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 		Constant fieldConstant = fieldBinding.constant();
 		if (fieldConstant != Constant.NotAConstant){
 			attributesNumber += generateConstantValueAttribute(fieldConstant, fieldBinding, fieldAttributeOffset);
-		}
-		if (this.targetJDK < ClassFileConstants.JDK1_5 && fieldBinding.isSynthetic()) {
-			attributesNumber += generateSyntheticAttribute();
 		}
 		if (fieldBinding.isDeprecated()) {
 			attributesNumber += generateDeprecatedAttribute();
@@ -590,61 +485,40 @@ public class ClassFile implements TypeConstants, TypeIds {
 		if (genericSignature != null) {
 			attributesNumber += generateSignatureAttribute(genericSignature);
 		}
-		if (this.targetJDK >= ClassFileConstants.JDK1_4) {
-			FieldDeclaration fieldDeclaration = fieldBinding.sourceField();
-			if (fieldDeclaration != null) {
-				try {
-					if (fieldDeclaration.isARecordComponent) {
-						long rcMask = TagBits.AnnotationForField | TagBits.AnnotationForTypeUse;
-						RecordComponent comp = getRecordComponent(fieldBinding.declaringClass, fieldBinding.name);
-						if (comp != null)
-							fieldDeclaration.annotations = ASTNode.getRelevantAnnotations(comp.annotations, rcMask, null);
-					}
-					Annotation[] annotations = fieldDeclaration.annotations;
-					if (annotations != null) {
-						attributesNumber += generateRuntimeAnnotations(annotations, TagBits.AnnotationForField);
-					}
 
-					if ((this.produceAttributes & ClassFileConstants.ATTR_TYPE_ANNOTATION) != 0) {
-						List<AnnotationContext> allTypeAnnotationContexts = new ArrayList<>();
-						if (annotations != null && (fieldDeclaration.bits & ASTNode.HasTypeAnnotations) != 0) {
-							fieldDeclaration.getAllAnnotationContexts(AnnotationTargetTypeConstants.FIELD, allTypeAnnotationContexts);
-						}
-						TypeReference fieldType = fieldDeclaration.type;
-						if (fieldType != null && ((fieldType.bits & ASTNode.HasTypeAnnotations) != 0)) {
-							fieldType.getAllAnnotationContexts(AnnotationTargetTypeConstants.FIELD, allTypeAnnotationContexts);
-						}
-						int size = allTypeAnnotationContexts.size();
-						attributesNumber = completeRuntimeTypeAnnotations(attributesNumber,
-								null,
-								node -> size > 0,
-								() -> allTypeAnnotationContexts);
-					}
-				} finally {
-					if (fieldDeclaration.isARecordComponent) {
-						fieldDeclaration.annotations = null;
-					}
+		AbstractVariableDeclaration fieldDeclaration = fieldBinding.sourceField();
+		if (fieldDeclaration == null && fieldBinding instanceof SyntheticFieldBinding)
+			fieldDeclaration = fieldBinding.declaringClass.getRecordComponent(fieldBinding.name);
+		if (fieldDeclaration != null) {
+			Annotation[] annotations = fieldDeclaration.annotations;
+			if (annotations != null) {
+				attributesNumber += generateRuntimeAnnotations(annotations, TagBits.AnnotationForField);
+			}
+
+			if ((this.produceAttributes & ClassFileConstants.ATTR_TYPE_ANNOTATION) != 0) {
+				List<AnnotationContext> allTypeAnnotationContexts = new ArrayList<>();
+				if (annotations != null && (fieldDeclaration.bits & ASTNode.HasTypeAnnotations) != 0) {
+					fieldDeclaration.getAllAnnotationContexts(AnnotationTargetTypeConstants.FIELD, allTypeAnnotationContexts);
 				}
+				TypeReference fieldType = fieldDeclaration.type;
+				if (fieldType != null && ((fieldType.bits & ASTNode.HasTypeAnnotations) != 0)) {
+					fieldType.getAllAnnotationContexts(AnnotationTargetTypeConstants.FIELD, allTypeAnnotationContexts);
+				}
+				int size = allTypeAnnotationContexts.size();
+				attributesNumber = completeRuntimeTypeAnnotations(attributesNumber,
+						null,
+						node -> size > 0,
+						() -> allTypeAnnotationContexts);
 			}
 		}
+
 		if ((fieldBinding.tagBits & TagBits.HasMissingType) != 0) {
 			this.missingTypes = fieldBinding.type.collectMissingTypes(this.missingTypes);
 		}
 		return attributesNumber;
 	}
-	private RecordComponent getRecordComponent(ReferenceBinding declaringClass, char[] name) {
-		if (declaringClass instanceof SourceTypeBinding) {
-			SourceTypeBinding sourceTypeBinding = (SourceTypeBinding) declaringClass;
-			RecordComponentBinding rcb = sourceTypeBinding.getRecordComponent(name);
-			if (rcb != null) {
-				RecordComponent recordComponent  = rcb.sourceRecordComponent();
-				return recordComponent;
-			}
-		}
-		return null;
-	}
+
 	private int addComponentAttributes(RecordComponentBinding recordComponentBinding, int componetAttributeOffset) {
-		// See JVMS 14 Table 4.7-C - Record Preview for allowed attributes
 		int attributesNumber = 0;
 		// add signature attribute
 		char[] genericSignature = recordComponentBinding.genericSignature();
@@ -668,11 +542,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 					recordComponentType.getAllAnnotationContexts(AnnotationTargetTypeConstants.RECORD_COMPONENT, allTypeAnnotationContexts);
 				}
 				int size = allTypeAnnotationContexts.size();
-				attributesNumber = completeRuntimeTypeAnnotations(attributesNumber,
-																	null,
-																	node -> size > 0,
-																	() -> allTypeAnnotationContexts);
-
+				attributesNumber = completeRuntimeTypeAnnotations(attributesNumber, null, node -> size > 0, () -> allTypeAnnotationContexts);
 			}
 		}
 		if ((recordComponentBinding.tagBits & TagBits.HasMissingType) != 0) {
@@ -682,8 +552,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 	}
 
 	private void addComponentInfo(RecordComponentBinding recordComponentBinding) {
-		// check that there is enough space to write all the bytes for the field info corresponding
-		// to the @fieldBinding sans accessflags for component
 		/* record_component_info {
     	 *	u2 name_index;
     	 *	u2 descriptor_index;
@@ -701,16 +569,15 @@ public class ClassFile implements TypeConstants, TypeIds {
 		int descriptorIndex = this.constantPool.literalIndex(recordComponentBinding.type);
 		this.contents[this.contentsOffset++] = (byte) (descriptorIndex >> 8);
 		this.contents[this.contentsOffset++] = (byte) descriptorIndex;
-		int componentAttributeOffset = this.contentsOffset;
-		int attributeNumber = 0;
-		// leave some space for the number of attributes
+		int attributesCountOffset = this.contentsOffset;
+		// leave some space for the count of attributes
 		this.contentsOffset += 2;
-		attributeNumber += addComponentAttributes(recordComponentBinding, componentAttributeOffset);
-		if (this.contentsOffset + 2 >= this.contents.length) {
+		int attributeCount = addComponentAttributes(recordComponentBinding, attributesCountOffset);
+		if (this.contentsOffset + 2 >= this.contents.length) { // looks unnecessary
 			resizeContents(2);
 		}
-		this.contents[componentAttributeOffset++] = (byte) (attributeNumber >> 8);
-		this.contents[componentAttributeOffset] = (byte) attributeNumber;
+		this.contents[attributesCountOffset++] = (byte) (attributeCount >> 8);
+		this.contents[attributesCountOffset] = (byte) attributeCount;
 	}
 
 	/**
@@ -727,10 +594,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 		// Now we can generate all entries into the byte array
 		// First the accessFlags
 		int accessFlags = fieldBinding.getAccessFlags();
-		if (this.targetJDK < ClassFileConstants.JDK1_5) {
-			// pre 1.5, synthetic was an attribute, not a modifier
-			accessFlags &= ~ClassFileConstants.AccSynthetic;
-		}
 		this.contents[this.contentsOffset++] = (byte) (accessFlags >> 8);
 		this.contents[this.contentsOffset++] = (byte) accessFlags;
 		// Then the nameIndex
@@ -768,33 +631,39 @@ public class ClassFile implements TypeConstants, TypeIds {
 	 * - a field info for each synthetic field (e.g. this$0)
 	 */
 	public void addFieldInfos() {
-		SourceTypeBinding currentBinding = this.referenceBinding;
-		FieldBinding[] syntheticFields = currentBinding.syntheticFields();
-		int fieldCount = 	currentBinding.fieldCount() + (syntheticFields == null ? 0 : syntheticFields.length);
 
-		// write the number of fields
-		if (fieldCount > 0xFFFF) {
-			this.referenceBinding.scope.problemReporter().tooManyFields(this.referenceBinding.scope.referenceType());
-		}
+		int fieldCount = 0;
+
 		if (this.contentsOffset + 2 >= this.contents.length) {
 			resizeContents(2);
 		}
-		this.contents[this.contentsOffset++] = (byte) (fieldCount >> 8);
-		this.contents[this.contentsOffset++] = (byte) fieldCount;
+		int fieldCountOffset = this.contentsOffset;
+		this.contentsOffset += 2;
 
+		SourceTypeBinding currentBinding = this.referenceBinding;
 		FieldDeclaration[] fieldDecls = currentBinding.scope.referenceContext.fields;
 		for (int i = 0, max = fieldDecls == null ? 0 : fieldDecls.length; i < max; i++) {
 			FieldDeclaration fieldDecl = fieldDecls[i];
 			if (fieldDecl.binding != null) {
 				addFieldInfo(fieldDecl.binding);
+				fieldCount++;
 			}
 		}
-
+		FieldBinding[] syntheticFields = currentBinding.syntheticFields();
 		if (syntheticFields != null) {
 			for (FieldBinding syntheticField : syntheticFields) {
-				addFieldInfo(syntheticField);
+				if (syntheticField.type != null) { // complained already if null, skip field in problem type
+					addFieldInfo(syntheticField);
+					fieldCount++;
+				}
 			}
 		}
+		// write the number of fields
+		if (fieldCount > 0xFFFF) {
+			this.referenceBinding.scope.problemReporter().tooManyFields(this.referenceBinding.scope.referenceType());
+		}
+		this.contents[fieldCountOffset++] = (byte) (fieldCount >> 8);
+		this.contents[fieldCountOffset] = (byte) fieldCount;
 	}
 
 	private void addMissingAbstractProblemMethod(MethodDeclaration methodDeclaration, MethodBinding methodBinding, CategorizedProblem problem, CompilationResult compilationResult) {
@@ -1076,14 +945,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 		// default abstract methods
 		generateMissingAbstractMethods(this.referenceBinding.scope.referenceType().missingAbstractMethods, this.referenceBinding.scope.referenceCompilationUnit().compilationResult);
 
-		MethodBinding[] defaultAbstractMethods = this.referenceBinding.getDefaultAbstractMethods();
-		for (MethodBinding methodBinding : defaultAbstractMethods) {
-			generateMethodInfoHeader(methodBinding);
-			int methodAttributeOffset = this.contentsOffset;
-			int attributeNumber = generateMethodInfoAttributes(methodBinding);
-			completeMethodInfo(methodBinding, methodAttributeOffset, attributeNumber);
-		}
-
 		// add synthetic methods infos
 		int emittedSyntheticsCount = 0;
 		SyntheticMethodBinding deserializeLambdaMethod = null;
@@ -1096,6 +957,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 				for (int i = emittedSyntheticsCount, max = currentSyntheticsCount; i < max; i++) {
 					SyntheticMethodBinding syntheticMethod = syntheticMethods[i];
 					switch (syntheticMethod.purpose) {
+						case SyntheticMethodBinding.RecordComponentReadAccess :
 						case SyntheticMethodBinding.FieldReadAccess :
 						case SyntheticMethodBinding.SuperFieldReadAccess :
 							// generate a method info to emulate an reading access to
@@ -1166,28 +1028,67 @@ public class ClassFile implements TypeConstants, TypeIds {
 			}
 		}
 		if (deserializeLambdaMethod != null) {
-			int problemResetPC = 0;
-			this.codeStream.wideMode = false;
-			boolean restart = false;
-			do {
-				try {
-					problemResetPC = this.contentsOffset;
-					addSyntheticDeserializeLambda(deserializeLambdaMethod,this.referenceBinding.syntheticMethods());
-					restart = false;
-				} catch (AbortMethod e) {
-					// Restart code generation if possible ...
-					if (e.compilationResult == CodeStream.RESTART_IN_WIDE_MODE) {
-						// a branch target required a goto_w, restart code generation in wide mode.
-						this.contentsOffset = problemResetPC;
-						this.methodCount--;
-						this.codeStream.resetInWideMode(); // request wide mode
-						restart = true;
-					} else {
-						throw new AbortType(this.referenceBinding.scope.referenceContext.compilationResult, e.problem);
-					}
-				}
-			} while (restart);
+			SyntheticMethodBinding[] helpers = createDeserializeLambdaHelpers();
+			addSyntheticDeserializeLambda(deserializeLambdaMethod, helpers);
+			for (SyntheticMethodBinding helper : helpers) {
+				addSyntheticDeserializeLambdaHelper(helper);
+			}
 		}
+	}
+
+	/**
+	 * Creates the helpers called by $deserializeLambda$: one for each implementation method name, which deserializes
+	 * the serializable lambdas and method references with this name. When a method of the type already has the name and
+	 * the descriptor of a helper, the helper gets the first suffix $1, $2... that no method of the type and no other
+	 * helper has.
+	 */
+	private SyntheticMethodBinding[] createDeserializeLambdaHelpers() {
+		SyntheticMethodBinding[] syntheticMethods = this.referenceBinding.syntheticMethods();
+		Map<String, List<SyntheticMethodBinding>> serializableLambdas = new LinkedHashMap<>();
+		for (SyntheticMethodBinding syntheticMethod : syntheticMethods) {
+			if (syntheticMethod.lambda != null && syntheticMethod.lambda.isSerializable || syntheticMethod.serializableMethodRef != null) {
+				serializableLambdas.computeIfAbsent(new String(syntheticMethod.selector), name -> new ArrayList<>()).add(syntheticMethod);
+			}
+		}
+		SyntheticMethodBinding[] helpers = new SyntheticMethodBinding[serializableLambdas.size()];
+		Set<String> helperNames = new HashSet<>();
+		int index = 0;
+		for (List<SyntheticMethodBinding> lambdas : serializableLambdas.values()) {
+			SyntheticMethodBinding helper = new SyntheticMethodBinding(this.referenceBinding, lambdas.toArray(new SyntheticMethodBinding[lambdas.size()]));
+			helperNames.add(new String(helper.selector));
+			helpers[index++] = helper;
+		}
+		if (helpers.length == 0) {
+			return helpers;
+		}
+		// the methods of the class file with the name prefix and the descriptor of the helpers
+		char[] descriptor = helpers[0].signature();
+		Set<String> takenNames = new HashSet<>();
+		for (MethodBinding method : this.referenceBinding.methods()) {
+			if (CharOperation.prefixEquals(TypeConstants.DESERIALIZE_LAMBDA, method.selector) && CharOperation.equals(method.signature(), descriptor)) {
+				takenNames.add(new String(method.selector));
+			}
+		}
+		for (SyntheticMethodBinding method : syntheticMethods) {
+			// a serializable method reference is not a method of the class file
+			if (method.purpose != SyntheticMethodBinding.SerializableMethodReference
+					&& CharOperation.prefixEquals(TypeConstants.DESERIALIZE_LAMBDA, method.selector)
+					&& CharOperation.equals(method.signature(), descriptor)) {
+				takenNames.add(new String(method.selector));
+			}
+		}
+		for (SyntheticMethodBinding helper : helpers) {
+			String name = new String(helper.selector);
+			if (takenNames.contains(name)) {
+				String newName;
+				int suffix = 1;
+				do {
+					newName = name + '$' + suffix++;
+				} while (takenNames.contains(newName) || !helperNames.add(newName));
+				helper.selector = newName.toCharArray();
+			}
+		}
+		return helpers;
 	}
 
 	private void addSyntheticRecordCanonicalConstructor(TypeDeclaration typeDecl, SyntheticMethodBinding methodBinding) {
@@ -1209,9 +1110,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 				.referenceCompilationUnit()
 				.compilationResult
 				.getLineSeparatorPositions());
-		// update the number of attributes
-		this.contents[methodAttributeOffset++] = (byte) (attributeNumber >> 8);
-		this.contents[methodAttributeOffset] = (byte) attributeNumber;
+		completeMethodInfo(methodBinding, methodAttributeOffset, attributeNumber);
 	}
 
 	private void addSyntheticRecordOverrideMethods(TypeDeclaration typeDecl, SyntheticMethodBinding methodBinding, int purpose) {
@@ -1230,9 +1129,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 		generateCodeAttributeHeader();
 		this.codeStream.reset(methodBinding, this);
 		switch (purpose) {
-			case SyntheticMethodBinding.RecordCanonicalConstructor:
-				this.codeStream.generateSyntheticBodyForRecordCanonicalConstructor(methodBinding);
-				break;
 			case SyntheticMethodBinding.RecordOverrideEquals:
 				this.codeStream.generateSyntheticBodyForRecordEquals(methodBinding, index);
 				break;
@@ -1714,16 +1610,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 					scope);
 		}
 
-		if ((this.produceAttributes & ClassFileConstants.ATTR_STACK_MAP) != 0) {
-			attributesNumber += generateStackMapAttribute(
-					this.codeStream.methodDeclaration != null ? this.codeStream.methodDeclaration.binding : this.codeStream.lambdaExpression.binding,
-					code_length,
-					codeAttributeOffset,
-					max_locals,
-					false,
-					scope);
-		}
-
 		if ((this.produceAttributes & ClassFileConstants.ATTR_TYPE_ANNOTATION) != 0) {
 			attributesNumber += generateTypeAnnotationsOnCodeAttribute();
 		}
@@ -1747,7 +1633,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 		for (int i = 0, max = this.codeStream.allLocalsCounter; i < max; i++) {
 			LocalVariableBinding localVariable = this.codeStream.locals[i];
 			if (localVariable.isCatchParameter()) continue;
-			LocalDeclaration declaration = localVariable.declaration;
+			AbstractVariableDeclaration declaration = localVariable.declaration;
 			if (declaration == null
 					|| (declaration.isArgument() && ((declaration.bits & ASTNode.IsUnionType) == 0))
 					|| (localVariable.initializationCount == 0)
@@ -1899,16 +1785,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 					scope);
 		}
 
-		if ((this.produceAttributes & ClassFileConstants.ATTR_STACK_MAP) != 0) {
-			attributesNumber += generateStackMapAttribute(
-					null,
-					code_length,
-					codeAttributeOffset,
-					max_locals,
-					true,
-					scope);
-		}
-
 		if ((this.produceAttributes & ClassFileConstants.ATTR_TYPE_ANNOTATION) != 0) {
 			attributesNumber += generateTypeAnnotationsOnCodeAttribute();
 		}
@@ -2016,16 +1892,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 					scope);
 		}
 
-		if ((this.produceAttributes & ClassFileConstants.ATTR_STACK_MAP) != 0) {
-			attributesNumber += generateStackMapAttribute(
-					null,
-					code_length,
-					codeAttributeOffset,
-					max_locals,
-					true,
-					scope);
-		}
-
 		if ((this.produceAttributes & ClassFileConstants.ATTR_TYPE_ANNOTATION) != 0) {
 			attributesNumber += generateTypeAnnotationsOnCodeAttribute();
 		}
@@ -2090,16 +1956,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 
 		if ((this.produceAttributes & ClassFileConstants.ATTR_STACK_MAP_TABLE) != 0) {
 			attributesNumber += generateStackMapTableAttribute(
-					binding,
-					code_length,
-					codeAttributeOffset,
-					max_locals,
-					false,
-					null);
-		}
-
-		if ((this.produceAttributes & ClassFileConstants.ATTR_STACK_MAP) != 0) {
-			attributesNumber += generateStackMapAttribute(
 					binding,
 					code_length,
 					codeAttributeOffset,
@@ -2188,16 +2044,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 
 		if ((this.produceAttributes & ClassFileConstants.ATTR_STACK_MAP_TABLE) != 0) {
 			attributesNumber += generateStackMapTableAttribute(
-					binding,
-					code_length,
-					codeAttributeOffset,
-					max_locals,
-					false,
-					null);
-		}
-
-		if ((this.produceAttributes & ClassFileConstants.ATTR_STACK_MAP) != 0) {
-			attributesNumber += generateStackMapAttribute(
 					binding,
 					code_length,
 					codeAttributeOffset,
@@ -2355,16 +2201,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 			attributesNumber += generateStackMapTableAttribute(binding, code_length, codeAttributeOffset, max_locals, false, scope);
 		}
 
-		if ((this.produceAttributes & ClassFileConstants.ATTR_STACK_MAP) != 0) {
-			attributesNumber += generateStackMapAttribute(
-					binding,
-					code_length,
-					codeAttributeOffset,
-					max_locals,
-					false,
-					scope);
-		}
-
 		// update the number of attributes
 		// ensure first that there is enough space available inside the contents array
 		if (codeAttributeAttributeOffset + 2 >= this.contents.length) {
@@ -2407,9 +2243,9 @@ public class ClassFile implements TypeConstants, TypeIds {
 				((SourceTypeBinding) binding.declaringClass).scope);
 	}
 
-	private void completeArgumentAnnotationInfo(Argument[] arguments, List<AnnotationContext> allAnnotationContexts) {
+	private void completeArgumentAnnotationInfo(AbstractVariableDeclaration[] arguments, List<AnnotationContext> allAnnotationContexts) {
 		for (int i = 0, max = arguments.length; i < max; i++) {
-			Argument argument = arguments[i];
+			AbstractVariableDeclaration argument = arguments[i];
 			if ((argument.bits & ASTNode.HasTypeAnnotations) != 0) {
 				argument.getAllAnnotationContexts(AnnotationTargetTypeConstants.METHOD_FORMAL_PARAMETER, i, allAnnotationContexts);
 			}
@@ -2433,7 +2269,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 			AbstractMethodDeclaration methodDeclaration = binding.sourceMethod();
 			if (methodDeclaration != null) {
 				if ((methodDeclaration.bits & ASTNode.HasTypeAnnotations) != 0) {
-					Argument[] arguments = methodDeclaration.arguments;
+					AbstractVariableDeclaration[] arguments = methodDeclaration.arguments(true);
 					if (arguments != null) {
 						completeArgumentAnnotationInfo(arguments, allTypeAnnotationContexts);
 					}
@@ -2470,6 +2306,9 @@ public class ClassFile implements TypeConstants, TypeIds {
 						}
 					}
 				}
+			} else if (binding instanceof SyntheticMethodBinding syntheticMethod && syntheticMethod.isCanonicalConstructor()) {
+				AbstractVariableDeclaration[] parameters = syntheticMethod.declaringClass.getRecordComponents();
+				completeArgumentAnnotationInfo(parameters, allTypeAnnotationContexts);
 			} else if (binding.sourceLambda() != null) { // SyntheticMethodBinding, purpose : LambdaMethod.
 				LambdaExpression lambda = binding.sourceLambda();
 				if ((lambda.bits & ASTNode.HasTypeAnnotations) != 0) {
@@ -2857,8 +2696,8 @@ public class ClassFile implements TypeConstants, TypeIds {
 		if (nestHost == null)
 			return 0;
 		int localContentsOffset = this.contentsOffset;
-		if (localContentsOffset + 10 >= this.contents.length) {
-			resizeContents(10);
+		if (localContentsOffset + 8 >= this.contents.length) {
+			resizeContents(8);
 		}
 		int nestHostAttributeNameIndex =
 			this.constantPool.literalIndex(AttributeNamesConstants.NestHost);
@@ -2879,12 +2718,19 @@ public class ClassFile implements TypeConstants, TypeIds {
 	}
 	private int generateNestMembersAttribute() {
 
-		int localContentsOffset = this.contentsOffset;
-		List<String> nestedMembers = getNestMembers();
+		Set<SourceTypeBinding> nestMembers = this.referenceBinding.getNestMembers();
+		if (nestMembers == null )
+			return 0;
+		List<String> nestedMembers = nestMembers
+										.stream()
+										.map(s -> new String(s.constantPoolName()))
+										.sorted()
+										.collect(Collectors.toList());
 		int numberOfNestedMembers = nestedMembers != null ? nestedMembers.size() : 0;
-		if (numberOfNestedMembers == 0) // JVMS 11 4.7.29 says "at most one" NestMembers attribute - return if none.
+		if (numberOfNestedMembers == 0)
 			return 0;
 
+		int localContentsOffset = this.contentsOffset;
 		int exSize = 8 + 2 * numberOfNestedMembers;
 		if (exSize + localContentsOffset >= this.contents.length) {
 			resizeContents(exSize);
@@ -2911,14 +2757,13 @@ public class ClassFile implements TypeConstants, TypeIds {
 		return 1;
 	}
 	private int generateNestAttributes() {
-		int nAttrs = generateNestMembersAttribute(); //either member or host will exist 4.7.29
+		int nAttrs = generateNestMembersAttribute(); // either member or host will exist 4.7.29
 		nAttrs += generateNestHostAttribute();
 		return nAttrs;
 	}
-	private int generatePermittedTypeAttributes() {
-		SourceTypeBinding type = this.referenceBinding;
+	private int generatePermittedSubclassesAttribute() {
 		int localContentsOffset = this.contentsOffset;
-		ReferenceBinding[] permittedTypes = type.permittedTypes();
+		ReferenceBinding[] permittedTypes = this.referenceBinding.permittedTypes();
 		int l = permittedTypes != null ? permittedTypes.length : 0;
 		if (l == 0)
 			return 0;
@@ -2927,6 +2772,14 @@ public class ClassFile implements TypeConstants, TypeIds {
 		if (exSize + localContentsOffset >= this.contents.length) {
 			resizeContents(exSize);
 		}
+		/*
+		 * PermittedSubclasses_attribute {
+		       u2 attribute_name_index;
+		       u4 attribute_length;
+			   u2 number_of_classes;
+			   u2 classes[number_of_classes];
+			}
+		 */
 		int attributeNameIndex =
 			this.constantPool.literalIndex(AttributeNamesConstants.PermittedSubclasses);
 		this.contents[localContentsOffset++] = (byte) (attributeNameIndex >> 8);
@@ -2947,22 +2800,12 @@ public class ClassFile implements TypeConstants, TypeIds {
 		this.contentsOffset = localContentsOffset;
 		return 1;
 	}
-	private int generateRecordAttributes() {
+	private int generateRecordAttribute() {
 		SourceTypeBinding record = this.referenceBinding;
 		if (record == null || !record.isRecord())
 			return 0;
 		int localContentsOffset = this.contentsOffset;
-		RecordComponentBinding[] recordComponents = this.referenceBinding.components();
-		if (recordComponents == null)
-			return 0;
-		// could be an empty record also, account for zero components as well.
 
-		int numberOfRecordComponents = recordComponents.length;
-
-		int exSize = 8 + 2 * numberOfRecordComponents;
-		if (exSize + localContentsOffset >= this.contents.length) {
-			resizeContents(exSize);
-		}
 		/*
 		 * Record_attribute {
     	 *  u2 attribute_name_index;
@@ -2970,6 +2813,10 @@ public class ClassFile implements TypeConstants, TypeIds {
     	 *	u2 components_count;
     	 *	component_info components[components_count];
 		 *	}*/
+		if (8 + localContentsOffset >= this.contents.length) {
+			resizeContents(8);
+		}
+
 		int attributeNameIndex =
 			this.constantPool.literalIndex(AttributeNamesConstants.RecordClass);
 		this.contents[localContentsOffset++] = (byte) (attributeNameIndex >> 8);
@@ -2977,6 +2824,8 @@ public class ClassFile implements TypeConstants, TypeIds {
 		int attrLengthOffset = localContentsOffset;
 		localContentsOffset += 4;
 		int base = localContentsOffset;
+		RecordComponentBinding[] recordComponents = this.referenceBinding.components();
+		int numberOfRecordComponents = recordComponents.length;
 		this.contents[localContentsOffset++] = (byte) (numberOfRecordComponents >> 8);
 		this.contents[localContentsOffset++] = (byte) numberOfRecordComponents;
 		this.contentsOffset = localContentsOffset;
@@ -3034,7 +2883,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 		for(int i = 0; i < module.requiresCount; i++) {
 			RequiresStatement req = module.requires[i];
 			ModuleBinding reqBinding = req.resolvedBinding;
-			if (CharOperation.equals(reqBinding.moduleName, TypeConstants.JAVA_BASE)) {
+			if (CharOperation.equals(reqBinding.moduleName, TypeConstants.JAVA_DOT_BASE)) {
 				javaBaseBinding = reqBinding;
 			}
 			int nameIndex = this.constantPool.literalIndexForModule(reqBinding.moduleName);
@@ -3047,7 +2896,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 			this.contents[localContentsOffset++] = (byte) (required_version >> 8);
 			this.contents[localContentsOffset++] = (byte) (required_version);
 		}
-		if (!CharOperation.equals(binding.moduleName, TypeConstants.JAVA_BASE) && javaBaseBinding == null) {
+		if (!CharOperation.equals(binding.moduleName, TypeConstants.JAVA_DOT_BASE) && javaBaseBinding == null) {
 			if (localContentsOffset + 6 >= this.contents.length) {
 				resizeContents(6);
 			}
@@ -3670,12 +3519,12 @@ public class ClassFile implements TypeConstants, TypeIds {
 				}
 			} else if (o instanceof String) {
 				localContentsOffset = addBootStrapStringConcatEntry(localContentsOffset, (String) o, fPtr);
-			} else if (o instanceof ResolvedCase) {
-				localContentsOffset = addBootStrapTypeCaseConstantEntry(localContentsOffset, (ResolvedCase) o, fPtr);
+			} else if (o instanceof LabelExpression) {
+				localContentsOffset = addBootStrapTypeCaseConstantEntry(localContentsOffset, (LabelExpression) o, fPtr);
 			} else if (o instanceof TypeBinding) {
 				localContentsOffset = addClassDescBootstrap(localContentsOffset, (TypeBinding) o, fPtr);
-			} else if (o instanceof StringTemplate template) {
-				localContentsOffset = addBootStrapTemplateRuntimeEntry(localContentsOffset, template, fPtr);
+			} else if (o instanceof SingletonBootstrap sb) {
+				localContentsOffset = addSingletonBootstrap(localContentsOffset, sb, fPtr);
 			}
 		}
 
@@ -3809,8 +3658,8 @@ public class ClassFile implements TypeConstants, TypeIds {
 	}
 
 	private int addBootStrapRecordEntry(int localContentsOffset, TypeDeclaration typeDecl, Map<String, Integer> fPtr) {
-		TypeBinding type = typeDecl.binding;
-		assert type.isRecord(); // sanity check
+		SourceTypeBinding sourceType = typeDecl.binding;
+		assert sourceType.isRecord(); // sanity check
 		final int contentsEntries = 10;
 		int indexForObjectMethodBootStrap = fPtr.get(ClassFile.BOOTSTRAP_STRING);
 		if (contentsEntries + localContentsOffset >= this.contents.length) {
@@ -3829,14 +3678,12 @@ public class ClassFile implements TypeConstants, TypeIds {
 		int numArgsLocation = localContentsOffset;
 		localContentsOffset += 2;
 
-		char[] recordName = type.constantPoolName();
+		char[] recordName = sourceType.constantPoolName();
 		int recordIndex = this.constantPool.literalIndexForType(recordName);
 		this.contents[localContentsOffset++] = (byte) (recordIndex >> 8);
 		this.contents[localContentsOffset++] = (byte) recordIndex;
 
-		assert type instanceof SourceTypeBinding;
-		SourceTypeBinding sourceType = (SourceTypeBinding) type;
-		FieldBinding[] recordComponents = sourceType.getImplicitComponentFields();
+		RecordComponentBinding[] recordComponents = sourceType.components();
 
 		int numArgs = 2 + recordComponents.length;
 		this.contents[numArgsLocation++] = (byte) (numArgs >> 8);
@@ -3854,17 +3701,17 @@ public class ClassFile implements TypeConstants, TypeIds {
 		if (recordComponents.length * 2 + localContentsOffset >= this.contents.length) {
 			resizeContents(recordComponents.length * 2);
 		}
-		for (FieldBinding field : recordComponents) {
+		for (RecordComponentBinding component : recordComponents) {
 			int methodHandleIndex = this.constantPool.literalIndexForMethodHandleFieldRef(
 					ClassFileConstants.MethodHandleRefKindGetField,
-					recordName, field.name, field.type.signature());
+					recordName, component.name, component.type.signature());
 
 			this.contents[localContentsOffset++] = (byte) (methodHandleIndex >> 8);
 			this.contents[localContentsOffset++] = (byte) methodHandleIndex;
 		}
 		return localContentsOffset;
 	}
-	private int addBootStrapTypeCaseConstantEntry(int localContentsOffset, ResolvedCase caseConstant, Map<String, Integer> fPtr) {
+	private int addBootStrapTypeCaseConstantEntry(int localContentsOffset, LabelExpression caseConstant, Map<String, Integer> fPtr) {
 		final int contentsEntries = 10;
 		if (contentsEntries + localContentsOffset >= this.contents.length) {
 			resizeContents(contentsEntries);
@@ -3909,7 +3756,8 @@ public class ClassFile implements TypeConstants, TypeIds {
 		this.contents[localContentsOffset++] = (byte) (idx >> 8);
 		this.contents[localContentsOffset++] = (byte) idx;
 
-		idx = this.constantPool.literalIndex(caseConstant.c.stringValue());
+		String enumerator = caseConstant.expression instanceof QualifiedNameReference qnr ? new String(qnr.tokens[qnr.tokens.length - 1]) : caseConstant.expression.toString();
+		idx = this.constantPool.literalIndex(enumerator);
 		this.contents[localContentsOffset++] = (byte) (idx >> 8);
 		this.contents[localContentsOffset++] = (byte) idx;
 
@@ -3960,8 +3808,34 @@ public class ClassFile implements TypeConstants, TypeIds {
 
 		return localContentsOffset;
 	}
+
+	private int addSingletonBootstrap(int localContentsOffset, SingletonBootstrap sb, Map<String, Integer> fPtr) {
+		final int contentsEntries = 4;
+		int idx = fPtr.get(sb.id());
+		if (contentsEntries + localContentsOffset >= this.contents.length) {
+			resizeContents(contentsEntries);
+		}
+		if (idx == 0) {
+			idx = this.constantPool.literalIndexForMethodHandle(
+					ClassFileConstants.MethodHandleRefKindInvokeStatic,
+					this.referenceBinding.scope.getJavaLangInvokeConstantBootstraps(),
+					sb.selector(),
+					sb.signature(),
+					false);
+			fPtr.put(sb.id(), idx);
+		}
+		this.contents[localContentsOffset++] = (byte) (idx >> 8);
+		this.contents[localContentsOffset++] = (byte) idx;
+
+		// u2 num_bootstrap_arguments
+		this.contents[localContentsOffset++] = 0;
+		this.contents[localContentsOffset++] = (byte) 0;
+
+		return localContentsOffset;
+	}
+
 	private int addBootStrapTypeSwitchEntry(int localContentsOffset, SwitchStatement switchStatement, Map<String, Integer> fPtr) {
-		CaseStatement.ResolvedCase[] constants = switchStatement.otherConstants;
+		CaseStatement.LabelExpression[] constants = switchStatement.labelExpressions;
 		int numArgs = constants.length;
 		final int contentsEntries = 10 + (numArgs * 2);
 		int indexFortypeSwitch = fPtr.get(ClassFile.TYPESWITCH_STRING);
@@ -3983,70 +3857,89 @@ public class ClassFile implements TypeConstants, TypeIds {
 		this.contents[numArgsLocation++] = (byte) (numArgs >> 8);
 		this.contents[numArgsLocation] = (byte) numArgs;
 		localContentsOffset += 2;
-		for (CaseStatement.ResolvedCase c : constants) {
+		for (CaseStatement.LabelExpression c : constants) {
 			if (c.isPattern()) {
-				char[] typeName = c.t.constantPoolName();
-				int typeIndex = this.constantPool.literalIndexForType(typeName);
-				this.contents[localContentsOffset++] = (byte) (typeIndex >> 8);
-				this.contents[localContentsOffset++] = (byte) typeIndex;
+				int typeOrDynIndex;
+				if (c.expression.resolvedType.isPrimitiveType()) {
+					// Dynamic for Class.getPrimitiveClass(Z) or such
+					typeOrDynIndex = this.constantPool.literalIndexForDynamic(c.primitivesBootstrapIdx,
+							c.type.signature(),
+							ConstantPool.JavaLangClassSignature);
+				} else {
+					char[] typeName = c.type.constantPoolName();
+					typeOrDynIndex = this.constantPool.literalIndexForType(typeName);
+				}
+				this.contents[localContentsOffset++] = (byte) (typeOrDynIndex >> 8);
+				this.contents[localContentsOffset++] = (byte) typeOrDynIndex;
 			} else if (c.isQualifiedEnum()){
 				int typeIndex = this.constantPool.literalIndexForDynamic(c.enumDescIdx,
 						ConstantPool.INVOKE_METHOD_METHOD_NAME,
 						ConstantPool.JAVA_LANG_ENUM_ENUMDESC);
 				this.contents[localContentsOffset++] = (byte) (typeIndex >> 8);
 				this.contents[localContentsOffset++] = (byte) typeIndex;
-			} else if ((c.e instanceof StringLiteral)||(c.c instanceof StringConstant)) {
+			} else if ((c.expression instanceof StringLiteral)||(c.constant instanceof StringConstant)) {
 				int intValIdx =
-						this.constantPool.literalIndex(c.c.stringValue());
+						this.constantPool.literalIndex(c.constant.stringValue());
 				this.contents[localContentsOffset++] = (byte) (intValIdx >> 8);
 				this.contents[localContentsOffset++] = (byte) intValIdx;
 			} else {
-				if (c.e instanceof NullLiteral) continue;
-				int intValIdx =
+				if (c.expression instanceof NullLiteral) continue;
+				int valIdx = switch (c.type.id) {
+					case TypeIds.T_boolean -> // Dynamic for Boolean.getStaticFinal(TRUE|FALSE) :
+						this.constantPool.literalIndexForDynamic(c.primitivesBootstrapIdx,
+								c.constant.booleanValue() ? BooleanConstant.TRUE_STRING : BooleanConstant.FALSE_STRING,
+								ConstantPool.JavaLangBooleanSignature);
+					case TypeIds.T_byte, TypeIds.T_char, TypeIds.T_short, TypeIds.T_int ->
 						this.constantPool.literalIndex(c.intValue());
-				this.contents[localContentsOffset++] = (byte) (intValIdx >> 8);
-				this.contents[localContentsOffset++] = (byte) intValIdx;
+					case TypeIds.T_long ->
+						this.constantPool.literalIndex(c.constant.longValue());
+					case TypeIds.T_float ->
+						this.constantPool.literalIndex(c.constant.floatValue());
+					case TypeIds.T_double ->
+						this.constantPool.literalIndex(c.constant.doubleValue());
+					default ->
+						throw new IllegalArgumentException("Switch has unexpected type: "+switchStatement); //$NON-NLS-1$
+				};
+				this.contents[localContentsOffset++] = (byte) (valIdx >> 8);
+				this.contents[localContentsOffset++] = (byte) valIdx;
 			}
 		}
 
 		return localContentsOffset;
 	}
 	private int addBootStrapEnumSwitchEntry(int localContentsOffset, SwitchStatement switchStatement, Map<String, Integer> fPtr) {
-		final int contentsEntries = 10;
-		int indexForenumSwitch = fPtr.get(ClassFile.ENUMSWITCH_STRING);
+		CaseStatement.LabelExpression[] constants = switchStatement.labelExpressions;
+		int numArgs = constants.length;
+		if (switchStatement.containsNull) --numArgs;
+
+		final int contentsEntries = 4 + 2 * numArgs;
+		int indexForEnumSwitch = fPtr.get(ClassFile.ENUMSWITCH_STRING);
 		if (contentsEntries + localContentsOffset >= this.contents.length) {
 			resizeContents(contentsEntries);
 		}
-		if (indexForenumSwitch == 0) {
+		if (indexForEnumSwitch == 0) {
 			ReferenceBinding javaLangRuntimeSwitchBootstraps = this.referenceBinding.scope.getJavaLangRuntimeSwitchBootstraps();
-			indexForenumSwitch = this.constantPool.literalIndexForMethodHandle(ClassFileConstants.MethodHandleRefKindInvokeStatic, javaLangRuntimeSwitchBootstraps,
+			indexForEnumSwitch = this.constantPool.literalIndexForMethodHandle(ClassFileConstants.MethodHandleRefKindInvokeStatic, javaLangRuntimeSwitchBootstraps,
 					ConstantPool.ENUMSWITCH, ConstantPool.JAVA_LANG_RUNTIME_SWITCHBOOTSTRAPS_SWITCH_SIGNATURE, false);
-			fPtr.put(ClassFile.ENUMSWITCH_STRING, indexForenumSwitch);
+			fPtr.put(ClassFile.ENUMSWITCH_STRING, indexForEnumSwitch);
 		}
-		this.contents[localContentsOffset++] = (byte) (indexForenumSwitch >> 8);
-		this.contents[localContentsOffset++] = (byte) indexForenumSwitch;
+		this.contents[localContentsOffset++] = (byte) (indexForEnumSwitch >> 8);
+		this.contents[localContentsOffset++] = (byte) indexForEnumSwitch;
 
 		// u2 num_bootstrap_arguments
-		int numArgsLocation = localContentsOffset;
-		CaseStatement.ResolvedCase[] constants = switchStatement.otherConstants;
-		int numArgs = constants.length;
-		if (switchStatement.containsNull) --numArgs;
-		this.contents[numArgsLocation++] = (byte) (numArgs >> 8);
-		this.contents[numArgsLocation] = (byte) numArgs;
-		localContentsOffset += 2;
+		this.contents[localContentsOffset++] = (byte) (numArgs >> 8);
+		this.contents[localContentsOffset++] = (byte) numArgs;
 
-		for (CaseStatement.ResolvedCase c : constants) {
+		for (CaseStatement.LabelExpression c : constants) {
 			if (c.isPattern()) {
 				char[] typeName = switchStatement.expression.resolvedType.constantPoolName();
 				int typeIndex = this.constantPool.literalIndexForType(typeName);
 				this.contents[localContentsOffset++] = (byte) (typeIndex >> 8);
 				this.contents[localContentsOffset++] = (byte) typeIndex;
 			} else {
-				if (c.e instanceof NullLiteral) continue;
-				String s = c.e instanceof QualifiedNameReference qnr ? // handle superfluously qualified enumerator.
-								new String(qnr.tokens[qnr.tokens.length-1]) : c.e.toString();
-				int intValIdx =
-						this.constantPool.literalIndex(s);
+				if (c.expression instanceof NullLiteral) continue;
+				String enumerator = c.expression instanceof QualifiedNameReference qnr ? new String(qnr.tokens[qnr.tokens.length - 1]) : c.expression.toString();
+				int intValIdx = this.constantPool.literalIndex(enumerator);
 				this.contents[localContentsOffset++] = (byte) (intValIdx >> 8);
 				this.contents[localContentsOffset++] = (byte) intValIdx;
 			}
@@ -4078,40 +3971,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 		this.contents[localContentsOffset++] = (byte) (intValIdx >> 8);
 		this.contents[localContentsOffset++] = (byte) intValIdx;
 
-		return localContentsOffset;
-	}
-	private int addBootStrapTemplateRuntimeEntry(int localContentsOffset, StringTemplate template, Map<String, Integer> fPtr) {
-		final int contentsEntries = 10;
-		int indexForProcess = fPtr.get(NEW_STRING_TEMPLATE);
-		if (contentsEntries + localContentsOffset >= this.contents.length) {
-			resizeContents(contentsEntries);
-		}
-		if (indexForProcess == 0) {
-			ReferenceBinding javaLangRuntimeTemplateBootstraps = this.referenceBinding.scope.getJavaLangRuntimeTemplateRuntimeBootstraps();
-			indexForProcess = this.constantPool.literalIndexForMethodHandle(ClassFileConstants.MethodHandleRefKindInvokeStatic, javaLangRuntimeTemplateBootstraps,
-					NEW_STRING_TEMPLATE.toCharArray(), ConstantPool.JAVA_LANG_RUNTIME_STRING_TEMPLATE_SIGNATURE, false);
-			fPtr.put(NEW_STRING_TEMPLATE, indexForProcess);
-		}
-		this.contents[localContentsOffset++] = (byte) (indexForProcess >> 8);
-		this.contents[localContentsOffset++] = (byte) indexForProcess;
-
-		// u2 num_bootstrap_arguments
-		int numArgsLocation = localContentsOffset;
-		StringLiteral[] fragments = template.fragments();
-		int numArgs = fragments.length;
-		this.contents[numArgsLocation++] = (byte) (numArgs >> 8);
-		this.contents[numArgsLocation] = (byte) numArgs;
-		localContentsOffset += 2;
-
-		if ((numArgs * 2) + localContentsOffset >= this.contents.length) {
-			resizeContents(numArgs * 2);
-		}
-		for (StringLiteral frag : fragments) {
-			int intValIdx =
-					this.constantPool.literalIndex(frag.constant.stringValue());
-			this.contents[localContentsOffset++] = (byte) (intValIdx >> 8);
-			this.contents[localContentsOffset++] = (byte) intValIdx;
-		}
 		return localContentsOffset;
 	}
 	private int generateLineNumberAttribute() {
@@ -4247,7 +4106,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 			LocalVariableBinding localVariable = this.codeStream.locals[i];
 			int initializationCount = localVariable.initializationCount;
 			if (initializationCount == 0) continue;
-			if (localVariable.declaration == null) continue;
+			if (localVariable.declaration == null && !(localVariable.declaringScope != null && localVariable.declaringScope.referenceContext() instanceof ConstructorDeclaration cd && cd.isCompactConstructor())) continue;
 			final TypeBinding localVariableTypeBinding = localVariable.type;
 			boolean isParameterizedType = localVariableTypeBinding.isParameterizedType() || localVariableTypeBinding.isTypeVariable();
 			if (isParameterizedType) {
@@ -4403,89 +4262,81 @@ public class ClassFile implements TypeConstants, TypeIds {
 			// Deprecated attribute
 			attributesNumber += generateDeprecatedAttribute();
 		}
-		if (this.targetJDK < ClassFileConstants.JDK1_5) {
-			if (methodBinding.isSynthetic()) {
-				attributesNumber += generateSyntheticAttribute();
-			}
-			if (methodBinding.isVarargs()) {
-				attributesNumber += generateVarargsAttribute();
-			}
-		}
 		// add signature attribute
 		char[] genericSignature = methodBinding.genericSignature();
 		if (genericSignature != null) {
 			attributesNumber += generateSignatureAttribute(genericSignature);
 		}
-		if (this.targetJDK >= ClassFileConstants.JDK1_4) {
-			AbstractMethodDeclaration methodDeclaration = methodBinding.sourceMethod();
-			if (methodBinding instanceof SyntheticMethodBinding) {
-				SyntheticMethodBinding syntheticMethod = (SyntheticMethodBinding) methodBinding;
-				if (syntheticMethod.purpose == SyntheticMethodBinding.SuperMethodAccess && CharOperation.equals(syntheticMethod.selector, syntheticMethod.targetMethod.selector))
-					methodDeclaration = ((SyntheticMethodBinding)methodBinding).targetMethod.sourceMethod();
-				if (syntheticMethod.recordComponentBinding != null) {
-					assert methodDeclaration == null;
-					long rcMask = TagBits.AnnotationForMethod | TagBits.AnnotationForTypeUse;
-					// record component (field) accessor method
-					ReferenceBinding declaringClass = methodBinding.declaringClass;
-					RecordComponent comp = getRecordComponent(declaringClass, methodBinding.selector);
-					if (comp != null) {
-						Annotation[] annotations = ASTNode.getRelevantAnnotations(comp.annotations, rcMask, null);
-						if (annotations != null) {
-							assert !methodBinding.isConstructor();
-							attributesNumber += generateRuntimeAnnotations(annotations, TagBits.AnnotationForMethod);
-						}
-						if ((this.produceAttributes & ClassFileConstants.ATTR_TYPE_ANNOTATION) != 0) {
-							List<AnnotationContext> allTypeAnnotationContexts = new ArrayList<>();
-							if (annotations != null && (comp.bits & ASTNode.HasTypeAnnotations) != 0) {
-								comp.getAllAnnotationContexts(AnnotationTargetTypeConstants.METHOD_RETURN, allTypeAnnotationContexts);
-							}
-							TypeReference compType = comp.type;
-							if (compType != null && ((compType.bits & ASTNode.HasTypeAnnotations) != 0)) {
-								compType.getAllAnnotationContexts(AnnotationTargetTypeConstants.METHOD_RETURN, allTypeAnnotationContexts);
-							}
-							int size = allTypeAnnotationContexts.size();
-							attributesNumber = completeRuntimeTypeAnnotations(attributesNumber,
-									null,
-									node -> size > 0,
-									() -> allTypeAnnotationContexts);
-						}
+		AbstractMethodDeclaration methodDeclaration = methodBinding.sourceMethod();
+		if (methodBinding instanceof SyntheticMethodBinding syntheticMethod) {
+			if (syntheticMethod.purpose == SyntheticMethodBinding.BridgeMethod
+					|| (syntheticMethod.purpose == SyntheticMethodBinding.SuperMethodAccess
+							&& CharOperation.equals(syntheticMethod.selector, syntheticMethod.targetMethod.selector))) {
+				methodDeclaration = ((SyntheticMethodBinding) methodBinding).targetMethod.sourceMethod();
+			}
+			if (syntheticMethod.recordComponentBinding != null) {
+				long rcMask = TagBits.AnnotationForMethod | TagBits.AnnotationForTypeUse;
+				// record component (field) accessor method
+				RecordComponent component = syntheticMethod.sourceRecordComponent();
+				if (component != null) {
+					Annotation[] annotations = ASTNode.getRelevantAnnotations(component.annotations, rcMask, null);
+					if (annotations != null) {
+						assert !methodBinding.isConstructor();
+						attributesNumber += generateRuntimeAnnotations(annotations, TagBits.AnnotationForMethod);
 					}
+					if ((this.produceAttributes & ClassFileConstants.ATTR_TYPE_ANNOTATION) != 0) {
+						List<AnnotationContext> allTypeAnnotationContexts = new ArrayList<>();
+						if (annotations != null && (component.bits & ASTNode.HasTypeAnnotations) != 0) {
+							component.getAllAnnotationContexts(AnnotationTargetTypeConstants.METHOD_RETURN, allTypeAnnotationContexts);
+						}
+						TypeReference componentType = component.type;
+						if (componentType != null && ((componentType.bits & ASTNode.HasTypeAnnotations) != 0)) {
+							componentType.getAllAnnotationContexts(AnnotationTargetTypeConstants.METHOD_RETURN, allTypeAnnotationContexts);
+						}
+						int size = allTypeAnnotationContexts.size();
+						attributesNumber = completeRuntimeTypeAnnotations(attributesNumber,
+								null,
+								node -> size > 0,
+								() -> allTypeAnnotationContexts);
+					}
+				}
+			} else if (syntheticMethod.isCanonicalConstructor()) {
+				AbstractVariableDeclaration[] parameters = syntheticMethod.declaringClass.getRecordComponents();
+				attributesNumber += generateRuntimeAnnotationsForParameters(parameters);
+			}
+		}
+		if (methodDeclaration != null) {
+			Annotation[] annotations = methodDeclaration.annotations;
+			if (annotations != null) {
+				attributesNumber += generateRuntimeAnnotations(annotations, methodBinding.isConstructor() ? TagBits.AnnotationForConstructor : TagBits.AnnotationForMethod);
+			}
+			if ((methodBinding.tagBits & TagBits.HasParameterAnnotations) != 0) {
+				AbstractVariableDeclaration[] arguments = methodDeclaration.arguments(true);
+				if (arguments != null) {
+					attributesNumber += generateRuntimeAnnotationsForParameters(arguments);
 				}
 			}
-			if (methodDeclaration != null) {
-				Annotation[] annotations = methodDeclaration.annotations;
-				if (annotations != null) {
-					attributesNumber += generateRuntimeAnnotations(annotations, methodBinding.isConstructor() ? TagBits.AnnotationForConstructor : TagBits.AnnotationForMethod);
-				}
+		} else {
+			LambdaExpression lambda = methodBinding.sourceLambda();
+			if (lambda != null) {
 				if ((methodBinding.tagBits & TagBits.HasParameterAnnotations) != 0) {
-					Argument[] arguments = methodDeclaration.arguments;
+					Argument[] arguments = lambda.arguments();
 					if (arguments != null) {
-						propagateRecordComponentArguments(methodDeclaration);
-						attributesNumber += generateRuntimeAnnotationsForParameters(arguments);
-					}
-				}
-			} else {
-				LambdaExpression lambda = methodBinding.sourceLambda();
-				if (lambda != null) {
-					if ((methodBinding.tagBits & TagBits.HasParameterAnnotations) != 0) {
-						Argument[] arguments = lambda.arguments();
-						if (arguments != null) {
-							int parameterCount = methodBinding.parameters.length;
-							int argumentCount = arguments.length;
-							if (parameterCount > argumentCount) { // synthetics prefixed
-								int redShift = parameterCount - argumentCount;
-								System.arraycopy(arguments, 0, arguments = new Argument[parameterCount], redShift, argumentCount);
-								for (int i = 0; i < redShift; i++)
-									arguments[i] = new Argument(CharOperation.NO_CHAR, 0, null, 0);
-							}
-							attributesNumber += generateRuntimeAnnotationsForParameters(arguments);
+						int parameterCount = methodBinding.parameters.length;
+						int argumentCount = arguments.length;
+						if (parameterCount > argumentCount) { // synthetics prefixed
+							int redShift = parameterCount - argumentCount;
+							System.arraycopy(arguments, 0, arguments = new Argument[parameterCount], redShift, argumentCount);
+							for (int i = 0; i < redShift; i++)
+								arguments[i] = new Argument(CharOperation.NO_CHAR, 0, null, 0);
 						}
+						attributesNumber += generateRuntimeAnnotationsForParameters(arguments);
 					}
 				}
 			}
 		}
 		if ((methodBinding.tagBits & TagBits.HasMissingType) != 0) {
-			this.missingTypes = methodBinding.collectMissingTypes(this.missingTypes);
+			this.missingTypes = methodBinding.collectMissingTypes(this.missingTypes, true);
 		}
 		return attributesNumber;
 	}
@@ -4514,26 +4365,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 			}
 		}
 		return attributesNumber;
-	}
-	private void propagateRecordComponentArguments(AbstractMethodDeclaration methodDeclaration) {
-		if ((methodDeclaration.bits & (ASTNode.IsCanonicalConstructor | ASTNode.IsImplicit)) == 0)
-			return;
-		ReferenceBinding declaringClass = methodDeclaration.binding.declaringClass;
-		if (declaringClass instanceof SourceTypeBinding) {
-			assert declaringClass.isRecord();
-			RecordComponentBinding[] rcbs = ((SourceTypeBinding) declaringClass).components();
-			Argument[] arguments = methodDeclaration.arguments;
-			for (int i = 0, length = rcbs.length; i < length; i++) {
-				RecordComponentBinding rcb = rcbs[i];
-				RecordComponent recordComponent = rcb.sourceRecordComponent();
-				if ((recordComponent.bits & ASTNode.HasTypeAnnotations) != 0) {
-					methodDeclaration.bits |= ASTNode.HasTypeAnnotations;
-					arguments[i].bits |= ASTNode.HasTypeAnnotations;
-				}
-				long rcMask = TagBits.AnnotationForParameter | TagBits.AnnotationForTypeUse;
-				arguments[i].annotations = ASTNode.getRelevantAnnotations(recordComponent.annotations, rcMask, null);
-			}
-		}
 	}
 
 	public int generateMethodInfoAttributes(MethodBinding methodBinding, AnnotationMethodDeclaration declaration) {
@@ -4577,11 +4408,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 		if (this.contentsOffset + 10 >= this.contents.length) {
 			resizeContents(10);
 		}
-		if (this.targetJDK < ClassFileConstants.JDK1_5) {
-			// pre 1.5, synthetic is an attribute, not a modifier
-			// pre 1.5, varargs is an attribute, not a modifier (-target jsr14 mode)
-			accessFlags &= ~(ClassFileConstants.AccSynthetic | ClassFileConstants.AccVarargs);
-		}
 		if ((methodBinding.tagBits & TagBits.ClearPrivateModifier) != 0) {
 			accessFlags &= ~ClassFileConstants.AccPrivate;
 		}
@@ -4598,32 +4424,69 @@ public class ClassFile implements TypeConstants, TypeIds {
 		this.contents[this.contentsOffset++] = (byte) descriptorIndex;
 	}
 
-	public void addSyntheticDeserializeLambda(SyntheticMethodBinding methodBinding, SyntheticMethodBinding[] syntheticMethodBindings ) {
-		generateMethodInfoHeader(methodBinding);
-		int methodAttributeOffset = this.contentsOffset;
-		// this will add exception attribute, synthetic attribute, deprecated attribute,...
-		int attributeNumber = generateMethodInfoAttributes(methodBinding);
-		// Code attribute
-		int codeAttributeOffset = this.contentsOffset;
-		attributeNumber++; // add code attribute
-		generateCodeAttributeHeader();
-		this.codeStream.reset(methodBinding, this);
-		this.codeStream.generateSyntheticBodyForDeserializeLambda(methodBinding, syntheticMethodBindings);
-		int code_length = this.codeStream.position;
-		if (code_length > 65535) {
-			this.referenceBinding.scope.problemReporter().bytecodeExceeds64KLimit(
-				methodBinding, this.referenceBinding.sourceStart(), this.referenceBinding.sourceEnd());
-		}
-		completeCodeAttributeForSyntheticMethod(
-			methodBinding,
-			codeAttributeOffset,
-			((SourceTypeBinding) methodBinding.declaringClass)
-				.scope
-				.referenceCompilationUnit()
-				.compilationResult
-				.getLineSeparatorPositions());
-		this.contents[methodAttributeOffset++] = (byte) (attributeNumber >> 8);
-		this.contents[methodAttributeOffset] = (byte) attributeNumber;
+	/**
+	 * Generates $deserializeLambda$, which calls the given helpers.
+	 */
+	public void addSyntheticDeserializeLambda(SyntheticMethodBinding methodBinding, SyntheticMethodBinding[] helpers) {
+		addSyntheticDeserializeLambdaMethod(methodBinding,
+				() -> this.codeStream.generateSyntheticBodyForDeserializeLambda(methodBinding, helpers));
+	}
+
+	/**
+	 * Generates a helper called by $deserializeLambda$, which deserializes the serializable lambdas and method references
+	 * of an implementation method name.
+	 */
+	public void addSyntheticDeserializeLambdaHelper(SyntheticMethodBinding methodBinding) {
+		addSyntheticDeserializeLambdaMethod(methodBinding,
+				() -> this.codeStream.generateSyntheticBodyForDeserializeLambdaHelper(methodBinding));
+	}
+
+	private void addSyntheticDeserializeLambdaMethod(SyntheticMethodBinding methodBinding, Runnable bodyGenerator) {
+		int problemResetPC = 0;
+		this.codeStream.wideMode = false;
+		boolean restart = false;
+		do {
+			try {
+				problemResetPC = this.contentsOffset;
+				generateMethodInfoHeader(methodBinding);
+				int methodAttributeOffset = this.contentsOffset;
+				// this will add exception attribute, synthetic attribute, deprecated attribute,...
+				int attributeNumber = generateMethodInfoAttributes(methodBinding);
+				// Code attribute
+				int codeAttributeOffset = this.contentsOffset;
+				attributeNumber++; // add code attribute
+				generateCodeAttributeHeader();
+				this.codeStream.reset(methodBinding, this);
+				bodyGenerator.run();
+				int code_length = this.codeStream.position;
+				if (code_length > 65535) {
+					this.referenceBinding.scope.problemReporter().bytecodeExceeds64KLimit(
+						methodBinding, this.referenceBinding.sourceStart(), this.referenceBinding.sourceEnd());
+				}
+				completeCodeAttributeForSyntheticMethod(
+					methodBinding,
+					codeAttributeOffset,
+					((SourceTypeBinding) methodBinding.declaringClass)
+						.scope
+						.referenceCompilationUnit()
+						.compilationResult
+						.getLineSeparatorPositions());
+				this.contents[methodAttributeOffset++] = (byte) (attributeNumber >> 8);
+				this.contents[methodAttributeOffset] = (byte) attributeNumber;
+				restart = false;
+			} catch (AbortMethod e) {
+				// Restart code generation if possible ...
+				if (e.compilationResult == CodeStream.RESTART_IN_WIDE_MODE) {
+					// a branch target required a goto_w, restart code generation in wide mode.
+					this.contentsOffset = problemResetPC;
+					this.methodCount--;
+					this.codeStream.resetInWideMode(); // request wide mode
+					restart = true;
+				} else {
+					throw new AbortType(this.referenceBinding.scope.referenceContext.compilationResult, e.problem);
+				}
+			}
+		} while (restart);
 	}
 
 	/**
@@ -4734,14 +4597,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 		}
 	}
 
-	private boolean jdk16packageInfoAnnotation(final long annotationMask, final long targetMask) {
-		if (this.targetJDK <= ClassFileConstants.JDK1_6 &&
-				targetMask == TagBits.AnnotationForPackage && annotationMask != 0 &&
-				(annotationMask & TagBits.AnnotationForPackage) == 0) {
-			return true;
-		}
-		return false;
-	}
 	/**
 	 * @param targetMask allowed targets
 	 * @return the number of attributes created while dumping the annotations in the .class file
@@ -4756,7 +4611,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 			if ((annotation = annotations[i].getPersistibleAnnotation()) == null) continue; // already packaged into container.
 			long annotationMask = annotation.resolvedType != null ? annotation.resolvedType.getAnnotationTagBits() & TagBits.AnnotationTargetMASK : 0;
 			if (annotationMask != 0 && (annotationMask & targetMask) == 0) {
-				if (!jdk16packageInfoAnnotation(annotationMask, targetMask)) continue;
+				continue;
 			}
 			if (annotation.isRuntimeInvisible()) {
 				invisibleAnnotationsCounter++;
@@ -4787,7 +4642,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 				if ((annotation = annotations[i].getPersistibleAnnotation()) == null) continue; // already packaged into container.
 				long annotationMask = annotation.resolvedType != null ? annotation.resolvedType.getAnnotationTagBits() & TagBits.AnnotationTargetMASK : 0;
 				if (annotationMask != 0 && (annotationMask & targetMask) == 0) {
-					if (!jdk16packageInfoAnnotation(annotationMask, targetMask)) continue;
+					continue;
 				}
 				if (annotation.isRuntimeInvisible()) {
 					int currentAnnotationOffset = this.contentsOffset;
@@ -4835,7 +4690,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 				if ((annotation = annotations[i].getPersistibleAnnotation()) == null) continue; // already packaged into container.
 				long annotationMask = annotation.resolvedType != null ? annotation.resolvedType.getAnnotationTagBits() & TagBits.AnnotationTargetMASK : 0;
 				if (annotationMask != 0 && (annotationMask & targetMask) == 0) {
-					if (!jdk16packageInfoAnnotation(annotationMask, targetMask)) continue;
+					continue;
 				}
 				if (annotation.isRuntimeVisible()) {
 					visibleAnnotationsCounter--;
@@ -4863,7 +4718,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 		return attributesNumber;
 	}
 
-	private int generateRuntimeAnnotationsForParameters(Argument[] arguments) {
+	private int generateRuntimeAnnotationsForParameters(AbstractVariableDeclaration[] arguments) {
 		final int argumentsLength = arguments.length;
 		final int VISIBLE_INDEX = 0;
 		final int INVISIBLE_INDEX = 1;
@@ -4871,7 +4726,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 		int visibleParametersAnnotationsCounter = 0;
 		int[][] annotationsCounters = new int[argumentsLength][2];
 		for (int i = 0; i < argumentsLength; i++) {
-			Argument argument = arguments[i];
+			AbstractVariableDeclaration argument = arguments[i];
 			Annotation[] annotations = argument.annotations;
 			if (annotations != null) {
 				for (Annotation a : annotations) {
@@ -4918,7 +4773,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 					this.contentsOffset += 2;
 					int counter = 0;
 					if (numberOfInvisibleAnnotations != 0) {
-						Argument argument = arguments[i];
+						AbstractVariableDeclaration argument = arguments[i];
 						Annotation[] annotations = argument.annotations;
 						for (Annotation a : annotations) {
 							Annotation annotation;
@@ -4979,7 +4834,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 					this.contentsOffset += 2;
 					int counter = 0;
 					if (numberOfVisibleAnnotations != 0) {
-						Argument argument = arguments[i];
+						AbstractVariableDeclaration argument = arguments[i];
 						Annotation[] annotations = argument.annotations;
 						for (Annotation a : annotations) {
 							Annotation annotation;
@@ -5133,6 +4988,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 		AbstractMethodDeclaration methodDeclaration = binding.sourceMethod();
 
 		boolean isConstructor = binding.isConstructor();
+		boolean isCanonicalConstructor = binding.isCanonicalConstructor();
 		TypeBinding[] targetParameters = binding.parameters;
 		ReferenceBinding declaringClass = binding.declaringClass;
 
@@ -5147,7 +5003,8 @@ public class ClassFile implements TypeConstants, TypeIds {
 			}
 		}
 
-		boolean needSynthetics = isConstructor && declaringClass.isNestedType();
+		boolean needSynthetics = isCanonicalConstructor ? false : // WYSIWYG
+										isConstructor && declaringClass.isNestedType();
 		if (needSynthetics) {
 			// Take into account the synthetic argument names
 			// This tracks JLS8, paragraph 8.8.9
@@ -5175,19 +5032,22 @@ public class ClassFile implements TypeConstants, TypeIds {
 			}
 		}
 		if (targetParameters != Binding.NO_PARAMETERS) {
-			Argument[] arguments = null;
-			if (methodDeclaration != null && methodDeclaration.arguments != null) {
-				arguments = methodDeclaration.arguments;
-			}
-			for (int i = 0, max = targetParameters.length, argumentsLength = arguments != null ? arguments.length : 0; i < max; i++) {
-				if (argumentsLength > i && arguments[i] != null) {
-					Argument argument = arguments[i];
-					int modifiers = argument.binding.modifiers;
-					if (binding.isCompactConstructor())
-						modifiers |= ClassFileConstants.AccMandated;
-					length = writeArgumentName(argument.name, modifiers, length);
-				} else {
-					length = writeArgumentName(null, ClassFileConstants.AccSynthetic, length);
+			if (binding.isCanonicalConstructor() && methodDeclaration == null) { // synthetic
+				for (RecordComponentBinding component : binding.declaringClass.components()) {
+					length = writeArgumentName(component.name, ClassFileConstants.AccDefault, length);
+				}
+			} else {
+				AbstractVariableDeclaration[] arguments = methodDeclaration == null ? null : methodDeclaration.arguments(true);
+				for (int i = 0, max = targetParameters.length, argumentsLength = arguments != null ? arguments.length : 0; i < max; i++) {
+					if (argumentsLength > i && arguments[i] != null) {
+						AbstractVariableDeclaration argument = arguments[i];
+						int modifiers = argument.getBinding() instanceof VariableBinding variable ? variable.modifiers : ClassFileConstants.AccDefault;
+						if (binding.isCompactConstructor())
+							modifiers |= ClassFileConstants.AccMandated;
+						length = writeArgumentName(argument.name, modifiers, length);
+					} else {
+						length = writeArgumentName(null, ClassFileConstants.AccSynthetic, length);
+					}
 				}
 			}
 		}
@@ -5288,183 +5148,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 		this.contents[localContentsOffset++] = (byte) fileNameIndex;
 		this.contentsOffset = localContentsOffset;
 		return 1;
-	}
-	private int generateStackMapAttribute(
-			MethodBinding methodBinding,
-			int code_length,
-			int codeAttributeOffset,
-			int max_locals,
-			boolean isClinit,
-			Scope scope) {
-		int attributesNumber = 0;
-		int localContentsOffset = this.contentsOffset;
-		StackMapFrameCodeStream stackMapFrameCodeStream = (StackMapFrameCodeStream) this.codeStream;
-		stackMapFrameCodeStream.removeFramePosition(code_length);
-		if (stackMapFrameCodeStream.hasFramePositions()) {
-			Map<Integer, StackMapFrame> frames = new HashMap<>();
-			List<StackMapFrame> realFrames = traverse(isClinit ? null : methodBinding, max_locals, this.contents, codeAttributeOffset + 14, code_length, frames, isClinit, scope);
-			int numberOfFrames = realFrames.size();
-			if (numberOfFrames > 1) {
-				int stackMapTableAttributeOffset = localContentsOffset;
-				// add the stack map table attribute
-				if (localContentsOffset + 8 >= this.contents.length) {
-					resizeContents(8);
-				}
-				int stackMapAttributeNameIndex =
-					this.constantPool.literalIndex(AttributeNamesConstants.StackMapName);
-				this.contents[localContentsOffset++] = (byte) (stackMapAttributeNameIndex >> 8);
-				this.contents[localContentsOffset++] = (byte) stackMapAttributeNameIndex;
-
-				int stackMapAttributeLengthOffset = localContentsOffset;
-				// generate the attribute
-				localContentsOffset += 4;
-				if (localContentsOffset + 4 >= this.contents.length) {
-					resizeContents(4);
-				}
-				int numberOfFramesOffset = localContentsOffset;
-				localContentsOffset += 2;
-				if (localContentsOffset + 2 >= this.contents.length) {
-					resizeContents(2);
-				}
-				StackMapFrame currentFrame = realFrames.get(0);
-				for (int j = 1; j < numberOfFrames; j++) {
-					// select next frame
-					currentFrame = realFrames.get(j);
-					// generate current frame
-					// need to find differences between the current frame and the previous frame
-					int frameOffset = currentFrame.pc;
-					// FULL_FRAME
-					if (localContentsOffset + 5 >= this.contents.length) {
-						resizeContents(5);
-					}
-					this.contents[localContentsOffset++] = (byte) (frameOffset >> 8);
-					this.contents[localContentsOffset++] = (byte) frameOffset;
-					int numberOfLocalOffset = localContentsOffset;
-					localContentsOffset += 2; // leave two spots for number of locals
-					int numberOfLocalEntries = 0;
-					int numberOfLocals = currentFrame.getNumberOfLocals();
-					int numberOfEntries = 0;
-					int localsLength = currentFrame.locals == null ? 0 : currentFrame.locals.length;
-					for (int i = 0; i < localsLength && numberOfLocalEntries < numberOfLocals; i++) {
-						if (localContentsOffset + 3 >= this.contents.length) {
-							resizeContents(3);
-						}
-						VerificationTypeInfo info = currentFrame.locals[i];
-						if (info == null) {
-							this.contents[localContentsOffset++] = (byte) VerificationTypeInfo.ITEM_TOP;
-						} else {
-							switch(info.id()) {
-								case T_boolean :
-								case T_byte :
-								case T_char :
-								case T_int :
-								case T_short :
-									this.contents[localContentsOffset++] = (byte) VerificationTypeInfo.ITEM_INTEGER;
-									break;
-								case T_float :
-									this.contents[localContentsOffset++] = (byte) VerificationTypeInfo.ITEM_FLOAT;
-									break;
-								case T_long :
-									this.contents[localContentsOffset++] = (byte) VerificationTypeInfo.ITEM_LONG;
-									i++;
-									break;
-								case T_double :
-									this.contents[localContentsOffset++] = (byte) VerificationTypeInfo.ITEM_DOUBLE;
-									i++;
-									break;
-								case T_null :
-									this.contents[localContentsOffset++] = (byte) VerificationTypeInfo.ITEM_NULL;
-									break;
-								default:
-									this.contents[localContentsOffset++] = (byte) info.tag;
-									switch (info.tag) {
-										case VerificationTypeInfo.ITEM_UNINITIALIZED :
-											int offset = info.offset;
-											this.contents[localContentsOffset++] = (byte) (offset >> 8);
-											this.contents[localContentsOffset++] = (byte) offset;
-											break;
-										case VerificationTypeInfo.ITEM_OBJECT :
-											int indexForType = this.constantPool.literalIndexForType(info.constantPoolName());
-											this.contents[localContentsOffset++] = (byte) (indexForType >> 8);
-											this.contents[localContentsOffset++] = (byte) indexForType;
-									}
-							}
-							numberOfLocalEntries++;
-						}
-						numberOfEntries++;
-					}
-					if (localContentsOffset + 4 >= this.contents.length) {
-						resizeContents(4);
-					}
-					this.contents[numberOfLocalOffset++] = (byte) (numberOfEntries >> 8);
-					this.contents[numberOfLocalOffset] = (byte) numberOfEntries;
-					int numberOfStackItems = currentFrame.numberOfStackItems;
-					this.contents[localContentsOffset++] = (byte) (numberOfStackItems >> 8);
-					this.contents[localContentsOffset++] = (byte) numberOfStackItems;
-					for (int i = 0; i < numberOfStackItems; i++) {
-						if (localContentsOffset + 3 >= this.contents.length) {
-							resizeContents(3);
-						}
-						VerificationTypeInfo info = currentFrame.stackItems[i];
-						if (info == null) {
-							this.contents[localContentsOffset++] = (byte) VerificationTypeInfo.ITEM_TOP;
-						} else {
-							switch(info.id()) {
-								case T_boolean :
-								case T_byte :
-								case T_char :
-								case T_int :
-								case T_short :
-									this.contents[localContentsOffset++] = (byte) VerificationTypeInfo.ITEM_INTEGER;
-									break;
-								case T_float :
-									this.contents[localContentsOffset++] = (byte) VerificationTypeInfo.ITEM_FLOAT;
-									break;
-								case T_long :
-									this.contents[localContentsOffset++] = (byte) VerificationTypeInfo.ITEM_LONG;
-									break;
-								case T_double :
-									this.contents[localContentsOffset++] = (byte) VerificationTypeInfo.ITEM_DOUBLE;
-									break;
-								case T_null :
-									this.contents[localContentsOffset++] = (byte) VerificationTypeInfo.ITEM_NULL;
-									break;
-								default:
-									this.contents[localContentsOffset++] = (byte) info.tag;
-								switch (info.tag) {
-									case VerificationTypeInfo.ITEM_UNINITIALIZED :
-										int offset = info.offset;
-										this.contents[localContentsOffset++] = (byte) (offset >> 8);
-										this.contents[localContentsOffset++] = (byte) offset;
-										break;
-									case VerificationTypeInfo.ITEM_OBJECT :
-										int indexForType = this.constantPool.literalIndexForType(info.constantPoolName());
-										this.contents[localContentsOffset++] = (byte) (indexForType >> 8);
-										this.contents[localContentsOffset++] = (byte) indexForType;
-								}
-							}
-						}
-					}
-				}
-
-				numberOfFrames--;
-				if (numberOfFrames != 0) {
-					this.contents[numberOfFramesOffset++] = (byte) (numberOfFrames >> 8);
-					this.contents[numberOfFramesOffset] = (byte) numberOfFrames;
-
-					int attributeLength = localContentsOffset - stackMapAttributeLengthOffset - 4;
-					this.contents[stackMapAttributeLengthOffset++] = (byte) (attributeLength >> 24);
-					this.contents[stackMapAttributeLengthOffset++] = (byte) (attributeLength >> 16);
-					this.contents[stackMapAttributeLengthOffset++] = (byte) (attributeLength >> 8);
-					this.contents[stackMapAttributeLengthOffset] = (byte) attributeLength;
-					attributesNumber++;
-				} else {
-					localContentsOffset = stackMapTableAttributeOffset;
-				}
-			}
-		}
-		this.contentsOffset = localContentsOffset;
-		return attributesNumber;
 	}
 
 	private int generateStackMapTableAttribute(
@@ -5826,24 +5509,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 		return attributesNumber;
 	}
 
-	private int generateSyntheticAttribute() {
-		int localContentsOffset = this.contentsOffset;
-		if (localContentsOffset + 6 >= this.contents.length) {
-			resizeContents(6);
-		}
-		int syntheticAttributeNameIndex =
-			this.constantPool.literalIndex(AttributeNamesConstants.SyntheticName);
-		this.contents[localContentsOffset++] = (byte) (syntheticAttributeNameIndex >> 8);
-		this.contents[localContentsOffset++] = (byte) syntheticAttributeNameIndex;
-		// the length of a synthetic attribute is equals to 0
-		this.contents[localContentsOffset++] = 0;
-		this.contents[localContentsOffset++] = 0;
-		this.contents[localContentsOffset++] = 0;
-		this.contents[localContentsOffset++] = 0;
-		this.contentsOffset = localContentsOffset;
-		return 1;
-	}
-
 	private void generateTypeAnnotation(AnnotationContext annotationContext, int currentOffset) {
 		Annotation annotation = annotationContext.annotation.getPersistibleAnnotation();
 		if (annotation == null || annotation.resolvedType == null)
@@ -5885,7 +5550,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 				superInterface.getAllAnnotationContexts(AnnotationTargetTypeConstants.CLASS_EXTENDS, i, allTypeAnnotationContexts);
 			}
 		}
-		// TODO: permittedTypes codegen
 		TypeParameter[] typeParameters = typeDeclaration.typeParameters;
 		if (typeParameters != null) {
 			for (int i = 0, max = typeParameters.length; i < max; i++) {
@@ -5901,33 +5565,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 				node -> size > 0,
 				() -> allTypeAnnotationContexts);
 		return attributesNumber;
-	}
-
-
-
-
-	private int generateVarargsAttribute() {
-		int localContentsOffset = this.contentsOffset;
-		/*
-		 * handle of the target jsr14 for varargs in the source
-		 * Varargs attribute
-		 * Check that there is enough space to write the attribute
-		 */
-		if (localContentsOffset + 6 >= this.contents.length) {
-			resizeContents(6);
-		}
-		int varargsAttributeNameIndex =
-			this.constantPool.literalIndex(AttributeNamesConstants.VarargsName);
-		this.contents[localContentsOffset++] = (byte) (varargsAttributeNameIndex >> 8);
-		this.contents[localContentsOffset++] = (byte) varargsAttributeNameIndex;
-		// the length of a varargs attribute is equals to 0
-		this.contents[localContentsOffset++] = 0;
-		this.contents[localContentsOffset++] = 0;
-		this.contents[localContentsOffset++] = 0;
-		this.contents[localContentsOffset++] = 0;
-
-		this.contentsOffset = localContentsOffset;
-		return 1;
 	}
 
 	/**
@@ -6087,7 +5724,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 		if (aType.isAnonymousType()) {
 			ReferenceBinding superClass = aType.superclass;
 			if (superClass == null || !(superClass.isEnum() && superClass.isSealed()))
-			accessFlags &= ~ClassFileConstants.AccFinal;
+				accessFlags &= ~ClassFileConstants.AccFinal;
 		}
 		int finalAbstract = ClassFileConstants.AccFinal | ClassFileConstants.AccAbstract;
 		if ((accessFlags & finalAbstract) == finalAbstract) {
@@ -6278,16 +5915,19 @@ public class ClassFile implements TypeConstants, TypeIds {
 					}
 				}
 			} else {
+				if (methodBinding instanceof SyntheticMethodBinding smb
+						&& (smb.purpose == SyntheticMethodBinding.DeserializeLambda || smb.purpose == SyntheticMethodBinding.DeserializeLambdaHelper)) {
+					// For the branching complexities in the generated $deserializeLambda$ and its helpers we need the local variable
+					LocalVariableBinding lvb = new LocalVariableBinding(" synthetic0".toCharArray(), this.referenceBinding.scope.getJavaLangInvokeSerializedLambda(), 0, true); //$NON-NLS-1$
+					lvb.resolvedPosition = 0;
+					this.codeStream.record(lvb);
+					lvb.recordInitializationStartPC(0);
+					lvb.recordInitializationEndPC(codeLength);
+				}
 				TypeBinding[] arguments;
 				if ((arguments = methodBinding.parameters) != null) {
 					for (int i = 0, max = arguments.length; i < max; i++) {
 						final TypeBinding typeBinding = arguments[i];
-						// For the branching complexities in the generated $deserializeLambda$ we need the local variable
-						LocalVariableBinding localVariableBinding = new LocalVariableBinding((" synthetic"+i).toCharArray(), typeBinding, 0, true); //$NON-NLS-1$
-						localVariableBinding.resolvedPosition = i;
-						this.codeStream.record(localVariableBinding);
-						localVariableBinding.recordInitializationStartPC(0);
-						localVariableBinding.recordInitializationEndPC(codeLength);
 						frame.putLocal(resolvedPosition,
 								new VerificationTypeInfo(typeBinding));
 						switch (typeBinding.id) {
@@ -6367,25 +6007,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 			enclosingType = enclosingType.enclosingType();
 		}
 	}
-	public void recordNestMember(SourceTypeBinding binding) {
-		SourceTypeBinding nestHost = binding != null ? binding.getNestHost() : null;
-		if (nestHost != null && !binding.equals(nestHost)) {// member
-			if (this.nestMembers == null) {
-				this.nestMembers = new HashSet<>(NESTED_MEMBER_SIZE);
-			}
-			this.nestMembers.add(binding);
-		}
-	}
-	public List<String> getNestMembers() {
-		if (this.nestMembers == null)
-			return null;
-		List<String> list = this.nestMembers
-								.stream()
-								.map(s -> new String(s.constantPoolName()))
-								.sorted()
-								.collect(Collectors.toList());
-		return list;
-	}
 
 	public int recordBootstrapMethod(FunctionalExpression expression) {
 		if (this.bootstrapMethods == null) {
@@ -6414,7 +6035,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 		this.bootstrapMethods.add(switchStatement);
 		return this.bootstrapMethods.size() - 1;
 	}
-	public int recordBootstrapMethod(ResolvedCase resolvedCase) {
+	public int recordBootstrapMethod(LabelExpression resolvedCase) {
 		if (this.bootstrapMethods == null) {
 			this.bootstrapMethods = new ArrayList<>();
 		}
@@ -6433,18 +6054,28 @@ public class ClassFile implements TypeConstants, TypeIds {
 		this.bootstrapMethods.add(type);
 		return this.bootstrapMethods.size() - 1;
 	}
+	/**
+	 * Record a singleton bootstrap method for the given token.
+	 * @param descriptor represents the method to be bootstrapped
+	 * @return the bootstrap index
+	 */
+	public int recordSingletonBootstrapMethod(SingletonBootstrap descriptor) {
+		if (this.bootstrapMethods == null) {
+			this.bootstrapMethods = new ArrayList<>();
+		} else {
+			int idx = this.bootstrapMethods.indexOf(descriptor);
+			if (idx != -1) {
+				return idx;
+			}
+		}
+		this.bootstrapMethods.add(descriptor);
+		return this.bootstrapMethods.size() - 1;
+	}
 	public int recordBootstrapMethod(String expression) {
 		if (this.bootstrapMethods == null) {
 			this.bootstrapMethods = new ArrayList<>();
 		}
 		this.bootstrapMethods.add(expression);
-		return this.bootstrapMethods.size() - 1;
-	}
-	public int recordBootstrapMethod(StringTemplate template) {
-		if (this.bootstrapMethods == null) {
-			this.bootstrapMethods = new ArrayList<>();
-		}
-		this.bootstrapMethods.add(template);
 		return this.bootstrapMethods.size() - 1;
 	}
 	public void reset(/*@Nullable*/SourceTypeBinding typeBinding, CompilerOptions options) {
@@ -6458,19 +6089,12 @@ public class ClassFile implements TypeConstants, TypeIds {
 		}
 		this.targetJDK = options.targetJDK;
 		this.produceAttributes = options.produceDebugAttributes;
-		if (this.targetJDK >= ClassFileConstants.JDK1_6) {
-			this.produceAttributes |= ClassFileConstants.ATTR_STACK_MAP_TABLE;
-			if (this.targetJDK >= ClassFileConstants.JDK1_8) {
-				this.produceAttributes |= ClassFileConstants.ATTR_TYPE_ANNOTATION;
-				if (!(this.codeStream instanceof TypeAnnotationCodeStream) && this.referenceBinding != null)
-					this.codeStream = new TypeAnnotationCodeStream(this);
-				if (options.produceMethodParameters) {
-					this.produceAttributes |= ClassFileConstants.ATTR_METHOD_PARAMETERS;
-				}
-			}
-		} else if (this.targetJDK == ClassFileConstants.CLDC_1_1) {
-			this.targetJDK = ClassFileConstants.JDK1_1; // put back 45.3
-			this.produceAttributes |= ClassFileConstants.ATTR_STACK_MAP;
+		this.produceAttributes |= ClassFileConstants.ATTR_STACK_MAP_TABLE;
+		this.produceAttributes |= ClassFileConstants.ATTR_TYPE_ANNOTATION;
+		if (!(this.codeStream instanceof TypeAnnotationCodeStream) && this.referenceBinding != null)
+			this.codeStream = new TypeAnnotationCodeStream(this);
+		if (options.produceMethodParameters) {
+			this.produceAttributes |= ClassFileConstants.ATTR_METHOD_PARAMETERS;
 		}
 		this.bytes = null;
 		this.constantPool.reset();
@@ -6484,9 +6108,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 		this.methodCountOffset = 0;
 		if (this.innerClassesBindings != null) {
 			this.innerClassesBindings.clear();
-		}
-		if (this.nestMembers != null) {
-			this.nestMembers.clear();
 		}
 		if (this.bootstrapMethods != null) {
 			this.bootstrapMethods.clear();
@@ -6846,6 +6467,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 			if (hasExceptionMarkers && exceptionMarker.pc == currentPC) {
 				frame.numberOfStackItems = 0;
 				frame.addStackItem(new VerificationTypeInfo(exceptionMarker.getBinding()));
+				frame.adoptStackShape = true; // good to go.
 				indexInExceptionMarkers++;
 				if (indexInExceptionMarkers < exceptionsMarkersLength) {
 					exceptionMarker = exceptionMarkers[indexInExceptionMarkers];
@@ -6881,6 +6503,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 			}
 			byte opcode = (byte) u1At(bytecodes, 0, pc);
 			inspectFrame(currentPC, frame);
+			frame.adoptStackShape = true;
 			switch (opcode) {
 				case Opcodes.OPC_nop:
 					pc++;
@@ -7437,6 +7060,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 					addRealJumpTarget(realJumpTarget, jumpPC, frames, createNewFrame(jumpPC, frame, isClinit, methodBinding), scope);
 					pc += 3;
 					addRealJumpTarget(realJumpTarget, pc - codeOffset);
+					frame.adoptStackShape = false;
 					break;
 				case Opcodes.OPC_tableswitch:
 					frame.numberOfStackItems--;
@@ -7459,6 +7083,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 						addRealJumpTarget(realJumpTarget, jumpPC, frames, createNewFrame(jumpPC, frame, isClinit, methodBinding), scope);
 						pc += 4;
 					}
+					frame.adoptStackShape = false;
 					break;
 				case Opcodes.OPC_lookupswitch:
 					frame.numberOfStackItems--;
@@ -7478,6 +7103,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 						addRealJumpTarget(realJumpTarget, jumpPC, frames, createNewFrame(jumpPC, frame, isClinit, methodBinding), scope);
 						pc += 4;
 					}
+					frame.adoptStackShape = false;
 					break;
 				case Opcodes.OPC_ireturn:
 				case Opcodes.OPC_lreturn:
@@ -7487,10 +7113,12 @@ public class ClassFile implements TypeConstants, TypeIds {
 					frame.numberOfStackItems--;
 					pc++;
 					addRealJumpTarget(realJumpTarget, pc - codeOffset);
+					frame.adoptStackShape = false;
 					break;
 				case Opcodes.OPC_return:
 					pc++;
 					addRealJumpTarget(realJumpTarget, pc - codeOffset);
+					frame.adoptStackShape = false;
 					break;
 				case Opcodes.OPC_getstatic:
 					index = u2At(bytecodes, 1, pc);
@@ -7728,6 +7356,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 					frame.numberOfStackItems--;
 					pc++;
 					addRealJumpTarget(realJumpTarget, pc - codeOffset);
+					frame.adoptStackShape = false;
 					break;
 				case Opcodes.OPC_checkcast:
 					index = u2At(bytecodes, 1, pc);
@@ -7832,6 +7461,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 					addRealJumpTarget(realJumpTarget, jumpPC, frames, createNewFrame(jumpPC, frame, isClinit, methodBinding), scope);
 					pc += 5;
 					addRealJumpTarget(realJumpTarget, pc - codeOffset); // handle infinite loop
+					frame.adoptStackShape = false;
 					break;
 				default: // should not occur
 					if (this.codeStream.methodDeclaration != null) {

@@ -21,9 +21,7 @@ package org.eclipse.jdt.core.tests.compiler.regression;
 
 import java.io.File;
 import java.util.Map;
-
 import junit.framework.Test;
-
 import org.eclipse.jdt.core.ToolFactory;
 import org.eclipse.jdt.core.tests.util.Util;
 import org.eclipse.jdt.core.util.ClassFileBytesDisassembler;
@@ -485,8 +483,9 @@ public void test005() {
 			"public class X {\n" +
 			"	void foo() {\n" +
 			"		p.OtherFoo ofoo = new p.OtherFoo();\n" +
-			"		ofoo.bar();\n" +
+			"		Object o = ofoo.bar();\n" +
 			"		q1.q2.Zork z;\n" +
+			"		ofoo.bar();\n" + // not a problem
 			"	}\n" +
 			"}	\n",
 		},
@@ -496,16 +495,11 @@ public void test005() {
 		// compiler results
 		"----------\n" + /* expected compiler log */
 		"1. ERROR in X.java (at line 4)\n" +
-		"	ofoo.bar();\n" +
-		"	^^^^^^^^^^\n" +
-		"The type q1.q2.Zork cannot be resolved. It is indirectly referenced from required type p.OtherFoo\n" +
-		"----------\n" +
-		"2. ERROR in X.java (at line 4)\n" +
-		"	ofoo.bar();\n" +
-		"	     ^^^\n" +
+		"	Object o = ofoo.bar();\n" +
+		"	                ^^^\n" +
 		"The method bar() from the type OtherFoo refers to the missing type Zork\n" +
 		"----------\n" +
-		"3. ERROR in X.java (at line 5)\n" +
+		"2. ERROR in X.java (at line 5)\n" +
 		"	q1.q2.Zork z;\n" +
 		"	^^^^^^^^^^\n" +
 		"q1.q2.Zork cannot be resolved to a type\n" +
@@ -562,17 +556,7 @@ public void test006() {
 		"	       ^^\n" +
 		"The import q1 cannot be resolved\n" +
 		"----------\n" +
-		"2. ERROR in X.java (at line 5)\n" +
-		"	ofoo.bar();\n" +
-		"	^^^^^^^^^^\n" +
-		"The type q1.q2.Zork cannot be resolved. It is indirectly referenced from required type p.OtherFoo\n" +
-		"----------\n" +
-		"3. ERROR in X.java (at line 5)\n" +
-		"	ofoo.bar();\n" +
-		"	     ^^^\n" +
-		"The method bar() from the type OtherFoo refers to the missing type Zork\n" +
-		"----------\n" +
-		"4. ERROR in X.java (at line 6)\n" +
+		"2. ERROR in X.java (at line 6)\n" +
 		"	Zork z;\n" +
 		"	^^^^\n" +
 		"Zork cannot be resolved to a type\n" +
@@ -614,7 +598,7 @@ public void test007() {
 			"public class X {\n" +
 			"	void foo() {\n" +
 			"		p.OtherFoo ofoo = new p.OtherFoo();\n" +
-			"		ofoo.bar();\n" +
+			"		Object o = ofoo.bar();\n" +
 			"		Zork z;\n" +
 			"	}\n" +
 			"}	\n",
@@ -630,16 +614,11 @@ public void test007() {
 		"The import q1 cannot be resolved\n" +
 		"----------\n" +
 		"2. ERROR in X.java (at line 5)\n" +
-		"	ofoo.bar();\n" +
-		"	^^^^^^^^^^\n" +
-		"The type q1.q2.Zork cannot be resolved. It is indirectly referenced from required type p.OtherFoo\n" +
-		"----------\n" +
-		"3. ERROR in X.java (at line 5)\n" +
-		"	ofoo.bar();\n" +
-		"	     ^^^\n" +
+		"	Object o = ofoo.bar();\n" +
+		"	                ^^^\n" +
 		"The method bar() from the type OtherFoo refers to the missing type Zork\n" +
 		"----------\n" +
-		"4. ERROR in X.java (at line 6)\n" +
+		"3. ERROR in X.java (at line 6)\n" +
 		"	Zork z;\n" +
 		"	^^^^\n" +
 		"Zork cannot be resolved to a type\n" +
@@ -841,63 +820,43 @@ public void test011() {
 }
 public void test012() {
 	String expectedResult;
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) {
-		expectedResult =
-			"----------\n" +
-			"1. ERROR in X.java (at line 2)\n" +
-			"	Class c1 = java[].class;\n" +
-			"	           ^^^^\n" +
-			"java cannot be resolved to a type\n" +
-			"----------\n" +
-			"2. ERROR in X.java (at line 3)\n" +
-			"	Class c2 = java.lang[].class;\n" +
-			"	           ^^^^^^^^^\n" +
-			"java.lang cannot be resolved to a type\n" +
-			"----------\n" +
-			"3. ERROR in X.java (at line 5)\n" +
-			"	Class c4 = void[].class;\n" +
-			"	           ^^^^^^\n" +
-			"void[] is an invalid type\n" +
-			"----------\n";
-	} else {
-		expectedResult =
-			"----------\n" +
-			"1. WARNING in X.java (at line 2)\n" +
-			"	Class c1 = java[].class;\n" +
-			"	^^^^^\n" +
-			"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
-			"----------\n" +
-			"2. ERROR in X.java (at line 2)\n" +
-			"	Class c1 = java[].class;\n" +
-			"	           ^^^^\n" +
-			"java cannot be resolved to a type\n" +
-			"----------\n" +
-			"3. WARNING in X.java (at line 3)\n" +
-			"	Class c2 = java.lang[].class;\n" +
-			"	^^^^^\n" +
-			"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
-			"----------\n" +
-			"4. ERROR in X.java (at line 3)\n" +
-			"	Class c2 = java.lang[].class;\n" +
-			"	           ^^^^^^^^^\n" +
-			"java.lang cannot be resolved to a type\n" +
-			"----------\n" +
-			"5. WARNING in X.java (at line 4)\n" +
-			"	Class c3 = void.class;\n" +
-			"	^^^^^\n" +
-			"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
-			"----------\n" +
-			"6. WARNING in X.java (at line 5)\n" +
-			"	Class c4 = void[].class;\n" +
-			"	^^^^^\n" +
-			"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
-			"----------\n" +
-			"7. ERROR in X.java (at line 5)\n" +
-			"	Class c4 = void[].class;\n" +
-			"	           ^^^^^^\n" +
-			"void[] is an invalid type\n" +
-			"----------\n";
-	}
+	expectedResult =
+		"----------\n" +
+		"1. WARNING in X.java (at line 2)\n" +
+		"	Class c1 = java[].class;\n" +
+		"	^^^^^\n" +
+		"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 2)\n" +
+		"	Class c1 = java[].class;\n" +
+		"	           ^^^^\n" +
+		"java cannot be resolved to a type\n" +
+		"----------\n" +
+		"3. WARNING in X.java (at line 3)\n" +
+		"	Class c2 = java.lang[].class;\n" +
+		"	^^^^^\n" +
+		"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
+		"----------\n" +
+		"4. ERROR in X.java (at line 3)\n" +
+		"	Class c2 = java.lang[].class;\n" +
+		"	           ^^^^^^^^^\n" +
+		"java.lang cannot be resolved to a type\n" +
+		"----------\n" +
+		"5. WARNING in X.java (at line 4)\n" +
+		"	Class c3 = void.class;\n" +
+		"	^^^^^\n" +
+		"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
+		"----------\n" +
+		"6. WARNING in X.java (at line 5)\n" +
+		"	Class c4 = void[].class;\n" +
+		"	^^^^^\n" +
+		"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
+		"----------\n" +
+		"7. ERROR in X.java (at line 5)\n" +
+		"	Class c4 = void[].class;\n" +
+		"	           ^^^^^^\n" +
+		"void[] is an invalid type\n" +
+		"----------\n";
 	this.runNegativeTest(new String[] {
 			"X.java",
 			"public class  X {\n" +
@@ -912,28 +871,18 @@ public void test012() {
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=196200 - variation
 public void test013() {
 	String expectedResult;
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) {
-		expectedResult =
-			"----------\n" +
-			"1. ERROR in X.java (at line 3)\n" +
-			"	Class c2 = java.lang[].class;\n" +
-			"	           ^^^^^^^^^\n" +
-			"java.lang cannot be resolved to a type\n" +
-			"----------\n";
-	} else {
-		expectedResult =
-			"----------\n" +
-			"1. WARNING in X.java (at line 3)\n" +
-			"	Class c2 = java.lang[].class;\n" +
-			"	^^^^^\n" +
-			"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
-			"----------\n" +
-			"2. ERROR in X.java (at line 3)\n" +
-			"	Class c2 = java.lang[].class;\n" +
-			"	           ^^^^^^^^^\n" +
-			"java.lang cannot be resolved to a type\n" +
-			"----------\n";
-	}
+	expectedResult =
+		"----------\n" +
+		"1. WARNING in X.java (at line 3)\n" +
+		"	Class c2 = java.lang[].class;\n" +
+		"	^^^^^\n" +
+		"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 3)\n" +
+		"	Class c2 = java.lang[].class;\n" +
+		"	           ^^^^^^^^^\n" +
+		"java.lang cannot be resolved to a type\n" +
+		"----------\n";
 	this.runNegativeTest(new String[] {
 			"X.java",
 			"public class  X {\n" +
@@ -946,28 +895,18 @@ public void test013() {
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=196200 - variation
 public void test014() {
 	String expectedResult;
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) {
-		expectedResult =
-			"----------\n" +
-			"1. ERROR in X.java (at line 3)\n" +
-			"	Class c2 = java.lang[].class;\n" +
-			"	           ^^^^^^^^^\n" +
-			"java.lang cannot be resolved to a type\n" +
-			"----------\n";
-	} else {
-		expectedResult =
-			"----------\n" +
-			"1. WARNING in X.java (at line 3)\n" +
-			"	Class c2 = java.lang[].class;\n" +
-			"	^^^^^\n" +
-			"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
-			"----------\n" +
-			"2. ERROR in X.java (at line 3)\n" +
-			"	Class c2 = java.lang[].class;\n" +
-			"	           ^^^^^^^^^\n" +
-			"java.lang cannot be resolved to a type\n" +
-			"----------\n";
-	}
+	expectedResult =
+		"----------\n" +
+		"1. WARNING in X.java (at line 3)\n" +
+		"	Class c2 = java.lang[].class;\n" +
+		"	^^^^^\n" +
+		"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 3)\n" +
+		"	Class c2 = java.lang[].class;\n" +
+		"	           ^^^^^^^^^\n" +
+		"java.lang cannot be resolved to a type\n" +
+		"----------\n";
 	this.runNegativeTest(new String[] {
 			"X.java",
 			"public class  X {\n" +
@@ -980,73 +919,48 @@ public void test014() {
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=196200 - variation
 public void test015() {
 	String expectedResult;
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) {
-		expectedResult =
-			"----------\n" +
-			"1. ERROR in X.java (at line 2)\n" +
-			"	Class a = zork1[].class;\n" +
-			"	          ^^^^^\n" +
-			"zork1 cannot be resolved to a type\n" +
-			"----------\n" +
-			"2. ERROR in X.java (at line 3)\n" +
-			"	Class x = zork1.zork2[].class;	// compile time error\n" +
-			"	          ^^^^^\n" +
-			"zork1 cannot be resolved to a type\n" +
-			"----------\n" +
-			"3. ERROR in X.java (at line 5)\n" +
-			"	Class a2 = zork1.class;\n" +
-			"	           ^^^^^\n" +
-			"zork1 cannot be resolved to a type\n" +
-			"----------\n" +
-			"4. ERROR in X.java (at line 6)\n" +
-			"	Class x2 = zork1.zork2.class;	// compile time error	\n" +
-			"	           ^^^^^\n" +
-			"zork1 cannot be resolved to a type\n" +
-			"----------\n";
-	} else {
-		expectedResult =
-			"----------\n" +
-			"1. WARNING in X.java (at line 2)\n" +
-			"	Class a = zork1[].class;\n" +
-			"	^^^^^\n" +
-			"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
-			"----------\n" +
-			"2. ERROR in X.java (at line 2)\n" +
-			"	Class a = zork1[].class;\n" +
-			"	          ^^^^^\n" +
-			"zork1 cannot be resolved to a type\n" +
-			"----------\n" +
-			"3. WARNING in X.java (at line 3)\n" +
-			"	Class x = zork1.zork2[].class;	// compile time error\n" +
-			"	^^^^^\n" +
-			"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
-			"----------\n" +
-			"4. ERROR in X.java (at line 3)\n" +
-			"	Class x = zork1.zork2[].class;	// compile time error\n" +
-			"	          ^^^^^\n" +
-			"zork1 cannot be resolved to a type\n" +
-			"----------\n" +
-			"5. WARNING in X.java (at line 5)\n" +
-			"	Class a2 = zork1.class;\n" +
-			"	^^^^^\n" +
-			"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
-			"----------\n" +
-			"6. ERROR in X.java (at line 5)\n" +
-			"	Class a2 = zork1.class;\n" +
-			"	           ^^^^^\n" +
-			"zork1 cannot be resolved to a type\n" +
-			"----------\n" +
-			"7. WARNING in X.java (at line 6)\n" +
-			"	Class x2 = zork1.zork2.class;	// compile time error	\n" +
-			"	^^^^^\n" +
-			"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
-			"----------\n" +
-			"8. ERROR in X.java (at line 6)\n" +
-			"	Class x2 = zork1.zork2.class;	// compile time error	\n" +
-			"	           ^^^^^\n" +
-			"zork1 cannot be resolved to a type\n" +
-			"----------\n";
-	}
+	expectedResult =
+		"----------\n" +
+		"1. WARNING in X.java (at line 2)\n" +
+		"	Class a = zork1[].class;\n" +
+		"	^^^^^\n" +
+		"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 2)\n" +
+		"	Class a = zork1[].class;\n" +
+		"	          ^^^^^\n" +
+		"zork1 cannot be resolved to a type\n" +
+		"----------\n" +
+		"3. WARNING in X.java (at line 3)\n" +
+		"	Class x = zork1.zork2[].class;	// compile time error\n" +
+		"	^^^^^\n" +
+		"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
+		"----------\n" +
+		"4. ERROR in X.java (at line 3)\n" +
+		"	Class x = zork1.zork2[].class;	// compile time error\n" +
+		"	          ^^^^^\n" +
+		"zork1 cannot be resolved to a type\n" +
+		"----------\n" +
+		"5. WARNING in X.java (at line 5)\n" +
+		"	Class a2 = zork1.class;\n" +
+		"	^^^^^\n" +
+		"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
+		"----------\n" +
+		"6. ERROR in X.java (at line 5)\n" +
+		"	Class a2 = zork1.class;\n" +
+		"	           ^^^^^\n" +
+		"zork1 cannot be resolved to a type\n" +
+		"----------\n" +
+		"7. WARNING in X.java (at line 6)\n" +
+		"	Class x2 = zork1.zork2.class;	// compile time error	\n" +
+		"	^^^^^\n" +
+		"Class is a raw type. References to generic type Class<T> should be parameterized\n" +
+		"----------\n" +
+		"8. ERROR in X.java (at line 6)\n" +
+		"	Class x2 = zork1.zork2.class;	// compile time error	\n" +
+		"	           ^^^^^\n" +
+		"zork1 cannot be resolved to a type\n" +
+		"----------\n";
 	this.runNegativeTest(new String[] {
 			"X.java",
 			"public class  X {\n" +
@@ -1697,9 +1611,6 @@ public void test032() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=196200 - variation
 public void test033() {
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) {
-		return;
-	}
 	this.runNegativeTest(
 			new String[] {
 				"Y.java", //-----------------------------------------------------------------------
@@ -3167,8 +3078,6 @@ public void test066() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=196200 - variation
 public void test067() {
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4)
-		return;
 	this.runNegativeTest(
 			new String[] {
 				"E.java", //-----------------------------------------------------------------------
@@ -3195,8 +3104,6 @@ public void test067() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=196200 - variation
 public void test068() {
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4)
-		return;
 	this.runNegativeTest(
 			new String[] {
 				"E.java", //-----------------------------------------------------------------------
@@ -3382,77 +3289,16 @@ public void test073() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=196200 - variation
 public void test074() {
-	String expected = this.complianceLevel <= ClassFileConstants.JDK1_4
-		? 		"----------\n" +
+	String expected =
+				"----------\n" +
 				"1. ERROR in X.java (at line 4)\n" +
 				"	bar1().foo();\n" +
 				"	^^^^\n" +
 				"The method bar1() from the type X refers to the missing type Zork\n" +
 				"----------\n" +
 				"2. ERROR in X.java (at line 5)\n" +
-				"	bar2();\n" +
-				"	^^^^\n" +
-				"The method bar2() from the type X refers to the missing type Zork\n" +
-				"----------\n" +
-				"3. ERROR in X.java (at line 6)\n" +
-				"	bar3(null);\n" +
-				"	^^^^\n" +
-				"The method bar3(Zork) from the type X refers to the missing type Zork\n" +
-				"----------\n" +
-				"4. ERROR in X.java (at line 7)\n" +
-				"	bar4(null,null);\n" +
-				"	^^^^\n" +
-				"The method bar4(Zork) from the type X refers to the missing type Zork\n" +
-				"----------\n" +
-				"5. ERROR in X.java (at line 9)\n" +
-				"	Zork<String> bar1() {}\n" +
-				"	^^^^\n" +
-				"Zork cannot be resolved to a type\n" +
-				"----------\n" +
-				"6. ERROR in X.java (at line 9)\n" +
-				"	Zork<String> bar1() {}\n" +
-				"	     ^^^^^^\n" +
-				"Syntax error, parameterized types are only available if source level is 1.5 or greater\n" +
-				"----------\n" +
-				"7. ERROR in X.java (at line 10)\n" +
-				"	List<Zork> bar2() {}\n" +
-				"	     ^^^^\n" +
-				"Syntax error, parameterized types are only available if source level is 1.5 or greater\n" +
-				"----------\n" +
-				"8. ERROR in X.java (at line 10)\n" +
-				"	List<Zork> bar2() {}\n" +
-				"	     ^^^^\n" +
-				"Zork cannot be resolved to a type\n" +
-				"----------\n" +
-				"9. ERROR in X.java (at line 11)\n" +
-				"	void bar3(Zork<String> z) {}\n" +
-				"	          ^^^^\n" +
-				"Zork cannot be resolved to a type\n" +
-				"----------\n" +
-				"10. ERROR in X.java (at line 11)\n" +
-				"	void bar3(Zork<String> z) {}\n" +
-				"	               ^^^^^^\n" +
-				"Syntax error, parameterized types are only available if source level is 1.5 or greater\n" +
-				"----------\n" +
-				"11. ERROR in X.java (at line 12)\n" +
-				"	void bar4(Zork<String,String> z) {}\n" +
-				"	          ^^^^\n" +
-				"Zork cannot be resolved to a type\n" +
-				"----------\n" +
-				"12. ERROR in X.java (at line 12)\n" +
-				"	void bar4(Zork<String,String> z) {}\n" +
-				"	               ^^^^^^^^^^^^^\n" +
-				"Syntax error, parameterized types are only available if source level is 1.5 or greater\n" +
-				"----------\n"
-		: 		"----------\n" +
-				"1. ERROR in X.java (at line 4)\n" +
-				"	bar1().foo();\n" +
-				"	^^^^\n" +
-				"The method bar1() from the type X refers to the missing type Zork\n" +
-				"----------\n" +
-				"2. ERROR in X.java (at line 5)\n" +
-				"	bar2();\n" +
-				"	^^^^\n" +
+				"	Object o = bar2();\n" +
+				"	           ^^^^\n" +
 				"The method bar2() from the type X refers to the missing type Zork\n" +
 				"----------\n" +
 				"3. ERROR in X.java (at line 6)\n" +
@@ -3493,7 +3339,7 @@ public void test074() {
 				"public class X {\n" +
 				"	void foo() {\n" +
 				"		bar1().foo();\n" +
-				"		bar2();\n" +
+				"		Object o = bar2();\n" +
 				"		bar3(null);\n" +
 				"		bar4(null,null);\n" +
 				"	}\n" +
@@ -3507,44 +3353,8 @@ public void test074() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=196200 - variation
 public void test075() {
-	String expected = this.complianceLevel <= ClassFileConstants.JDK1_4
-		? 		"----------\n" +
-				"1. ERROR in X.java (at line 3)\n" +
-				"	Zork<?,?> z = (Zork<?, ? extends Number>) o;\n" +
-				"	^^^^\n" +
-				"Zork cannot be resolved to a type\n" +
+	String expected =
 				"----------\n" +
-				"2. ERROR in X.java (at line 3)\n" +
-				"	Zork<?,?> z = (Zork<?, ? extends Number>) o;\n" +
-				"	     ^^^\n" +
-				"Syntax error, parameterized types are only available if source level is 1.5 or greater\n" +
-				"----------\n" +
-				"3. ERROR in X.java (at line 3)\n" +
-				"	Zork<?,?> z = (Zork<?, ? extends Number>) o;\n" +
-				"	               ^^^^\n" +
-				"Zork cannot be resolved to a type\n" +
-				"----------\n" +
-				"4. ERROR in X.java (at line 3)\n" +
-				"	Zork<?,?> z = (Zork<?, ? extends Number>) o;\n" +
-				"	                    ^^^^^^^^^^^^^^^^^^^\n" +
-				"Syntax error, parameterized types are only available if source level is 1.5 or greater\n" +
-				"----------\n" +
-				"5. ERROR in X.java (at line 4)\n" +
-				"	String s = (Zork<?, ? extends Number>) o;\n" +
-				"	           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
-				"Zork cannot be resolved to a type\n" +
-				"----------\n" +
-				"6. ERROR in X.java (at line 4)\n" +
-				"	String s = (Zork<?, ? extends Number>) o;\n" +
-				"	            ^^^^\n" +
-				"Zork cannot be resolved to a type\n" +
-				"----------\n" +
-				"7. ERROR in X.java (at line 4)\n" +
-				"	String s = (Zork<?, ? extends Number>) o;\n" +
-				"	                 ^^^^^^^^^^^^^^^^^^^\n" +
-				"Syntax error, parameterized types are only available if source level is 1.5 or greater\n" +
-				"----------\n"
-		: 		"----------\n" +
 				"1. ERROR in X.java (at line 3)\n" +
 				"	Zork<?,?> z = (Zork<?, ? extends Number>) o;\n" +
 				"	^^^^\n" +
@@ -3590,44 +3400,8 @@ public void test075() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=196200 - variation
 public void test076() {
-	String expected = this.complianceLevel <= ClassFileConstants.JDK1_4
-		? 		"----------\n" +
-				"1. ERROR in X.java (at line 3)\n" +
-				"	Zork<?,?> z = (Zork<?, ? super Number>) o;\n" +
-				"	^^^^\n" +
-				"Zork cannot be resolved to a type\n" +
+	String expected =
 				"----------\n" +
-				"2. ERROR in X.java (at line 3)\n" +
-				"	Zork<?,?> z = (Zork<?, ? super Number>) o;\n" +
-				"	     ^^^\n" +
-				"Syntax error, parameterized types are only available if source level is 1.5 or greater\n" +
-				"----------\n" +
-				"3. ERROR in X.java (at line 3)\n" +
-				"	Zork<?,?> z = (Zork<?, ? super Number>) o;\n" +
-				"	               ^^^^\n" +
-				"Zork cannot be resolved to a type\n" +
-				"----------\n" +
-				"4. ERROR in X.java (at line 3)\n" +
-				"	Zork<?,?> z = (Zork<?, ? super Number>) o;\n" +
-				"	                    ^^^^^^^^^^^^^^^^^\n" +
-				"Syntax error, parameterized types are only available if source level is 1.5 or greater\n" +
-				"----------\n" +
-				"5. ERROR in X.java (at line 4)\n" +
-				"	String s = (Zork<?, ? super Number>) o;\n" +
-				"	           ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
-				"Zork cannot be resolved to a type\n" +
-				"----------\n" +
-				"6. ERROR in X.java (at line 4)\n" +
-				"	String s = (Zork<?, ? super Number>) o;\n" +
-				"	            ^^^^\n" +
-				"Zork cannot be resolved to a type\n" +
-				"----------\n" +
-				"7. ERROR in X.java (at line 4)\n" +
-				"	String s = (Zork<?, ? super Number>) o;\n" +
-				"	                 ^^^^^^^^^^^^^^^^^\n" +
-				"Syntax error, parameterized types are only available if source level is 1.5 or greater\n" +
-				"----------\n"
-		: 		"----------\n" +
 				"1. ERROR in X.java (at line 3)\n" +
 				"	Zork<?,?> z = (Zork<?, ? super Number>) o;\n" +
 				"	^^^^\n" +
@@ -3673,44 +3447,8 @@ public void test076() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=196200 - variation
 public void test077() {
-	String expected = this.complianceLevel <= ClassFileConstants.JDK1_4
-		? 		"----------\n" +
-				"1. ERROR in X.java (at line 3)\n" +
-				"	Zork<?,?> z = (Zork<?, ? super Number[]>) o;\n" +
-				"	^^^^\n" +
-				"Zork cannot be resolved to a type\n" +
+	String expected =
 				"----------\n" +
-				"2. ERROR in X.java (at line 3)\n" +
-				"	Zork<?,?> z = (Zork<?, ? super Number[]>) o;\n" +
-				"	     ^^^\n" +
-				"Syntax error, parameterized types are only available if source level is 1.5 or greater\n" +
-				"----------\n" +
-				"3. ERROR in X.java (at line 3)\n" +
-				"	Zork<?,?> z = (Zork<?, ? super Number[]>) o;\n" +
-				"	               ^^^^\n" +
-				"Zork cannot be resolved to a type\n" +
-				"----------\n" +
-				"4. ERROR in X.java (at line 3)\n" +
-				"	Zork<?,?> z = (Zork<?, ? super Number[]>) o;\n" +
-				"	                    ^^^^^^^^^^^^^^^^^^^\n" +
-				"Syntax error, parameterized types are only available if source level is 1.5 or greater\n" +
-				"----------\n" +
-				"5. ERROR in X.java (at line 4)\n" +
-				"	String s = (Zork<?, ? extends Number[]>) o;\n" +
-				"	           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
-				"Zork cannot be resolved to a type\n" +
-				"----------\n" +
-				"6. ERROR in X.java (at line 4)\n" +
-				"	String s = (Zork<?, ? extends Number[]>) o;\n" +
-				"	            ^^^^\n" +
-				"Zork cannot be resolved to a type\n" +
-				"----------\n" +
-				"7. ERROR in X.java (at line 4)\n" +
-				"	String s = (Zork<?, ? extends Number[]>) o;\n" +
-				"	                 ^^^^^^^^^^^^^^^^^^^^^\n" +
-				"Syntax error, parameterized types are only available if source level is 1.5 or greater\n" +
-				"----------\n"
-		: 		"----------\n" +
 				"1. ERROR in X.java (at line 3)\n" +
 				"	Zork<?,?> z = (Zork<?, ? super Number[]>) o;\n" +
 				"	^^^^\n" +
@@ -3817,7 +3555,6 @@ public void test080() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=239758
 public void test081() {
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) return;
 	Runner runner = new Runner();
 	runner.customOptions = getCompilerOptions();
 	runner.customOptions.put(	CompilerOptions.OPTION_DocCommentSupport, CompilerOptions.ENABLED);
@@ -3912,7 +3649,6 @@ public void test081() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=239758 - variation
 public void test082() {
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) return;
 	this.runConformTest(
 			new String[] {
 				"com/ost/util/report/Matrix.java", // =================
@@ -4074,7 +3810,6 @@ public void test086() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=239758 - variation
 public void test087() {
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) return;
 	this.runNegativeTest(
 			new String[] {
 				"p/X.java", // =================
@@ -4107,7 +3842,6 @@ public void test087() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=239758 - variation
 public void test088() {
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) return;
 	this.runNegativeTest(
 			new String[] {
 				"p/X.java", // =================
@@ -4140,7 +3874,6 @@ public void test088() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=245304
 public void test089() {
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) return;
 	Map options = getCompilerOptions();
 	options.put(CompilerOptions.OPTION_DocCommentSupport, CompilerOptions.ENABLED);
 	this.runConformTest(
@@ -4175,7 +3908,6 @@ public void test089() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=247666
 public void test090() {
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) return;
 	this.runNegativeTest(
 			new String[] {
 				"X.java", // =================
@@ -4200,7 +3932,6 @@ public void test090() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=252288
 public void test091()  throws Exception {
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) return;
 	this.runNegativeTest(
 		new String[] {
 			"TypeUtils.java",
@@ -4852,7 +4583,6 @@ public void test092() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=250297 - variation
 public void test093() {
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) return;
 	this.runNegativeTest(
 			new String[] {
 				"X.java", // =================
@@ -4875,7 +4605,6 @@ public void test093() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=250297 - variation
 public void test094() {
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) return;
 	this.runNegativeTest(
 			new String[] {
 				"X.java", // =================
@@ -4902,7 +4631,6 @@ public void test094() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=250297 - variation
 public void test095() {
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) return;
 	this.runNegativeTest(
 			new String[] {
 				"X.java", // =================
@@ -4978,7 +4706,6 @@ public void test096() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=258248
 public void test097() {
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) return;
 	this.runNegativeTest(
 		new String[] {
 			"X.java", // =================
@@ -5715,7 +5442,6 @@ public void test107() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=321414
 public void test108() {
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) return;
 	String errMessage = isMinimumCompliant(ClassFileConstants.JDK11) ?
 			"----------\n" +
 			"1. WARNING in SyntheticConstructorTooManyArgs.java (at line 23)\n" +
@@ -5814,7 +5540,6 @@ public void test108() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=321414
 public void test109() {
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) return;
 	this.runConformTest(
 		new String[] {
 			"SyntheticConstructorTooManyArgs.java", //-----------------------------------------------------------------------
@@ -5897,7 +5622,6 @@ public void test109() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=321414
 public void test110() {
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) return;
 	this.runConformTest(
 		new String[] {
 			"SyntheticConstructorTooManyArgs.java", //-----------------------------------------------------------------------
@@ -5980,7 +5704,6 @@ public void test110() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=321414
 public void test111() {
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) return;
 	String errMessage = isMinimumCompliant(ClassFileConstants.JDK11) ?
 			"----------\n" +
 			"1. WARNING in SyntheticConstructorTooManyArgs.java (at line 23)\n" +
@@ -6079,7 +5802,6 @@ public void test111() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=321414
 public void test112() {
-	if (this.complianceLevel <= ClassFileConstants.JDK1_4) return;
 	this.runConformTest(
 		new String[] {
 			"SyntheticConstructorTooManyArgs.java", //-----------------------------------------------------------------------
@@ -6824,8 +6546,6 @@ public void test119() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=318682
 // Method using type parameters declared by enclosing class can't be static, so don't warn
 public void test120() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Runner runner = new Runner();
 	runner.customOptions = getCompilerOptions();
 	runner.customOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
@@ -6955,8 +6675,6 @@ public void test122() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=318682
 // If method returns type parameter not declared by it, it cannot be static
 public void test123() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Runner runner = new Runner();
 	runner.customOptions = getCompilerOptions();
 	runner.customOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
@@ -7227,8 +6945,6 @@ public void testBug335845g() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=335780
 // For this reference as an argument of a message send, method can't be static
 public void test124a() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map compilerOptions = getCompilerOptions();
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBePotentiallyStatic, CompilerOptions.ERROR);
@@ -7257,8 +6973,6 @@ public void test124a() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=335780
 // For this reference as an argument of a message send, method can't be static
 public void test124b() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map compilerOptions = getCompilerOptions();
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBePotentiallyStatic, CompilerOptions.ERROR);
@@ -7292,8 +7006,6 @@ public void test124b() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=354502
 // Anonymous class instantiation of a non-static member type, method can't be static
 public void test354502() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Runner runner = new Runner();
 	runner.customOptions = getCompilerOptions();
 	runner.customOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
@@ -7327,7 +7039,6 @@ public void test354502() {
 }
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=360164
 public void test360164() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5) return;
 	this.runConformTest(
 			new String[] {
 					"p/B.java",
@@ -7406,8 +7117,6 @@ public void test360164() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 // SingleNameReference, assignment of instance field inside a local class method
 public void test376550_1a() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map compilerOptions = getCompilerOptions();
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBePotentiallyStatic, CompilerOptions.ERROR);
@@ -7438,8 +7147,6 @@ public void test376550_1a() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 // SingleNameReference, assignment of instance field of local class inside a local class method
 public void test376550_1b() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	new Runner() {{
 	  this.customOptions = getCompilerOptions();
 	  this.customOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
@@ -7476,8 +7183,6 @@ public void test376550_1b() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 // LocalDeclaration with type as a type variable binding
 public void test376550_2a() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Runner runner = new Runner();
 	runner.customOptions = getCompilerOptions();
 	runner.customOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
@@ -7512,8 +7217,6 @@ public void test376550_2a() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 // LocalDeclaration with type as a type variable binding
 public void test376550_2b() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map compilerOptions = getCompilerOptions();
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBePotentiallyStatic, CompilerOptions.ERROR);
@@ -7542,8 +7245,6 @@ public void test376550_2b() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 // MessageSend, calling outer class method inside a local class method
 public void test376550_3a() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map compilerOptions = getCompilerOptions();
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBePotentiallyStatic, CompilerOptions.ERROR);
@@ -7573,8 +7274,6 @@ public void test376550_3a() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 // MessageSend, calling local class method inside a local class method
 public void test376550_3b() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Runner runner = new Runner();
 	runner.customOptions = getCompilerOptions();
 	runner.customOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
@@ -7610,8 +7309,6 @@ public void test376550_3b() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 // Local class instance field is an argument in messageSend in local class method
 public void test376550_4a() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Runner runner = new Runner();
 	runner.customOptions = getCompilerOptions();
 	runner.customOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
@@ -7648,8 +7345,6 @@ public void test376550_4a() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 // Outerclass instance field is an argument in messageSend in local class method
 public void test376550_4b() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map compilerOptions = getCompilerOptions();
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBePotentiallyStatic, CompilerOptions.ERROR);
@@ -7680,8 +7375,6 @@ public void test376550_4b() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 // QualifiedNameReference, accessing local class instance field
 public void test376550_5a() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Runner runner = new Runner();
 	runner.customOptions = getCompilerOptions();
 	runner.customOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
@@ -7718,8 +7411,6 @@ public void test376550_5a() {
 // https://bugs.eclispe.org/379784 - [compiler] "Method can be static" is not getting reported
 // Variation of the above
 public void test376550_5aa() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Runner runner = new Runner();
 	runner.customOptions = getCompilerOptions();
 	runner.customOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
@@ -7757,8 +7448,6 @@ public void test376550_5aa() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 // QualifiedNameReference, accessing outer class instance field
 public void test376550_5b() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map compilerOptions = getCompilerOptions();
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBePotentiallyStatic, CompilerOptions.ERROR);
@@ -7788,8 +7477,6 @@ public void test376550_5b() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 // QualifiedNameRef.analyseCode()
 public void test376550_6a() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Runner runner = new Runner();
 	runner.customOptions = getCompilerOptions();
 	runner.customOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
@@ -7825,8 +7512,6 @@ public void test376550_6a() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 // QualifiedNameRef.analyseCode()
 public void test376550_6b() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map compilerOptions = getCompilerOptions();
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBePotentiallyStatic, CompilerOptions.ERROR);
@@ -7857,8 +7542,6 @@ public void test376550_6b() {
 // QualifiedAllocationExpression, allocating an anonymous type without an enclosing instance of parent type
 // anon. type is declared in local class
 public void test376550_7a() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Runner runner = new Runner();
 	runner.customOptions = getCompilerOptions();
 	runner.customOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
@@ -7895,8 +7578,6 @@ public void test376550_7a() {
 // QualifiedAllocationExpression, allocating an anonymous type without an enclosing instance of parent type
 // anon. type is declared in outer class
 public void test376550_7b() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map compilerOptions = getCompilerOptions();
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBePotentiallyStatic, CompilerOptions.ERROR);
@@ -7926,8 +7607,6 @@ public void test376550_7b() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 // FieldRef, from object of a class in outer class
 public void test376550_8a() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Runner runner = new Runner();
 	runner.customOptions = getCompilerOptions();
 	runner.customOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
@@ -7963,8 +7642,6 @@ public void test376550_8a() {
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 //FieldRef, from object of a class in local class
 public void test376550_8b() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map compilerOptions = getCompilerOptions();
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBePotentiallyStatic, CompilerOptions.ERROR);
@@ -7994,8 +7671,6 @@ public void test376550_8b() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 // QualifiedNameRef, accessing a field from local class field
 public void test376550_9a() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Runner runner = new Runner();
 	runner.customOptions = getCompilerOptions();
 	runner.customOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
@@ -8033,8 +7708,6 @@ public void test376550_9a() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 // QualifiedNameRef, accessing a field from local class field
 public void test376550_9b() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map compilerOptions = getCompilerOptions();
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBePotentiallyStatic, CompilerOptions.ERROR);
@@ -8066,8 +7739,6 @@ public void test376550_9b() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 // QualifiedNameRef, accessing a field from local class field
 public void test376550_10a() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Runner runner = new Runner();
 	runner.customOptions = getCompilerOptions();
 	runner.customOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
@@ -8105,8 +7776,6 @@ public void test376550_10a() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 // QualifiedNameRef, accessing a field from local class field
 public void test376550_10b() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map compilerOptions = getCompilerOptions();
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBePotentiallyStatic, CompilerOptions.ERROR);
@@ -8138,8 +7807,6 @@ public void test376550_10b() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 // bug test case
 public void test376550_11() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Runner runner = new Runner();
 	runner.customOptions = getCompilerOptions();
 	runner.customOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
@@ -8160,20 +7827,10 @@ public void test376550_11() {
 				"}"
 		};
 	runner.expectedCompilerLog = isMinimumCompliant(ClassFileConstants.JDK11) ?
-		"----------\n" +
-		"1. WARNING in X.java (at line 6)\n" +
-		"	return new ArrayList<Object>() {\n" +
-		"	           ^^^^^^^^^^^^^^^^^^^\n" +
-		"The serializable class  does not declare a static final serialVersionUID field of type long\n" +
-		"----------\n"
+		""
 		:
 		"----------\n" +
-		"1. WARNING in X.java (at line 6)\n" +
-		"	return new ArrayList<Object>() {\n" +
-		"	           ^^^^^^^^^^^^^^^^^^^\n" +
-		"The serializable class  does not declare a static final serialVersionUID field of type long\n" +
-		"----------\n" +
-		"2. WARNING in X.java (at line 7)\n" +
+		"1. WARNING in X.java (at line 7)\n" +
 		"	{ add(o);}\n" +
 		"	      ^\n" +
 		"Read access to enclosing field X.o is emulated by a synthetic accessor method\n" +
@@ -8185,8 +7842,6 @@ public void test376550_11() {
 // https://bugs.eclipse.org/379784 - [compiler] "Method can be static" is not getting reported
 // bug test case
 public void test376550_11a() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Runner runner = new Runner();
 	runner.customOptions = getCompilerOptions();
 	runner.customOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
@@ -8212,11 +7867,6 @@ public void test376550_11a() {
 		"	public final Collection<Object> go() {\n" +
 		"	                                ^^^^\n" +
 		"The method go() from the type X can be declared as static\n" +
-		"----------\n" +
-		"2. WARNING in X.java (at line 6)\n" +
-		"	return new ArrayList<Object>() {\n" +
-		"	           ^^^^^^^^^^^^^^^^^^^\n" +
-		"The serializable class  does not declare a static final serialVersionUID field of type long\n" +
 		"----------\n";
 	runner.javacTestOptions =
 		JavacTestOptions.Excuse.EclipseWarningConfiguredAsError;
@@ -8225,8 +7875,6 @@ public void test376550_11a() {
 
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 public void test376550_12() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Runner runner = new Runner();
 	runner.customOptions = getCompilerOptions();
 	runner.customOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
@@ -8252,11 +7900,6 @@ public void test376550_12() {
 		"	public final <E1> Collection<E1> go() {\n" +
 		"	                                 ^^^^\n" +
 		"The method go() from the type X<E> can be declared as static\n" +
-		"----------\n" +
-		"2. WARNING in X.java (at line 6)\n" +
-		"	return new ArrayList<E1>() {\n" +
-		"	           ^^^^^^^^^^^^^^^\n" +
-		"The serializable class  does not declare a static final serialVersionUID field of type long\n" +
 		"----------\n";
 	runner.javacTestOptions =
 		JavacTestOptions.Excuse.EclipseWarningConfiguredAsError;
@@ -8266,8 +7909,6 @@ public void test376550_12() {
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=376550
 // https://bugs.eclipse.org/379834 - Wrong "method can be static" in presence of qualified super and different staticness of nested super class.
 public void test376550_13() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map compilerOptions = getCompilerOptions();
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBePotentiallyStatic, CompilerOptions.ERROR);
@@ -8300,8 +7941,6 @@ public void test376550_13() {
 
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=379530
 public void test379530() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map compilerOptions = getCompilerOptions();
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBePotentiallyStatic, CompilerOptions.ERROR);
@@ -8376,8 +8015,6 @@ public void test393781() {
 	}
 }
 private void runStaticWarningConformTest(String fileName, String body) {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5)
-		return;
 	Map compilerOptions = getCompilerOptions();
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBeStatic, CompilerOptions.ERROR);
 	compilerOptions.put(CompilerOptions.OPTION_ReportMethodCanBePotentiallyStatic, CompilerOptions.ERROR);
@@ -8698,8 +8335,6 @@ public void test406396a() {
 	runner.runNegativeTest();
 }
 public void testBug542829() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_7) return;
-
 	// m.Issing is a type that comes and goes:
 	String nameMissing = "m/Issing.java";
 	String contentMissing =
@@ -8784,8 +8419,6 @@ public void testBug542829() {
 	runner.runConformTest();
 }
 public void testBug576735() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5) return;
-
 	String path = getCompilerTestsPluginDirectoryPath() + File.separator + "workspace" + File.separator + "lib576735.jar";
 	String[] libs = getDefaultClassPaths();
 	int len = libs.length;
@@ -8828,4 +8461,1823 @@ public void testBug576735() {
 			"----------\n";
 	runner.runNegativeTest();
 }
+public void testMissingClassNeededForOverloadResolution() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			public class B {
+				public void m(A a) {}
+				public void m(Object s) {}
+				public void m(Object s1, String s2) {}
+				public void other() {}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A.class"));
+	runner.shouldFlushOutputDirectory = false;
+
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			public class C {
+				void test(B b) {
+					b.other(); 		// no need to see A for other()
+					b.m(this, "");	// overload selected by arity
+				}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	runner.testFiles = new String[] {
+			"p2/D.java",
+			"""
+			package p2;
+			import p1.B;
+			public class D {
+				void test(B b) {
+					b.m(this);	// cannot select without seeing class A
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+		----------
+		1. ERROR in p2\\D.java (at line 5)
+			b.m(this);	// cannot select without seeing class A
+			  ^
+		The method m(A) from the type B refers to the missing type A
+		----------
+		""";
+	runner.runNegativeTest();
+}
+public void testMissingClassNeededForOverloadResolution_pickByLateArg() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"p1/MissingType.java",
+			"""
+			package p1;
+			public class MissingType {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			import java.util.Date;
+			public interface B {
+				public void m(String s, MissingType m, Date d);
+				public void m(String s, Object o, Integer i);
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "MissingType.class"));
+	runner.shouldFlushOutputDirectory = false;
+
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			public class C {
+				void test(B b) {
+					b.m("Hello", new Object(), 42); // last arg rules out the overload with MissingType
+				}
+			}
+			"""
+		};
+	runner.runConformTest();
+}
+public void testMissingClassNeededForOverloadResolution_ctor() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			public class B {
+				public B(A a) {}
+				public B(Object s) {}
+				public B(Object s1, String s2) {}
+				public B() {}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A.class"));
+	runner.shouldFlushOutputDirectory = false;
+
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			public class C {
+				void test(B b) {
+					new B(); 			// no need to see A for B()
+					new B(this, "");	// overload selected by arity
+				}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	runner.testFiles = new String[] {
+			"p2/D.java",
+			"""
+			package p2;
+			import p1.B;
+			public class D {
+				void test(B b) {
+					new B(this);	// cannot select without seeing class A
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+		----------
+		1. ERROR in p2\\D.java (at line 5)
+			new B(this);	// cannot select without seeing class A
+			^^^^^^^^^^^
+		The constructor B(A) refers to the missing type A
+		----------
+		""";
+	runner.runNegativeTest();
+}
+public void testMissingClassNeededForOverloadResolution_varargs1a() {
+	// varargs arg: B vs Missing
+	Runner runner = new Runner();
+	runner.customOptions = getCompilerOptions();
+	runner.testFiles = new String[] {
+			"p1/A1.java",
+			"""
+			package p1;
+			public class A1 {}
+			""",
+			"p1/A2.java",
+			"""
+			package p1;
+			public class A2 {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			public class B {
+				public void m(Object o1, B... s) {}
+				public void m(Object o1, A1... a) {}
+				public void m(Object o1, A2... a) {}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary files A1, A2 (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A1.class"));
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A2.class"));
+	runner.shouldFlushOutputDirectory = false;
+
+	runner.customOptions.put(CompilerOptions.OPTION_ReportVarargsArgumentNeedCast, CompilerOptions.IGNORE);
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			public class C {
+				void test(B b) {
+					b.m(this); // simply ambiguous as we don't even look at A1 or A2
+					b.m(this, null);
+					b.m(this, b);
+					b.m(this, b, b);
+					b.m(this, new B[0]);
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. ERROR in p2\\C.java (at line 5)
+				b.m(this); // simply ambiguous as we don't even look at A1 or A2
+				  ^
+			The method m(Object, B[]) is ambiguous for the type B
+			----------
+			2. ERROR in p2\\C.java (at line 6)
+				b.m(this, null);
+				  ^
+			The method m(Object, A1...) from the type B refers to the missing type A1
+			----------
+			3. ERROR in p2\\C.java (at line 7)
+				b.m(this, b);
+				  ^
+			The method m(Object, A1...) from the type B refers to the missing type A1
+			----------
+			4. ERROR in p2\\C.java (at line 8)
+				b.m(this, b, b);
+				  ^
+			The method m(Object, A1...) from the type B refers to the missing type A1
+			----------
+			5. ERROR in p2\\C.java (at line 9)
+				b.m(this, new B[0]);
+				  ^
+			The method m(Object, A1...) from the type B refers to the missing type A1
+			----------
+			""";
+	runner.runNegativeTest();
+}
+public void testMissingClassNeededForOverloadResolution_varargs1a_ctor() {
+	// varargs arg: B vs Missing
+	Runner runner = new Runner();
+	runner.customOptions = getCompilerOptions();
+	runner.testFiles = new String[] {
+			"p1/A1.java",
+			"""
+			package p1;
+			public class A1 {}
+			""",
+			"p1/A2.java",
+			"""
+			package p1;
+			public class A2 {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			public class B {
+				public B(Object o1, B... s) {}
+				public B(Object o1, A1... a) {}
+				public B(Object o1, A2... a) {}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary files A1, A2 (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A1.class"));
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A2.class"));
+	runner.shouldFlushOutputDirectory = false;
+
+	runner.customOptions.put(CompilerOptions.OPTION_ReportVarargsArgumentNeedCast, CompilerOptions.IGNORE);
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			public class C {
+				void test(B b) {
+					new B(this); // simply ambiguous as we don't even look at A1 or A2
+					new B(this, null);
+					new B(this, b);
+					new B(this, b, b);
+					new B(this, new B[0]);
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. ERROR in p2\\C.java (at line 5)
+				new B(this); // simply ambiguous as we don't even look at A1 or A2
+				^^^^^^^^^^^
+			The constructor B(Object, B[]) is ambiguous
+			----------
+			2. ERROR in p2\\C.java (at line 6)
+				new B(this, null);
+				^^^^^^^^^^^^^^^^^
+			The constructor B(Object, A1...) refers to the missing type A1
+			----------
+			3. ERROR in p2\\C.java (at line 7)
+				new B(this, b);
+				^^^^^^^^^^^^^^
+			The constructor B(Object, A1...) refers to the missing type A1
+			----------
+			4. ERROR in p2\\C.java (at line 8)
+				new B(this, b, b);
+				^^^^^^^^^^^^^^^^^
+			The constructor B(Object, A1...) refers to the missing type A1
+			----------
+			5. ERROR in p2\\C.java (at line 9)
+				new B(this, new B[0]);
+				^^^^^^^^^^^^^^^^^^^^^
+			The constructor B(Object, A1...) refers to the missing type A1
+			----------
+			""";
+	runner.runNegativeTest();
+}
+public void testMissingClassNeededForOverloadResolution_varargs1b() {
+	// like testMissingClassNeededForOverloadResolution_varargs1a, but no preceding regular parameter
+	Runner runner = new Runner();
+	runner.customOptions = getCompilerOptions();
+	runner.testFiles = new String[] {
+			"p1/A1.java",
+			"""
+			package p1;
+			public class A1 {}
+			""",
+			"p1/A2.java",
+			"""
+			package p1;
+			public class A2 {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			public class B {
+				public void m(String... s) {}
+				public void m(A1... a) {}
+				public void m(A2... a) {}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary files A1, A1 (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A1.class"));
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A2.class"));
+	runner.shouldFlushOutputDirectory = false;
+
+	runner.customOptions.put(CompilerOptions.OPTION_ReportVarargsArgumentNeedCast, CompilerOptions.IGNORE);
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			public class C {
+				void test(B b) {
+					b.m(); // simply ambiguous as we don't even look at A1 or A2
+					b.m(null);
+					b.m(b);
+					b.m(b, b);
+					b.m(new B[0]);
+					b.m("");			// would like to check against A1 / A2
+					b.m("", "");		// would like to check against A1 / A2
+					b.m(new String[0]);	// exact match
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. ERROR in p2\\C.java (at line 5)
+				b.m(); // simply ambiguous as we don't even look at A1 or A2
+				  ^
+			The method m(String[]) is ambiguous for the type B
+			----------
+			2. ERROR in p2\\C.java (at line 6)
+				b.m(null);
+				  ^
+			The method m(A1...) from the type B refers to the missing type A1
+			----------
+			3. ERROR in p2\\C.java (at line 7)
+				b.m(b);
+				  ^
+			The method m(A1...) from the type B refers to the missing type A1
+			----------
+			4. ERROR in p2\\C.java (at line 8)
+				b.m(b, b);
+				  ^
+			The method m(A1...) from the type B refers to the missing type A1
+			----------
+			5. ERROR in p2\\C.java (at line 9)
+				b.m(new B[0]);
+				  ^
+			The method m(A1...) from the type B refers to the missing type A1
+			----------
+			6. ERROR in p2\\C.java (at line 10)
+				b.m("");			// would like to check against A1 / A2
+				  ^
+			The method m(A1...) from the type B refers to the missing type A1
+			----------
+			7. ERROR in p2\\C.java (at line 11)
+				b.m("", "");		// would like to check against A1 / A2
+				  ^
+			The method m(A1...) from the type B refers to the missing type A1
+			----------
+			""";
+	runner.runNegativeTest();
+}
+public void testMissingClassNeededForOverloadResolution_varargs1c() {
+	// varargs arg: only missing types competing
+	Runner runner = new Runner();
+	runner.customOptions = getCompilerOptions();
+	runner.testFiles = new String[] {
+			"p1/A1.java",
+			"""
+			package p1;
+			public class A1 {}
+			""",
+			"p1/A2.java",
+			"""
+			package p1;
+			public class A2 {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			public class B {
+				public void m(Object o1, A1... a) {}
+				public void m(Object o1, A2... a) {}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary files A1, A1 (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A1.class"));
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A2.class"));
+	runner.shouldFlushOutputDirectory = false;
+
+	runner.customOptions.put(CompilerOptions.OPTION_ReportVarargsArgumentNeedCast, CompilerOptions.IGNORE);
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			public class C {
+				void test(B b) {
+					b.m(this); // simply ambiguous as we don't even look at A1 or A2
+					b.m(this, null);
+					b.m(this, b);
+					b.m(this, b, b);
+					b.m(this, new B[0]);
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. ERROR in p2\\C.java (at line 5)
+				b.m(this); // simply ambiguous as we don't even look at A1 or A2
+				  ^
+			The method m(Object, A1[]) is ambiguous for the type B
+			----------
+			2. ERROR in p2\\C.java (at line 6)
+				b.m(this, null);
+				  ^
+			The method m(Object, A1...) from the type B refers to the missing type A1
+			----------
+			3. ERROR in p2\\C.java (at line 7)
+				b.m(this, b);
+				  ^
+			The method m(Object, A1...) from the type B refers to the missing type A1
+			----------
+			4. ERROR in p2\\C.java (at line 8)
+				b.m(this, b, b);
+				  ^
+			The method m(Object, A1...) from the type B refers to the missing type A1
+			----------
+			5. ERROR in p2\\C.java (at line 9)
+				b.m(this, new B[0]);
+				  ^
+			The method m(Object, A1...) from the type B refers to the missing type A1
+			----------
+			""";
+	runner.runNegativeTest();
+}
+public void testMissingClassNeededForOverloadResolution_varargs1d() {
+	// like testMissingClassNeededForOverloadResolution_varargs1c, but no preceding regular parameter
+	Runner runner = new Runner();
+	runner.customOptions = getCompilerOptions();
+	runner.testFiles = new String[] {
+			"p1/A1.java",
+			"""
+			package p1;
+			public class A1 {}
+			""",
+			"p1/A2.java",
+			"""
+			package p1;
+			public class A2 {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			public class B {
+				public void m(A1... a) {}
+				public void m(A2... a) {}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary files A1, A1 (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A1.class"));
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A2.class"));
+	runner.shouldFlushOutputDirectory = false;
+
+	runner.customOptions.put(CompilerOptions.OPTION_ReportVarargsArgumentNeedCast, CompilerOptions.IGNORE);
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			public class C {
+				void test(B b) {
+					b.m(); // simply ambiguous as we don't even look at A1 or A2
+					b.m(null);
+					b.m(b);
+					b.m(b, b);
+					b.m(new B[0]);
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. ERROR in p2\\C.java (at line 5)
+				b.m(); // simply ambiguous as we don't even look at A1 or A2
+				  ^
+			The method m(A1[]) is ambiguous for the type B
+			----------
+			2. ERROR in p2\\C.java (at line 6)
+				b.m(null);
+				  ^
+			The method m(A1...) from the type B refers to the missing type A1
+			----------
+			3. ERROR in p2\\C.java (at line 7)
+				b.m(b);
+				  ^
+			The method m(A1...) from the type B refers to the missing type A1
+			----------
+			4. ERROR in p2\\C.java (at line 8)
+				b.m(b, b);
+				  ^
+			The method m(A1...) from the type B refers to the missing type A1
+			----------
+			5. ERROR in p2\\C.java (at line 9)
+				b.m(new B[0]);
+				  ^
+			The method m(A1...) from the type B refers to the missing type A1
+			----------
+			""";
+	runner.runNegativeTest();
+}
+public void testMissingClassNeededForOverloadResolution_varargs2() {
+	// different arities
+	Runner runner = new Runner();
+	runner.customOptions = getCompilerOptions();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			public class B {
+				public void m(Object o1, String s, A... a) {}
+				public void m(Object o1) {}
+				public void n(Object o1, A... a) {}
+				public void n(Object o1) {}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A.class"));
+	runner.shouldFlushOutputDirectory = false;
+
+	runner.customOptions.put(CompilerOptions.OPTION_ReportVarargsArgumentNeedCast, CompilerOptions.IGNORE);
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			public class C {
+				void test(B b) {
+					b.m(this, "");			// overload selected by arity, trailing A[] is irrelevant
+					b.m(this);				// overload selected by arity, no reference to A
+				}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	runner.testFiles = new String[] {
+			"p2/D.java",
+			"""
+			package p2;
+			import p1.B;
+			public class D {
+				void test(B b) {
+					b.n(this, null);		// passing null into A[] is not OK
+					b.n(this, null, null);	// passing null into A is not OK (could potentially be accepted)
+					b.n(this);				// resolvable in strict mode, ignore the varargs method
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. ERROR in p2\\D.java (at line 5)
+				b.n(this, null);		// passing null into A[] is not OK
+				  ^
+			The method n(Object, A...) from the type B refers to the missing type A
+			----------
+			2. ERROR in p2\\D.java (at line 6)
+				b.n(this, null, null);	// passing null into A is not OK (could potentially be accepted)
+				  ^
+			The method n(Object, A...) from the type B refers to the missing type A
+			----------
+			""";
+	runner.runNegativeTest();
+}
+public void testMissingClassNeededForOverloadResolution_varargs2_ctorOK() {
+	// different arities
+	Runner runner = new Runner();
+	runner.customOptions = getCompilerOptions();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			public class B {
+				public B(Object o1, String s, A... a) {}
+				public B(Object o1) {}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A.class"));
+	runner.shouldFlushOutputDirectory = false;
+
+	runner.customOptions.put(CompilerOptions.OPTION_ReportVarargsArgumentNeedCast, CompilerOptions.IGNORE);
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			public class C {
+				void test() {
+					new B(this, "");			// overload selected by arity, trailing A[] is irrelevant
+					new B(this);				// overload selected by arity, no reference to A
+				}
+			}
+			"""
+		};
+	runner.runConformTest();
+}
+public void testMissingClassNeededForOverloadResolution_varargs2_qualCtorOK() {
+	// different arities
+	Runner runner = new Runner();
+	runner.customOptions = getCompilerOptions();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A {}
+			""",
+			"p1/Outer.java",
+			"""
+			package p1;
+			public class Outer {
+				public class B {
+					public B(Object o1, String s, A... a) {}
+					public B(Object o1) {}
+				}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A.class"));
+	runner.shouldFlushOutputDirectory = false;
+
+	runner.customOptions.put(CompilerOptions.OPTION_ReportVarargsArgumentNeedCast, CompilerOptions.IGNORE);
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.Outer;
+			public class C {
+				void test(Outer outer) {
+					outer.new B(this, "");			// overload selected by arity, trailing A[] is irrelevant
+					outer.new B(this);				// overload selected by arity, no reference to A
+				}
+			}
+			"""
+		};
+	runner.runConformTest();
+}
+public void testMissingClassNeededForOverloadResolution_varargs2_ctorNOK() {
+	// different arities
+	Runner runner = new Runner();
+	runner.customOptions = getCompilerOptions();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			public class B {
+				public B(Object o1, A... a) {}
+				public B(Object o1) {}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A.class"));
+	runner.shouldFlushOutputDirectory = false;
+
+	runner.customOptions.put(CompilerOptions.OPTION_ReportVarargsArgumentNeedCast, CompilerOptions.IGNORE);
+
+	runner.testFiles = new String[] {
+			"p2/D.java",
+			"""
+			package p2;
+			import p1.B;
+			public class D {
+				void test(B b) {
+					new B(this, null);		// passing null into A[] is not OK
+					new B(this, null, null);	// passing null into A is not OK (could potentially be accepted)
+					new B(this);				// resolvable in strict mode, ignore the varargs method
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. ERROR in p2\\D.java (at line 5)
+				new B(this, null);		// passing null into A[] is not OK
+				^^^^^^^^^^^^^^^^^
+			The constructor B(Object, A...) refers to the missing type A
+			----------
+			2. ERROR in p2\\D.java (at line 6)
+				new B(this, null, null);	// passing null into A is not OK (could potentially be accepted)
+				^^^^^^^^^^^^^^^^^^^^^^^
+			The constructor B(Object, A...) refers to the missing type A
+			----------
+			""";
+	runner.runNegativeTest();
+}
+public void testMissingClassNeededForOverloadResolution_varargs3() {
+	// missing type in non-varargs position
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			public class B {
+				public void m(A a, String... args) {}
+				public void m(Object s, Number... args) {}
+				public void m(Object s1, String s2) {}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A.class"));
+	runner.shouldFlushOutputDirectory = false;
+
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			public class C {
+				void test(B b) {
+					b.m(this, "");	// two overloads could apply (not knowing A)
+					b.m(this, 3);	// overload effectively selected by 2nd arg
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. ERROR in p2\\C.java (at line 5)
+				b.m(this, "");	// two overloads could apply (not knowing A)
+				  ^
+			The method m(A, String...) from the type B refers to the missing type A
+			----------
+			""";
+	runner.runNegativeTest();
+}
+public void testMissingClassNeededForOverloadResolution_varargs3_ctor() {
+	// missing type in non-varargs position
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			public class B {
+				public B(A a, String... args) {}
+				public B(Object s, Number... args) {}
+				public B(Object s1, String s2) {}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A.class"));
+	runner.shouldFlushOutputDirectory = false;
+
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			public class C {
+				void test(B b) {
+					new B(this, "");	// two overloads could apply (not knowing A)
+					new B(this, 3);		// overload effectively selected by 2nd arg
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. ERROR in p2\\C.java (at line 5)
+				new B(this, "");	// two overloads could apply (not knowing A)
+				^^^^^^^^^^^^^^^
+			The constructor B(A, String...) refers to the missing type A
+			----------
+			""";
+	runner.runNegativeTest();
+}
+public void testMissingClass_varargs4_noArg() {
+	// missing type in non-varargs position
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			public class B {
+				public B(A... a) {}
+				public void m(A... a) {}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A.class"));
+	runner.shouldFlushOutputDirectory = false;
+
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			public class C {
+				void test(B b) {
+					new B();
+					b.m();
+				}
+			}
+			"""
+		};
+	runner.runConformTest();
+}
+public void testMissingClass_returnType_OK() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A {
+				public A() { System.out.print("new A()"); }
+			}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			public class B {
+				public A m(Object o) {
+					System.out.print("B.m()");
+					return new A();
+				}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// temporarily move A.class to A.moved (i.e. simulate removing it from classpath for the next compile)
+	File classFileA = new File(OUTPUT_DIR, "p1" + File.separator + "A.class");
+	File movedFileA = new File(OUTPUT_DIR, "p1" + File.separator + "A.moved");
+	classFileA.renameTo(movedFileA);
+	runner.shouldFlushOutputDirectory = false;
+
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			public class C extends B {
+				void test(B b) {
+					b.m(this);
+				}
+			}
+			"""
+		};
+	runner.expectedErrorString = "java.lang.NoClassDefFoundError: p1/A\n";
+	runner.runConformTest();
+
+	runner.testFiles = new String[] {
+			"p2/Main.java",
+			"""
+			package p2;
+			import p1.B;
+			public class Main {
+				public static void main(String... args) {
+					new C().test(new B());
+					System.out.print("SUCCESS");
+				}
+			}
+			"""
+		};
+	// restore A.class and expect execution of Main to succeed
+	movedFileA.renameTo(classFileA);
+	runner.expectedOutputString = "B.m()new A()SUCCESS";
+	runner.shouldFlushOutputDirectory = false;
+	runner.expectedErrorString = null;
+	runner.runConformTest();
+}
+public void testMissingClass_returnType_NOK() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			public class B {
+				public A m(Object o) { return new A(); }
+				public void n(A a) {}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A.class"));
+
+	runner.shouldFlushOutputDirectory = false;
+
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			import java.util.function.Function;
+			public class C extends B {
+				void test(B b) {
+					B b2 = b.m(this);
+					b.n(b.m(this));
+					boolean f = b.m(this) == b;
+					f = b.m(this) instanceof B;
+					Function<?,?> fun = b.m(this)::foo;
+					Object o = b.m(this).new Inner();
+				}
+				@Override
+				public B m(Object o) { return super.m(o); }
+				class Inner {}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. ERROR in p2\\C.java (at line 6)
+				B b2 = b.m(this);
+				         ^
+			The method m(Object) from the type B refers to the missing type A
+			----------
+			2. ERROR in p2\\C.java (at line 7)
+				b.n(b.m(this));
+				      ^
+			The method m(Object) from the type B refers to the missing type A
+			----------
+			3. ERROR in p2\\C.java (at line 8)
+				boolean f = b.m(this) == b;
+				              ^
+			The method m(Object) from the type B refers to the missing type A
+			----------
+			4. ERROR in p2\\C.java (at line 9)
+				f = b.m(this) instanceof B;
+				      ^
+			The method m(Object) from the type B refers to the missing type A
+			----------
+			5. ERROR in p2\\C.java (at line 10)
+				Function<?,?> fun = b.m(this)::foo;
+				                      ^
+			The method m(Object) from the type B refers to the missing type A
+			----------
+			7. ERROR in p2\\C.java (at line 11)
+				Object o = b.m(this).new Inner();
+				             ^
+			The method m(Object) from the type B refers to the missing type A
+			----------
+			8. ERROR in p2\\C.java (at line 14)
+				public B m(Object o) { return super.m(o); }
+				       ^
+			The return type is incompatible with B.m(Object)
+			----------
+			9. ERROR in p2\\C.java (at line 14)
+				public B m(Object o) { return super.m(o); }
+				                                    ^
+			The method m(Object) from the type B refers to the missing type A
+			----------
+			""";
+	runner.runNegativeTest();
+}
+public void testMissingClass_exception() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A extends Exception {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			import p1.A;
+			public class B {
+				public void m() throws A {}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A.class"));
+
+	runner.shouldFlushOutputDirectory = false;
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			class C {
+				void test(B b) {
+					b.m();
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. ERROR in p2\\C.java (at line 5)
+				b.m();
+				  ^
+			The method m() from the type B refers to the missing type A
+			----------
+			""";
+	runner.runNegativeTest();
+}
+public void testMissingClass_exception_ctor() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A extends Exception {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			import p1.A;
+			public class B {
+				public B() throws A {}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A.class"));
+
+	runner.shouldFlushOutputDirectory = false;
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			class C {
+				void test() {
+					new B();
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. ERROR in p2\\C.java (at line 5)
+				new B();
+				^^^^^^^
+			The constructor B() refers to the missing type A
+			----------
+			""";
+	runner.runNegativeTest();
+}
+public void testMissingClass_typeVariableBound() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			import p1.A;
+			public class B {
+				public void m(Number n) {} 			// would match, but ...
+				public <T extends A> void m(T t) {}	// ... don't rule out method with missing type
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A.class"));
+
+	runner.shouldFlushOutputDirectory = false;
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			class C {
+				void test(B b) {
+					b.m(Integer.valueOf(13));
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. ERROR in p2\\C.java (at line 5)
+				b.m(Integer.valueOf(13));
+				  ^
+			The method m(T) from the type B refers to the missing type A
+			----------
+			""";
+	runner.runNegativeTest();
+}
+public void testMissingClass_typeVariableBound_OK() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			import p1.A;
+			public class B {
+				public B(Number n) {} 			// would match, but ...
+				public <T extends A> B(T t) {}	// ... don't rule out method with missing type
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A.class"));
+
+	runner.shouldFlushOutputDirectory = false;
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			class C {
+				void test(B b) {
+					new B(Integer.valueOf(13));
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. ERROR in p2\\C.java (at line 5)
+				new B(Integer.valueOf(13));
+				^^^^^^^^^^^^^^^^^^^^^^^^^^
+			The constructor B(T) refers to the missing type A
+			----------
+			""";
+	runner.runNegativeTest();
+}
+public void testMissingClass_typeVariableBound2() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			import p1.A;
+			public class B<T extends A> {
+				public void m(T t) {}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A.class"));
+
+	runner.shouldFlushOutputDirectory = false;
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			class C {
+				void test(B<C> b) {
+					b.m(this);
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. ERROR in p2\\C.java (at line 1)
+				package p2;
+				^
+			The type p1.A cannot be resolved. It is indirectly referenced from required type p1.B
+			----------
+			2. ERROR in p2\\C.java (at line 4)
+				void test(B<C> b) {
+				            ^
+			Bound mismatch: The type C is not a valid substitute for the bounded parameter <T extends A> of the type B<T>
+			----------
+			""";
+	runner.runNegativeTest();
+}
+public void testMissingClass_typeVariableBound2_ctor() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A {}
+			""",
+			"p1/B.java",
+			"""
+			package p1;
+			import p1.A;
+			public class B<T extends A> {
+				public B(T t) {}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A.class"));
+
+	runner.shouldFlushOutputDirectory = false;
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.B;
+			class C {
+				B<C> test() {
+					new B<>(this);
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. ERROR in p2\\C.java (at line 1)
+				package p2;
+				^
+			The type p1.A cannot be resolved. It is indirectly referenced from required type p1.B
+			----------
+			2. ERROR in p2\\C.java (at line 4)
+				B<C> test() {
+				  ^
+			Bound mismatch: The type C is not a valid substitute for the bounded parameter <T extends A> of the type B<T>
+			----------
+			3. ERROR in p2\\C.java (at line 5)
+				new B<>(this);
+				^^^^^^^^^^^^^
+			Cannot infer type arguments for B<>
+			----------
+			""";
+	runner.runNegativeTest();
+}
+public void testMissingClass_samMissingParameterType_OK() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A {}
+			""",
+			"p1/F.java",
+			"""
+			package p1;
+			import p1.A;
+			public interface F {
+				public void m(A a);
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A.class"));
+
+	runner.shouldFlushOutputDirectory = false;
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.F;
+			class C {
+				F test() {
+					return a -> {};
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. ERROR in p2\\C.java (at line 5)
+				return a -> {};
+				       ^^^^
+			This lambda expression refers to the missing type A
+			----------
+			""";
+	runner.runNegativeTest();
+}
+public void testMissingClass_samMissingParameterType_NOK() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A {}
+			""",
+			"p1/F.java",
+			"""
+			package p1;
+			import p1.A;
+			public interface F {
+				public void m(A a);
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A.class"));
+
+	runner.shouldFlushOutputDirectory = false;
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.F;
+			class C {
+				F test() {
+					return a -> bar(a);
+				}
+				void bar(C c) {}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. ERROR in p2\\C.java (at line 5)
+				return a -> bar(a);
+				       ^^^^^^^^^^^
+			This lambda expression refers to the missing type A
+			----------
+			""";
+	runner.runNegativeTest();
+}
+public void testMissingClass_samMissingReturnType() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"p1/A.java",
+			"""
+			package p1;
+			public class A {}
+			""",
+			"p1/F.java",
+			"""
+			package p1;
+			import p1.A;
+			public interface F {
+				public A m();
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file A (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "A.class"));
+
+	runner.shouldFlushOutputDirectory = false;
+	runner.testFiles = new String[] {
+			"p2/C.java",
+			"""
+			package p2;
+			import p1.F;
+			class C {
+				F test() {
+					return () -> null;
+				}
+			}
+			"""
+		};
+	runner.expectedCompilerLog = """
+			----------
+			1. ERROR in p2\\C.java (at line 5)
+				return () -> null;
+				       ^^^^^^^^^^
+			This lambda expression refers to the missing type A
+			----------
+			""";
+	runner.runNegativeTest();
+}
+public void testGH3047() throws Exception {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"resources/examples/mockito/MockingFromFinder.java",
+			"""
+			package examples.mockito;
+			public class MockingFromFinder{}
+			""",
+			"resources/examples/mockito/MockingWhileAdding.java",
+			"""
+			package examples.mockito;
+			public class MockingWhileAdding {
+				public static void calculateWithAdder(int x, int y) {
+					IOperation adder = new Adder()::execute;
+				}
+				public interface IOperation {
+					int execute(int x, int y);
+				}
+				public static class Adder implements IOperation {
+					public int execute(int x, int y) {
+						return x+y;
+					}
+				}
+			}
+			"""
+		};
+	runner.classLibraries = new String[0];
+	if (this.complianceLevel <= ClassFileConstants.JDK13) {
+		runner.expectedCompilerLog =
+			"""
+			----------
+			1. ERROR in resources\\examples\\mockito\\MockingFromFinder.java (at line 1)
+				package examples.mockito;
+				^
+			The type java.lang.Object cannot be resolved. It is indirectly referenced from required .class files
+			----------
+			2. ERROR in resources\\examples\\mockito\\MockingFromFinder.java (at line 2)
+				public class MockingFromFinder{}
+				             ^^^^^^^^^^^^^^^^^
+			Implicit super constructor Object() is undefined for default constructor. Must define an explicit constructor
+			----------
+			----------
+			1. ERROR in resources\\examples\\mockito\\MockingWhileAdding.java (at line 1)
+				package examples.mockito;
+				^
+			The type java.lang.Object cannot be resolved. It is indirectly referenced from required .class files
+			----------
+			2. ERROR in resources\\examples\\mockito\\MockingWhileAdding.java (at line 2)
+				public class MockingWhileAdding {
+				             ^^^^^^^^^^^^^^^^^^
+			Implicit super constructor Object() is undefined for default constructor. Must define an explicit constructor
+			----------
+			3. ERROR in resources\\examples\\mockito\\MockingWhileAdding.java (at line 9)
+				public static class Adder implements IOperation {
+				                    ^^^^^
+			Implicit super constructor Object() is undefined for default constructor. Must define an explicit constructor
+			----------
+			""";
+	} else {
+		runner.expectedCompilerLog =
+			"""
+			----------
+			1. ERROR in resources\\examples\\mockito\\MockingFromFinder.java (at line 1)
+				package examples.mockito;
+				^
+			The type java.lang.Object cannot be resolved. It is indirectly referenced from required .class files
+			----------
+			2. ERROR in resources\\examples\\mockito\\MockingFromFinder.java (at line 1)
+				package examples.mockito;
+				^
+			The type java.lang.Error cannot be resolved. It is indirectly referenced from required .class files
+			----------
+			3. ERROR in resources\\examples\\mockito\\MockingFromFinder.java (at line 1)
+				package examples.mockito;
+				^
+			The type java.lang.String cannot be resolved. It is indirectly referenced from required .class files
+			----------
+			4. ERROR in resources\\examples\\mockito\\MockingFromFinder.java (at line 2)
+				public class MockingFromFinder{}
+				             ^^^^^^^^^^^^^^^^^
+			Implicit super constructor Object() is undefined for default constructor. Must define an explicit constructor
+			----------
+			----------
+			1. ERROR in resources\\examples\\mockito\\MockingWhileAdding.java (at line 1)
+				package examples.mockito;
+				^
+			The type java.lang.Object cannot be resolved. It is indirectly referenced from required .class files
+			----------
+			2. ERROR in resources\\examples\\mockito\\MockingWhileAdding.java (at line 2)
+				public class MockingWhileAdding {
+				             ^^^^^^^^^^^^^^^^^^
+			Implicit super constructor Object() is undefined for default constructor. Must define an explicit constructor
+			----------
+			3. ERROR in resources\\examples\\mockito\\MockingWhileAdding.java (at line 9)
+				public static class Adder implements IOperation {
+				                    ^^^^^
+			Implicit super constructor Object() is undefined for default constructor. Must define an explicit constructor
+			----------
+			""";
+	}
+	runner.runNegativeTest();
+}
+public void testGH3451() {
+	Runner runner = new Runner();
+	String[] libs = getDefaultClassPaths();
+	int len = libs.length;
+	System.arraycopy(libs, 0, libs = new String[len+1], 0, len);
+	// contained gh3451/Abstract.class refers to missing super class gh3451.Super
+	libs[len] = this.getCompilerTestsPluginDirectoryPath() + File.separator + "workspace" + File.separator + "gh3451.jar";
+	runner.classLibraries = libs;
+	runner.testFiles = new String[] {
+			"test/Bug.java",
+			"""
+			package test;
+
+			import gh3451.Abstract;
+
+			public class Bug {
+			    class Impl1 extends Abstract<@Annot String> {}
+			    class Impl2 extends Abstract.Nested<@Annot Number> {}
+
+			    Abstract<?> a1 = new Impl1();
+			    Abstract<?> a2 = new Impl2();
+			}
+			"""
+	};
+	runner.expectedCompilerLog =
+			"""
+			----------
+			1. ERROR in test\\Bug.java (at line 6)
+				class Impl1 extends Abstract<@Annot String> {}
+				      ^^^^^
+			The hierarchy of the type Impl1 is inconsistent
+			----------
+			2. ERROR in test\\Bug.java (at line 6)
+				class Impl1 extends Abstract<@Annot String> {}
+				                    ^^^^^^^^
+			The type gh3451.Super cannot be resolved. It is indirectly referenced from required type gh3451.Abstract
+			----------
+			3. ERROR in test\\Bug.java (at line 6)
+				class Impl1 extends Abstract<@Annot String> {}
+				                              ^^^^^
+			Annot cannot be resolved to a type
+			----------
+			4. ERROR in test\\Bug.java (at line 7)
+				class Impl2 extends Abstract.Nested<@Annot Number> {}
+				      ^^^^^
+			The hierarchy of the type Impl2 is inconsistent
+			----------
+			5. ERROR in test\\Bug.java (at line 7)
+				class Impl2 extends Abstract.Nested<@Annot Number> {}
+				                                     ^^^^^
+			Annot cannot be resolved to a type
+			----------
+			6. ERROR in test\\Bug.java (at line 10)
+				Abstract<?> a2 = new Impl2();
+				                 ^^^^^^^^^^^
+			Type mismatch: cannot convert from Bug.Impl2 to Abstract<?>
+			----------
+			""";
+	runner.runNegativeTest();
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4209
+// ECJ should not warn about missing serialVersionUID for anonymous inner classes
+public void testIssue4209() throws Exception {
+	this.runNegativeTest(
+			new String[] {
+					"X.java",
+					"""
+					public class X {
+					  void test() {
+					    new Number() {
+					      public double doubleValue() {return 0.0;}
+					      public float floatValue() {return 0.0f;}
+					      public int intValue() {return 0;}
+					      public long longValue() {return 0L;}
+					    };
+					    return 42;
+					  }
+					}
+					""",
+			},
+			"----------\n" +
+			"1. ERROR in X.java (at line 9)\n" +
+			"	return 42;\n" +
+			"	^^^^^^^^^^\n" +
+			"Void methods cannot return a value\n" +
+			"----------\n");
+}
+
+public void testMissingClass_return() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+			"p1/I.java",
+			"""
+			package p1;
+			public class I {}
+			""",
+			"p2/P.java",
+			"""
+			package p2;
+			import p1.I;
+			public class P extends I {
+				public P(Number n) {}
+			}
+			"""
+		};
+	runner.runConformTest();
+
+	// delete binary file I (i.e. simulate removing it from classpath for subsequent compile)
+	Util.delete(new File(OUTPUT_DIR, "p1" + File.separator + "I.class"));
+
+	runner.shouldFlushOutputDirectory = false;
+	runner.testFiles = new String[] {
+			"p3/C.java",
+			"""
+			package p3;
+			import p2.P;
+			class C {
+				public Object test() {
+					return new P(1);
+				}
+
+				public Object test2() {
+					Object o = new P(1);
+					return o;
+				}
+
+			}
+			"""
+		};
+	runner.expectedCompilerLog = "";
+	runner.runConformTest();
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5146
+// ECJ spuriously reports "The type X cannot be resolved. It is indirectly referenced
+// from required type Y" when an inner class accesses a field declared on its outer
+// class, and a transitive supertype of the inner class happens to have a field whose
+// type is absent from the classpath.
+public void testIssue5146() {
+	if (this.complianceLevel <= ClassFileConstants.JDK10) // we get access emulation warnings before nestmates arrival
+		return;
+	// Phase 1: compile the library stubs, including the "transitive" type (slf4j Logger).
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+		"lib/slf4j/Logger.java",
+		"""
+		package lib.slf4j;
+		public interface Logger {}
+		""",
+		"lib/ws/AbstractWebSocket.java",
+		"""
+		package lib.ws;
+		import lib.slf4j.Logger;
+		public abstract class AbstractWebSocket {
+		    // This field's type will be absent from the classpath in phase 2.
+		    private Logger log;
+		    public abstract void onError(Exception ex);
+		}
+		""",
+		"lib/ws/handshake/ServerHandshake.java",
+		"""
+		package lib.ws.handshake;
+		public interface ServerHandshake {}
+		""",
+		"lib/ws/client/WebSocketClient.java",
+		"""
+		package lib.ws.client;
+		import java.net.URI;
+		import lib.ws.AbstractWebSocket;
+		import lib.ws.handshake.ServerHandshake;
+		public abstract class WebSocketClient extends AbstractWebSocket {
+		    public WebSocketClient(URI serverUri) {}
+		    public abstract void onOpen(ServerHandshake handshakedata);
+		    public abstract void onClose(int code, String reason, boolean remote);
+		    public abstract void onMessage(String message);
+		}
+		""",
+	};
+	runner.runConformTest();
+
+	// Phase 2: remove slf4j.Logger from the classpath to simulate the missing
+	// transitive dependency (mirroring the real-world setup with Java-WebSocket).
+	Util.delete(new File(OUTPUT_DIR,
+			"lib" + File.separator + "slf4j" + File.separator + "Logger.class"));
+	runner.shouldFlushOutputDirectory = false;
+
+	// Phase 3: compile the user's source. The inner class WSDesc extends
+	// WebSocketClient -> AbstractWebSocket, which has a field of the now-missing
+	// type lib.slf4j.Logger.  The onOpen() body accesses `log`, which resolves to
+	// the OUTER class field of type java.util.logging.Logger (always on the JDK
+	// classpath).  ECJ must NOT raise an "indirectly referenced" error here.
+	runner.testFiles = new String[] {
+		"com/leokom/IssueReproducer.java",
+		"""
+		package com.leokom;
+		import java.net.URI;
+		import java.util.logging.Logger;
+		import lib.ws.client.WebSocketClient;
+		import lib.ws.handshake.ServerHandshake;
+		public class IssueReproducer {
+		    // Outer-class field: java.util.logging.Logger is always resolvable.
+		    private static final Logger log =
+		            Logger.getLogger(IssueReproducer.class.getName());
+		    abstract class WSDesc extends WebSocketClient {
+		        WSDesc(URI serverUri) { super(serverUri); }
+		        @Override
+		        public void onOpen(ServerHandshake handshakedata) {
+		            // Accesses outer field `log`.
+		            // ECJ must NOT report "lib.slf4j.Logger cannot be resolved.
+		            // It is indirectly referenced from required type
+		            // lib.ws.AbstractWebSocket" on this line.
+		            log.info("Should compile without errors");
+		        }
+		        @Override public void onClose(int c, String r, boolean remote) {}
+		        @Override public void onMessage(String message) {}
+		        @Override public void onError(Exception ex) {}
+		    }
+		}
+		""",
+	};
+	runner.expectedCompilerLog = ""; // zero errors expected
+	runner.javacTestOptions = JavacTestOptions.DEFAULT;
+	runner.runConformTest();
+}
+
 }

@@ -13,6 +13,7 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.tests.eval;
 
+import com.sun.jdi.VirtualMachine;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileWriter;
@@ -20,9 +21,7 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Map;
-
 import junit.framework.Test;
-
 import org.eclipse.jdt.core.compiler.CategorizedProblem;
 import org.eclipse.jdt.core.compiler.IProblem;
 import org.eclipse.jdt.core.compiler.batch.BatchCompiler;
@@ -34,8 +33,6 @@ import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.eval.EvaluationResult;
 import org.eclipse.jdt.internal.eval.InstallException;
-
-import com.sun.jdi.VirtualMachine;
 
 @SuppressWarnings({ "unchecked", "rawtypes" })
 public class DebugEvaluationTest extends EvaluationTest {
@@ -143,7 +140,7 @@ public class DebugEvaluationTest extends EvaluationTest {
 			.append(fileName)
 			.append("\" -d \"")
 			.append(EvaluationSetup.EVAL_DIRECTORY + File.separator + LocalVMLauncher.REGULAR_CLASSPATH_DIRECTORY)
-			.append("\" -nowarn -1.5 -g -classpath \"")
+			.append("\" -nowarn -" + CompilerOptions.getFirstSupportedJavaVersion() + " -g -classpath \"")
 			.append(Util.getJavaClassLibsAsString())
 			.append(SOURCE_DIRECTORY)
 			.append("\"");
@@ -171,7 +168,7 @@ public class DebugEvaluationTest extends EvaluationTest {
 		Map options = super.getCompilerOptions();
 		options.put(CompilerOptions.OPTION_LocalVariableAttribute, CompilerOptions.GENERATE);
 		options.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.PRESERVE);
-		options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_1_2);
+		options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.getFirstSupportedJavaVersion());
 		options.put(CompilerOptions.OPTION_ReportRawTypeReference, CompilerOptions.IGNORE);
 		return options;
 	}
@@ -2753,7 +2750,6 @@ public void testNegative004() throws InstallException {
  * https://bugs.eclipse.org/bugs/show_bug.cgi?id=102778
  */
 public void test063() throws Exception {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5) return;
 	try {
 		String sourceA63 =
 			"public class A63 {\n" +
@@ -2774,9 +2770,9 @@ public void test063() throws Exception {
 				"}\n" +
 				"sum").toCharArray();
 		Map compilerOpts = getCompilerOptions();
-		compilerOpts.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_1_5);
-		compilerOpts.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_1_5);
-		compilerOpts.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_1_2);
+		compilerOpts.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.getFirstSupportedJavaVersion());
+		compilerOpts.put(CompilerOptions.OPTION_Source, CompilerOptions.getFirstSupportedJavaVersion());
+		compilerOpts.put(CompilerOptions.OPTION_Compliance, CompilerOptions.getFirstSupportedJavaVersion());
 
 		this.context.evaluate(
 			snippet,
@@ -2803,7 +2799,6 @@ public void test063() throws Exception {
 	}
 }
 public void test065() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5) return;
 	try {
 		String sourceA65 =
 			"public class A65<T> {\n"
@@ -2853,7 +2848,6 @@ public void test065() {
 	}
 }
 public void test066() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5) return;
 	try {
 		String sourceA66 =
 			"public class A66 {\n"
@@ -2903,7 +2897,6 @@ public void test066() {
 	}
 }
 public void test067() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5) return;
 	try {
 		String sourceA67 =
 			"import java.util.List;\n" +
@@ -2960,7 +2953,6 @@ public void test067() {
 	}
 }
 public void test068() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5) return;
 	try {
 		String sourceSuperA68 =
 			"public class SuperA68 {\n"
@@ -3020,7 +3012,6 @@ public void test068() {
 	}
 }
 public void test069() {
-	if (this.complianceLevel < ClassFileConstants.JDK1_5) return;
 	try {
 		String sourceA69 =
 			"public enum A69 {\n"

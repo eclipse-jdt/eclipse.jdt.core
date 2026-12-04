@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2021 IBM Corporation and others.
+ * Copyright (c) 2000, 2025 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -16,7 +16,9 @@ package org.eclipse.jdt.internal.core.search.matching;
 import org.eclipse.jdt.core.search.IJavaSearchConstants;
 import org.eclipse.jdt.internal.compiler.ASTVisitor;
 import org.eclipse.jdt.internal.compiler.ast.*;
-import org.eclipse.jdt.internal.compiler.lookup.*;
+import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
+import org.eclipse.jdt.internal.compiler.lookup.ClassScope;
+import org.eclipse.jdt.internal.compiler.lookup.MethodScope;
 import org.eclipse.jdt.internal.compiler.parser.Parser;
 import org.eclipse.jdt.internal.compiler.problem.ProblemReporter;
 
@@ -379,9 +381,10 @@ protected void consumeFieldAccess(boolean isSuperAccess) {
 }
 
 @Override
-protected void consumeFormalParameter(boolean isVarArgs) {
-	super.consumeFormalParameter(isVarArgs);
-	this.patternLocator.match((LocalDeclaration) this.astStack[this.astPtr], this.nodeSet);
+protected void consumeSingleVariableDeclarator(boolean isVarArgs) {
+	super.consumeSingleVariableDeclarator(isVarArgs);
+	if (!this.parsingRecordComponents)
+		this.patternLocator.match((LocalDeclaration) this.astStack[this.astPtr], this.nodeSet);
 }
 
 @Override
@@ -948,24 +951,14 @@ protected void consumeWildcardBoundsSuper() {
 }
 
 @Override
-protected  void consumeInterfaceHeaderPermittedSubClassesAndSubInterfaces(){
-	super.consumeInterfaceHeaderPermittedSubClassesAndSubInterfaces();
-	updatePatternLocaterMatch();
-}
-private void updatePatternLocaterMatch() {
+protected void consumePermittedTypes() {
+	super.consumePermittedTypes();
 	if ((this.patternFineGrain & IJavaSearchConstants.PERMITTYPE_TYPE_REFERENCE) != 0) {
 		TypeDeclaration td = (TypeDeclaration) this.astStack[this.astPtr];
-		TypeReference[] permittedTypes = td.permittedTypes;
-		for (TypeReference pt : permittedTypes) {
+		for (TypeReference pt : td.permittedTypes) {
 			this.patternLocator.match(pt, this.nodeSet);
 		}
 	}
-}
-
-@Override
-protected void consumeClassHeaderPermittedSubclasses() {
-	super.consumeClassHeaderPermittedSubclasses();
-	updatePatternLocaterMatch();
 }
 
 @Override
@@ -978,8 +971,8 @@ protected TypeReference augmentTypeWithAdditionalDimensions(TypeReference typeRe
 	return result;
 }
 @Override
-protected TypeReference getTypeReference(int dim) {
-	TypeReference typeRef = super.getTypeReference(dim);
+protected TypeReference constructTypeReference(int dim) {
+	TypeReference typeRef = super.constructTypeReference(dim);
 	if (this.patternFineGrain == 0) {
 		this.patternLocator.match(typeRef, this.nodeSet); // NB: Don't check container since type reference can happen anywhere
 	}
@@ -1066,6 +1059,7 @@ protected void parseBodies(TypeDeclaration type, CompilationUnitDeclaration unit
 				}
 			} else if (method.isDefaultConstructor()) {
 				method.parseStatements(this, unit);
+				method.traverse(this.localDeclarationVisitor, (ClassScope) null);
 			}
 		}
 	}

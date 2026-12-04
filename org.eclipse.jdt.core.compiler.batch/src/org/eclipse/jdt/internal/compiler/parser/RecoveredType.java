@@ -18,19 +18,7 @@ package org.eclipse.jdt.internal.compiler.parser;
 
 import java.util.HashSet;
 import java.util.Set;
-
-import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.ASTNode;
-import org.eclipse.jdt.internal.compiler.ast.AbstractVariableDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.Annotation;
-import org.eclipse.jdt.internal.compiler.ast.Block;
-import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.Initializer;
-import org.eclipse.jdt.internal.compiler.ast.QualifiedAllocationExpression;
-import org.eclipse.jdt.internal.compiler.ast.Statement;
-import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.TypeParameter;
-import org.eclipse.jdt.internal.compiler.ast.TypeReference;
+import org.eclipse.jdt.internal.compiler.ast.*;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 
 /**
@@ -38,7 +26,7 @@ import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
  */
 
 @SuppressWarnings({"rawtypes", "unchecked"})
-public class RecoveredType extends RecoveredStatement implements TerminalTokens {
+public class RecoveredType extends RecoveredStatement {
 	public static final int MAX_TYPE_DEPTH = 256;
 
 	public TypeDeclaration typeDeclaration;
@@ -340,23 +328,26 @@ public int bodyEnd(){
 	if (this.bodyEnd == 0) return this.typeDeclaration.declarationSourceEnd;
 	return this.bodyEnd;
 }
-public boolean bodyStartsAtHeaderEnd(){
-	if (this.typeDeclaration.superInterfaces == null){
-		if (this.typeDeclaration.superclass == null){
-			if(this.typeDeclaration.typeParameters == null) {
-				return this.typeDeclaration.bodyStart == this.typeDeclaration.sourceEnd+1;
+
+public boolean bodyStartsAtHeaderEnd() {
+	if (this.typeDeclaration.permittedTypes == null) {
+		if (this.typeDeclaration.superInterfaces == null) {
+			if (this.typeDeclaration.superclass == null) {
+				if (this.typeDeclaration.typeParameters == null) {
+					return this.typeDeclaration.bodyStart == this.typeDeclaration.sourceEnd + 1;
+				} else {
+					return this.typeDeclaration.bodyStart == this.typeDeclaration.typeParameters[this.typeDeclaration.typeParameters.length - 1].sourceEnd + 1;
+				}
 			} else {
-				return this.typeDeclaration.bodyStart == this.typeDeclaration.typeParameters[this.typeDeclaration.typeParameters.length-1].sourceEnd+1;
+				return this.typeDeclaration.bodyStart == this.typeDeclaration.superclass.sourceEnd + 1;
 			}
 		} else {
-			return this.typeDeclaration.bodyStart == this.typeDeclaration.superclass.sourceEnd+1;
+			return this.typeDeclaration.bodyStart
+					== this.typeDeclaration.superInterfaces[this.typeDeclaration.superInterfaces.length - 1].sourceEnd + 1;
 		}
 	} else {
-		if (this.typeDeclaration.permittedTypes != null)
-			return this.typeDeclaration.bodyStart
-			== this.typeDeclaration.permittedTypes[this.typeDeclaration.permittedTypes.length-1].sourceEnd+1;
 		return this.typeDeclaration.bodyStart
-				== this.typeDeclaration.superInterfaces[this.typeDeclaration.superInterfaces.length-1].sourceEnd+1;
+				== this.typeDeclaration.permittedTypes[this.typeDeclaration.permittedTypes.length - 1].sourceEnd + 1;
 	}
 }
 /*
@@ -720,29 +711,36 @@ public TypeDeclaration updatedTypeDeclaration(int depth, Set<TypeDeclaration> kn
 public void updateFromParserState(){
 
 	// anymous type and enum constant doesn't need to be updated
-	if(bodyStartsAtHeaderEnd() && this.typeDeclaration.allocation == null){
+	if (bodyStartsAtHeaderEnd() && this.typeDeclaration.allocation == null) {
 		Parser parser = parser();
-		/* might want to recover implemented interfaces */
+		/* might want to recover implemented interfaces or record components */
 		// protection for bugs 15142
-		if (parser.listLength > 0 && parser.astLengthPtr > 0){ // awaiting interface type references
+		if (parser.listLength > 0 && parser.astLengthPtr > 0) { // awaiting interface type references or record components
 			int length = parser.astLengthStack[parser.astLengthPtr];
 			int astPtr = parser.astPtr - length;
 			boolean canConsume = astPtr >= 0;
-			if(canConsume) {
-				if((!(parser.astStack[astPtr] instanceof TypeDeclaration))) {
-					canConsume = false;
-				}
+			TypeDeclaration typeDecl = canConsume && parser.astStack[astPtr] instanceof TypeDeclaration td ? td : null;
+			boolean needUpdateRParenPos = parser.rParenPos < parser.lParenPos;
+			if (typeDecl != null) {
 				for (int i = 1, max = length + 1; i < max; i++) {
-					if(!(parser.astStack[astPtr + i ] instanceof TypeReference)) {
+					if (typeDecl.isRecord() && parser.parsingRecordComponents && parser.astStack[astPtr + i ] instanceof RecordComponent component) {
+						if (needUpdateRParenPos)
+							parser.rParenPos = component.sourceEnd + 1;
+						continue; // so far so good
+					} else if (parser.astStack[astPtr + i ] instanceof TypeReference) {
+						continue; // so far so good
+					} else {
 						canConsume = false;
 						break;
 					}
 				}
-			}
-			if(canConsume) {
-				parser.consumeClassHeaderImplements();
-				// will reset typeListLength to zero
-				// thus this check will only be performed on first errorCheck after class X implements Y,Z,
+				if (canConsume) {
+					if (typeDecl.isRecord() && parser.parsingRecordComponents)
+						parser.consumeRecordComponentHeaderRightParen();
+					else
+						parser.consumeClassHeaderImplements();
+					// will reset listLength to zero; thus this check will only be performed on first errorCheck after class X implements Y,Z, or record X(int x,)
+				}
 			}
 		} else if (parser.listTypeParameterLength > 0) {
 			int length = parser.listTypeParameterLength;
@@ -799,7 +797,7 @@ public RecoveredElement updateOnOpeningBrace(int braceStart, int braceEnd){
 		 */
 		Parser parser = parser();
 		switch(parser.lastIgnoredToken){
-			case -1 :
+			case TokenNameInvalid :
 			case TokenNameextends :
 			case TokenNameimplements :
 			case TokenNameRestrictedIdentifierpermits:
@@ -814,12 +812,14 @@ public RecoveredElement updateOnOpeningBrace(int braceStart, int braceEnd){
 		}
 	}
 	// might be an initializer
-	if (this.bracketBalance == 1){
+	NonInit: if (this.bracketBalance == 1){
 		Block block = new Block(0);
 		Parser parser = parser();
 		block.sourceStart = parser.scanner.startPosition;
 		Initializer init;
-		if (parser.recoveredStaticInitializerStart == 0){
+		if (parser.recoveredStaticInitializerStart == 0) {
+			if (this.typeDeclaration.isRecord())
+				break NonInit;
 			init = new Initializer(block, ClassFileConstants.AccDefault);
 		} else {
 			init = new Initializer(block, ClassFileConstants.AccStatic);

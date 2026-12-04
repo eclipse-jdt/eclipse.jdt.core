@@ -15,7 +15,6 @@ package org.eclipse.jdt.core.dom.rewrite;
 
 import java.util.Collections;
 import java.util.List;
-
 import org.eclipse.jdt.core.dom.ASTNode;
 import org.eclipse.jdt.core.dom.Block;
 import org.eclipse.jdt.core.dom.ChildListPropertyDescriptor;
@@ -37,7 +36,7 @@ import org.eclipse.text.edits.TextEditGroup;
  * @see ASTRewrite#getListRewrite(ASTNode, ChildListPropertyDescriptor)
  * @since 3.0
  */
-@SuppressWarnings({"rawtypes", "unchecked"})
+@SuppressWarnings("rawtypes")
 public final class ListRewrite {
 
 	private final ASTNode parent;

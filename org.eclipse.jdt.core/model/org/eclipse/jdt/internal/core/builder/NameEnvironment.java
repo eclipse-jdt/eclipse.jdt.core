@@ -19,28 +19,49 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.core.builder;
 
-import org.eclipse.core.resources.*;
-import org.eclipse.core.runtime.*;
-
-import org.eclipse.jdt.core.*;
+import java.io.File;
+import java.util.*;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.stream.Collectors;
+import org.eclipse.core.resources.IContainer;
+import org.eclipse.core.resources.IFile;
+import org.eclipse.core.resources.IFolder;
+import org.eclipse.core.resources.IMarker;
+import org.eclipse.core.resources.IProject;
+import org.eclipse.core.resources.IResource;
+import org.eclipse.core.resources.IWorkspaceRoot;
+import org.eclipse.core.runtime.CoreException;
+import org.eclipse.core.runtime.IPath;
+import org.eclipse.core.runtime.Path;
+import org.eclipse.jdt.core.IClasspathAttribute;
+import org.eclipse.jdt.core.IClasspathEntry;
+import org.eclipse.jdt.core.IJavaProject;
+import org.eclipse.jdt.core.IModuleDescription;
+import org.eclipse.jdt.core.JavaCore;
+import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
-import org.eclipse.jdt.internal.compiler.env.*;
+import org.eclipse.jdt.internal.compiler.env.AccessRuleSet;
+import org.eclipse.jdt.internal.compiler.env.IModule;
+import org.eclipse.jdt.internal.compiler.env.IModuleAwareNameEnvironment;
+import org.eclipse.jdt.internal.compiler.env.IModulePathEntry;
+import org.eclipse.jdt.internal.compiler.env.IMultiModuleEntry;
+import org.eclipse.jdt.internal.compiler.env.IUpdatableModule;
 import org.eclipse.jdt.internal.compiler.env.IUpdatableModule.UpdateKind;
+import org.eclipse.jdt.internal.compiler.env.NameEnvironmentAnswer;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.problem.AbortCompilation;
-import org.eclipse.jdt.internal.compiler.util.SimpleLookupTable;
 import org.eclipse.jdt.internal.compiler.util.SimpleSet;
 import org.eclipse.jdt.internal.compiler.util.SuffixConstants;
 import org.eclipse.jdt.internal.compiler.util.Util;
-import org.eclipse.jdt.internal.core.*;
+import org.eclipse.jdt.internal.core.AbstractModule;
+import org.eclipse.jdt.internal.core.ClasspathEntry;
+import org.eclipse.jdt.internal.core.CompilationGroup;
+import org.eclipse.jdt.internal.core.JavaModel;
+import org.eclipse.jdt.internal.core.JavaProject;
+import org.eclipse.jdt.internal.core.ModuleUpdater;
 
-import java.io.*;
-import java.util.*;
-import java.util.function.Consumer;
-import java.util.stream.Collectors;
-
-@SuppressWarnings({"rawtypes", "unchecked"})
 public class NameEnvironment implements IModuleAwareNameEnvironment, SuffixConstants {
 
 boolean isIncrementalBuild;
@@ -50,16 +71,16 @@ Map<String,IModulePathEntry> modulePathEntries; // is null when performing a non
 BuildNotifier notifier;
 
 SimpleSet initialTypeNames; // assumed that each name is of the form "a/b/ClassName", or, if a module is given: "my.mod:a/b/ClassName"
-SimpleLookupTable additionalUnits;
+Map<String, SourceFile> additionalUnits;
 private final CompilationGroup compilationGroup;
 /** Tasks resulting from add-reads or add-exports classpath attributes. */
 ModuleUpdater moduleUpdater;
 
-NameEnvironment(IWorkspaceRoot root, JavaProject javaProject, SimpleLookupTable binaryLocationsPerProject, BuildNotifier notifier, CompilationGroup compilationGroup) throws CoreException {
+NameEnvironment(IWorkspaceRoot root, JavaProject javaProject, Map<IProject, ClasspathLocation[]> binaryLocationsPerProject, BuildNotifier notifier, CompilationGroup compilationGroup, int release) throws CoreException {
 	this.compilationGroup = compilationGroup;
 	this.isIncrementalBuild = false;
 	this.notifier = notifier;
-	computeClasspathLocations(root, javaProject, binaryLocationsPerProject);
+	computeClasspathLocations(root, javaProject, binaryLocationsPerProject, release);
 	setNames(null, null);
 }
 
@@ -67,7 +88,7 @@ public NameEnvironment(IJavaProject javaProject, CompilationGroup compilationGro
 	this.isIncrementalBuild = false;
 	this.compilationGroup = compilationGroup;
 	try {
-		computeClasspathLocations(javaProject.getProject().getWorkspace().getRoot(), (JavaProject) javaProject, null);
+		computeClasspathLocations(javaProject.getProject().getWorkspace().getRoot(), (JavaProject) javaProject, null, JavaProject.NO_RELEASE);
 	} catch(CoreException e) {
 		this.sourceLocations = new ClasspathMultiDirectory[0];
 		this.binaryLocations = new ClasspathLocation[0];
@@ -100,7 +121,7 @@ public NameEnvironment(IJavaProject javaProject, CompilationGroup compilationGro
 private void computeClasspathLocations(
 	IWorkspaceRoot root,
 	JavaProject javaProject,
-	SimpleLookupTable binaryLocationsPerProject) throws CoreException {
+	Map<IProject, ClasspathLocation[]> binaryLocationsPerProject, int releaseTarget) throws CoreException {
 
 	/* Update cycle marker */
 	IMarker cycleMarker = javaProject.getCycleMarker();
@@ -115,9 +136,18 @@ private void computeClasspathLocations(
 	IClasspathEntry[] classpathEntries = javaProject.getExpandedClasspath(this.compilationGroup == CompilationGroup.MAIN);
 	ArrayList<ClasspathLocation> sLocations = new ArrayList<>(classpathEntries.length);
 	ArrayList<ClasspathLocation> bLocations = new ArrayList<>(classpathEntries.length);
-	ArrayList sLocationsForTest = new ArrayList(classpathEntries.length);
+	ArrayList<ClasspathLocation> sLocationsForTest = new ArrayList<>(classpathEntries.length);
 	Map<String, IModulePathEntry> moduleEntries = null;
-	String compliance = javaProject.getOption(JavaCore.COMPILER_COMPLIANCE, true);
+	String compliance;
+	boolean isReleaseEnabled;
+	if (releaseTarget > JavaProject.NO_RELEASE) {
+		// if specific release target is given this overrides the project compliance and implicitly requires release option
+		compliance = Integer.toString(releaseTarget);
+		isReleaseEnabled = true;
+	} else {
+		compliance = javaProject.getOption(JavaCore.COMPILER_COMPLIANCE, true);
+		isReleaseEnabled = JavaCore.ENABLED.equals(javaProject.getOption(JavaCore.COMPILER_RELEASE, true));
+	}
 	if (CompilerOptions.versionToJdkLevel(compliance) >= ClassFileConstants.JDK9) {
 		moduleEntries = new LinkedHashMap<>(classpathEntries.length);
 		this.moduleUpdater = new ModuleUpdater(javaProject);
@@ -125,10 +155,11 @@ private void computeClasspathLocations(
 			this.moduleUpdater.addReadUnnamedForNonEmptyClasspath(javaProject, classpathEntries);
 		}
 	}
-	IModuleDescription projectModule = javaProject.getModuleDescription();
+	IModuleDescription projectModule = javaProject.getModuleDescription(releaseTarget);
 
 	String patchedModuleName = ModuleEntryProcessor.pushPatchToFront(classpathEntries, javaProject);
 	IModule patchedModule = null;
+	boolean mustSortOutput = false;
 
 	nextEntry : for (int i = 0, l = classpathEntries.length; i < l; i++) {
 		if (i == 1) {
@@ -176,13 +207,23 @@ private void computeClasspathLocations(
 					}
 					bLocation.patchModuleName = patchedModuleName;
 				} else {
+					String release = ClasspathEntry.getExtraAttribute(entry, IClasspathAttribute.RELEASE);
+					IContainer finalOutputFolder;
+					if (release == null) {
+						finalOutputFolder = outputFolder;
+					} else {
+						mustSortOutput = true;
+						finalOutputFolder = outputFolder.getFolder(new Path(String.format(Util.METAINF_VERSIONS + "%s", release))); //$NON-NLS-1$
+					}
+					int sourceFolderRelease = org.eclipse.jdt.internal.core.util.Util.parseIntOrElse(release, JavaProject.NO_RELEASE);
 					ClasspathLocation sourceLocation = ClasspathLocation.forSourceFolder(
 								(IContainer) target,
-								outputFolder,
+								finalOutputFolder,
 								entry.fullInclusionPatternChars(),
 								entry.fullExclusionPatternChars(),
 								entry.ignoreOptionalProblems(),
-								externalAnnotationPath);
+								externalAnnotationPath,
+								sourceFolderRelease);
 					if (patchedModule != null) {
 						ModuleEntryProcessor.combinePatchIntoModuleEntry(sourceLocation, patchedModule, moduleEntries);
 					}
@@ -198,7 +239,7 @@ private void computeClasspathLocations(
 
 				JavaProject prereqJavaProject = (JavaProject) JavaCore.create(prereqProject);
 				IClasspathEntry[] prereqClasspathEntries = prereqJavaProject.getRawClasspath();
-				ArrayList seen = new ArrayList();
+				ArrayList<IContainer> seen = new ArrayList<>();
 				List<ClasspathLocation> projectLocations = new ArrayList<>();
 				nextPrereqEntry: for (int j = 0, m = prereqClasspathEntries.length; j < m; j++) {
 					IClasspathEntry prereqEntry = prereqClasspathEntries[j];
@@ -238,7 +279,7 @@ private void computeClasspathLocations(
 							bLocations.add(bLocation);
 							projectLocations.add(bLocation);
 							if (binaryLocationsPerProject != null) { // normal builder mode
-								ClasspathLocation[] existingLocations = (ClasspathLocation[]) binaryLocationsPerProject.get(prereqProject);
+								ClasspathLocation[] existingLocations = binaryLocationsPerProject.get(prereqProject);
 								if (existingLocations == null) {
 									existingLocations = new ClasspathLocation[] {bLocation};
 								} else {
@@ -309,7 +350,7 @@ private void computeClasspathLocations(
 					}
 					if (binaryLocationsPerProject != null) { // normal builder mode
 						IProject p = resource.getProject(); // can be the project being built
-						ClasspathLocation[] existingLocations = (ClasspathLocation[]) binaryLocationsPerProject.get(p);
+						ClasspathLocation[] existingLocations = binaryLocationsPerProject.get(p);
 						if (existingLocations == null) {
 							existingLocations = new ClasspathLocation[] {bLocation};
 						} else {
@@ -325,7 +366,7 @@ private void computeClasspathLocations(
 							&& JavaCore.IGNORE.equals(javaProject.getOption(JavaCore.COMPILER_PB_DISCOURAGED_REFERENCE, true)))
 								? null
 								: entry.getAccessRuleSet();
-					String release = JavaCore.ENABLED.equals(javaProject.getOption(JavaCore.COMPILER_RELEASE, false)) ? compliance : null;
+					String release = isReleaseEnabled ? compliance : null;
 					ClasspathLocation bLocation = null;
 					String libPath = path.toOSString();
 					if (Util.isJrt(libPath)) {
@@ -354,7 +395,7 @@ private void computeClasspathLocations(
 	}
 
 	// now split the classpath locations... place the output folders ahead of the other .class file folders & jars
-	ArrayList outputFolders = new ArrayList(1);
+	ArrayList<ClasspathDirectory> outputFolders = new ArrayList<>(1);
 	this.sourceLocations = new ClasspathMultiDirectory[sLocations.size()];
 	if (!sLocations.isEmpty()) {
 		sLocations.toArray(this.sourceLocations);
@@ -362,6 +403,7 @@ private void computeClasspathLocations(
 			try {
 				AbstractModule sourceModule = (AbstractModule)projectModule;
 				IModule info = (IModule) sourceModule.getElementInfo();
+				// Add all source locations to the module path entry
 				final ClasspathLocation[] sourceLocations2;
 				if(sLocationsForTest.size() == 0) {
 					sourceLocations2 = this.sourceLocations;
@@ -383,6 +425,10 @@ private void computeClasspathLocations(
 		// collect the output folders, skipping, or merging duplicates
 		next : for (int i = 0, l = this.sourceLocations.length; i < l; i++) {
 			ClasspathMultiDirectory md = this.sourceLocations[i];
+			if (md.release > releaseTarget) {
+				// do not include output folders that belong to a higher release!
+				continue;
+			}
 			IPath outputPath = md.binaryFolder.getFullPath();
 			String eeaPath = md.externalAnnotationPath;
 			for (int j = 0; j < i; j++) { // compare against previously walked source folders
@@ -414,7 +460,17 @@ private void computeClasspathLocations(
 			md.hasIndependentOutputFolder = true;
 		}
 	}
-
+	if (mustSortOutput) {
+		// When release option is given we must sort all the ClasspathMultiDirectory in descending order.
+		// This ensures that the same is happening here as at runtime:
+		// Types from higher versioned directories replace types from lower versions.
+		outputFolders.sort(Comparator.comparingInt(loc -> {
+			if (loc instanceof ClasspathMultiDirectory md) {
+				return md.release;
+			}
+			return JavaProject.NO_RELEASE;
+		}).reversed());
+	}
 	// combine the output folders with the binary folders & jars... place the output folders before other .class file folders & jars
 	this.binaryLocations = new ClasspathLocation[outputFolders.size() + bLocations.size()];
 	int index = 0;
@@ -529,13 +585,13 @@ private NameEnvironmentAnswer findClass(String qualifiedTypeName, char[] typeNam
 		// when doing the lookup (https://bugs.eclipse.org/372418).
 		// Also take care of $ in the name of the class (https://bugs.eclipse.org/377401)
 		// and prefer name with '$' if unit exists rather than failing to search for nested class (https://bugs.eclipse.org/392727)
-		SourceFile unit = (SourceFile) this.additionalUnits.get(qualifiedTypeName); // doesn't have file extension
+		SourceFile unit = this.additionalUnits.get(qualifiedTypeName); // doesn't have file extension
 		if (unit != null)
 			return new NameEnvironmentAnswer(unit, null /*no access restriction*/);
 		int index = qualifiedTypeName.indexOf('$');
 		if (index > 0) {
 			String enclosingTypeName = qualifiedTypeName.substring(0, index);
-			unit = (SourceFile) this.additionalUnits.get(enclosingTypeName); // doesn't have file extension
+			unit = this.additionalUnits.get(enclosingTypeName); // doesn't have file extension
 			if (unit != null)
 				return new NameEnvironmentAnswer(unit, null /*no access restriction*/);
 		}
@@ -544,7 +600,6 @@ private NameEnvironmentAnswer findClass(String qualifiedTypeName, char[] typeNam
 	String qBinaryFileName = qualifiedTypeName + SUFFIX_STRING_class;
 	String qPackageName =  (qualifiedTypeName.length() == typeName.length) ? Util.EMPTY_STRING :
 		qBinaryFileName.substring(0, qBinaryFileName.length() - typeName.length - 7);
-	char[] binaryFileName = CharOperation.concat(typeName, SUFFIX_class);
 
 	ClasspathLocation[] relevantLocations;
 	if (moduleName != null && this.modulePathEntries != null) {
@@ -560,13 +615,16 @@ private NameEnvironmentAnswer findClass(String qualifiedTypeName, char[] typeNam
 	} else {
 		relevantLocations = this.binaryLocations;
 	}
+	// converted once here rather than by ClasspathLocation.findClass(char[], ...) for every classpath entry
+	String binaryFileName = new String(CharOperation.concat(typeName, SUFFIX_class));
+	Predicate<String> moduleNameFilter = this.modulePathEntries != null ? this.modulePathEntries::containsKey : null;
 	NameEnvironmentAnswer suggestedAnswer = null;
 	for (ClasspathLocation classpathLocation : relevantLocations) {
 		if (!strategy.matches(classpathLocation, ClasspathLocation::hasModule)) {
 			continue;
 		}
 		NameEnvironmentAnswer answer = classpathLocation.findClass(binaryFileName, qPackageName, moduleName, qBinaryFileName, false,
-																	this.modulePathEntries != null ? this.modulePathEntries::containsKey : null);
+																	moduleNameFilter);
 		if (answer != null) {
 			char[] answerMod = answer.moduleName();
 			if (answerMod != null && this.modulePathEntries != null) {
@@ -755,7 +813,7 @@ void setNames(String[] typeNames, SourceFile[] additionalFiles) {
 	if (additionalFiles == null) {
 		this.additionalUnits = null;
 	} else {
-		this.additionalUnits = new SimpleLookupTable(additionalFiles.length);
+		this.additionalUnits = new HashMap<>(additionalFiles.length);
 		for (SourceFile additionalUnit : additionalFiles) {
 			if (additionalUnit != null)
 				this.additionalUnits.put(additionalUnit.initialTypeName, additionalUnit);

@@ -21,9 +21,12 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.ForkJoinPool.ForkJoinWorkerThreadFactory;
+import java.util.concurrent.ForkJoinWorkerThread;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
-
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.IStatus;
@@ -52,18 +55,46 @@ import org.eclipse.jdt.internal.core.util.Util;
 
 public class PatternSearchJob implements IJob {
 
-protected SearchPattern pattern;
-protected IJavaSearchScope scope;
-protected SearchParticipant participant;
-protected IndexQueryRequestor requestor;
-protected boolean resolveDocumentForJar;
-protected boolean resolveDocumentForSourceFiles;
-protected boolean areIndexesReady;
-protected AtomicLong executionTime;
-boolean parallel;
+protected final SearchPattern pattern;
+protected final IJavaSearchScope scope;
+protected final SearchParticipant participant;
+protected final IndexQueryRequestor requestor;
+protected final boolean resolveDocumentForJar;
+protected final boolean resolveDocumentForSourceFiles;
+protected volatile boolean areIndexesReady;
+protected final AtomicLong executionTime;
 
 public static final String ENABLE_PARALLEL_SEARCH = "enableParallelJavaIndexSearch";//$NON-NLS-1$
 public static final boolean ENABLE_PARALLEL_SEARCH_DEFAULT = true;
+
+private static final ForkJoinWorkerThreadFactory SEARCH_THREAD_FACTORY = new ForkJoinWorkerThreadFactory() {
+	private final AtomicInteger threadIndex = new AtomicInteger(1);
+
+	@Override
+	public ForkJoinWorkerThread newThread(ForkJoinPool pool) {
+		// Use privileged thread creation to avoid SecurityManager permission issues:
+		// threads inherit the access control context of their creator. By creating
+		// them here (inside the plugin) they get the same permissions as the plugin,
+		// rather than the permissions of whichever caller submitted the first task.
+		ForkJoinWorkerThread thread = ForkJoinPool.defaultForkJoinWorkerThreadFactory.newThread(pool);
+		thread.setName("PatternSearchJob-worker-" + this.threadIndex.getAndIncrement()); //$NON-NLS-1$
+		thread.setDaemon(true);
+		return thread;
+	}
+};
+
+private static final ForkJoinPool SEARCH_POOL = createExecutor(Math.max(1, Runtime.getRuntime().availableProcessors() - 1));
+
+@SuppressWarnings("unused")
+private static ForkJoinPool createExecutor(int threadCount) {
+	return new ForkJoinPool(threadCount, SEARCH_THREAD_FACTORY, /* UncaughtExceptionHandler */ null, //
+			/* asyncMode */ false, //
+			/* corePoolSize */ 0, //
+			/* maximumPoolSize */ threadCount, //
+			/* minimumRunnable */ 0, //
+			pool -> true, // allow compensation threads when a worker blocks, avoiding RejectedExecutionException
+			/* keepAliveTime */ 5, TimeUnit.MINUTES); // terminate idle threads after 5 minutes of inactivity
+}
 
 public PatternSearchJob(SearchPattern pattern, SearchParticipant participant, IJavaSearchScope scope, IndexQueryRequestor requestor) {
 	this(pattern, participant, scope, true, true, requestor);
@@ -112,20 +143,20 @@ public boolean execute(IProgressMonitor progressMonitor) {
 	try {
 		int max = indexes.length;
 		SubMonitor loopMonitor = subMonitor.split(2).setWorkRemaining(max);
-		this.parallel = canRunInParallel();
-		if(this.parallel) {
+		boolean parallel = canRunInParallel();
+		if(parallel) {
 			isComplete = performParallelSearch(indexes, loopMonitor);
 		} else {
 			for (int i = 0; i < max; i++) {
-				isComplete &= search(indexes[i], this.requestor, loopMonitor.split(1));
+				isComplete &= search(indexes[i], this.requestor, loopMonitor.split(1), parallel);
 			}
 		}
 
 		if (JobManager.VERBOSE) {
-			if (this.parallel) {
+			if (parallel) {
 				long wallClockTime = System.currentTimeMillis() - startTime;
 				trace("-> execution time: " + wallClockTime + "ms - " + this);//$NON-NLS-1$//$NON-NLS-2$
-				trace("-> cumulative execution time (" + ForkJoinPool.getCommonPoolParallelism() + "): " //$NON-NLS-1$//$NON-NLS-2$
+				trace("-> cumulative execution time (" + SEARCH_POOL.getParallelism() + "): " //$NON-NLS-1$//$NON-NLS-2$
 						+ this.executionTime.get() + "ms - " + this);//$NON-NLS-1$
 			} else {
 				trace("-> execution time: " + this.executionTime.get() + "ms - " + this);//$NON-NLS-1$//$NON-NLS-2$
@@ -139,7 +170,7 @@ public boolean execute(IProgressMonitor progressMonitor) {
 private boolean performParallelSearch(Index[] indexes, SubMonitor loopMonitor) {
 	boolean isComplete = true;
 	List<Future<IndexResult>> futures = new ArrayList<>(indexes.length);
-	ForkJoinPool commonPool = ForkJoinPool.commonPool();
+	ForkJoinPool searchPool = SEARCH_POOL;
 	ParallelSearchMonitor monitor = new ParallelSearchMonitor(loopMonitor);
 
 	try {
@@ -147,7 +178,7 @@ private boolean performParallelSearch(Index[] indexes, SubMonitor loopMonitor) {
 			((IParallelizable) this.scope).initBeforeSearch(monitor);
 		}
 		for (Index index : indexes) {
-			futures.add(commonPool.submit(() -> search(index, monitor)));
+			futures.add(searchPool.submit(() -> search(index, monitor, true)));
 		}
 
 		for (Future<IndexResult> future : futures) {
@@ -209,15 +240,14 @@ public String getJobFamily() {
 	return ""; //$NON-NLS-1$
 }
 
-private IndexResult search(Index index, IProgressMonitor progressMonitor) {
+private IndexResult search(Index index, IProgressMonitor progressMonitor, boolean parallel) {
 	List<IndexMatch> matches = new ArrayList<>();
-	boolean complete = search(index,
-			collectTo(matches, progressMonitor), progressMonitor);
+	boolean complete = search(index, collectTo(matches, progressMonitor), progressMonitor, parallel);
 	return new IndexResult(complete, matches);
 }
 
 
-public boolean search(Index index, IndexQueryRequestor queryRequestor, IProgressMonitor progressMonitor) {
+public boolean search(Index index, IndexQueryRequestor queryRequestor, IProgressMonitor progressMonitor, boolean parallel) {
 	if (index == null) return COMPLETE;
 	if (progressMonitor != null && progressMonitor.isCanceled()) throw new OperationCanceledException();
 	ReadWriteMonitor monitor = index.monitor;
@@ -227,7 +257,7 @@ public boolean search(Index index, IndexQueryRequestor queryRequestor, IProgress
 		long start = System.currentTimeMillis();
 		SearchPattern searchPattern = this.pattern;
 		IJavaSearchScope searchScope = this.scope;
-		if(this.parallel) {
+		if(parallel) {
 			searchPattern = clone(searchPattern);
 			searchScope = clone(searchScope);
 		}

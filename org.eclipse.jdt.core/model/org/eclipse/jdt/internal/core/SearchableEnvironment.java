@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2021 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -22,8 +22,8 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
-
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.IStorage;
@@ -33,7 +33,9 @@ import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.OperationCanceledException;
 import org.eclipse.jdt.core.*;
 import org.eclipse.jdt.core.compiler.CharOperation;
-import org.eclipse.jdt.core.search.*;
+import org.eclipse.jdt.core.search.IJavaSearchConstants;
+import org.eclipse.jdt.core.search.IJavaSearchScope;
+import org.eclipse.jdt.core.search.SearchPattern;
 import org.eclipse.jdt.internal.codeassist.ISearchRequestor;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.classfmt.ExternalAnnotationDecorator;
@@ -90,22 +92,30 @@ public class SearchableEnvironment
 
 	private List<IPackageFragmentRoot> unnamedModulePackageFragmentRoots;
 
+	private int release;
+
 	@Deprecated
 	public SearchableEnvironment(JavaProject project, org.eclipse.jdt.core.ICompilationUnit[] workingCopies) throws JavaModelException {
-		this(project, workingCopies, false);
+		this(project, workingCopies, false, JavaProject.NO_RELEASE);
 	}
 	/**
 	 * Creates a SearchableEnvironment on the given project
+	 * <p>
+	 * When {@code release} is not {@link JavaProject#NO_RELEASE} then this SearchableEnvironment
+	 * will define a view that prefers to search in locations that best match the given release.
+	 * See {@link NameLookup#findType(String, String, boolean, int, boolean, boolean, boolean, IProgressMonitor, IPackageFragmentRoot[], int)}.
+	 * </p>
 	 */
-	public SearchableEnvironment(JavaProject project, org.eclipse.jdt.core.ICompilationUnit[] workingCopies, boolean excludeTestCode) throws JavaModelException {
+	public SearchableEnvironment(JavaProject project, org.eclipse.jdt.core.ICompilationUnit[] workingCopies, boolean excludeTestCode, int release) throws JavaModelException {
 		this.project = project;
 		this.excludeTestCode = excludeTestCode;
+		this.release = release;
 		this.checkAccessRestrictions =
 			!JavaCore.IGNORE.equals(project.getOption(JavaCore.COMPILER_PB_FORBIDDEN_REFERENCE, true))
 			|| !JavaCore.IGNORE.equals(project.getOption(JavaCore.COMPILER_PB_DISCOURAGED_REFERENCE, true));
 		this.workingCopies = workingCopies;
 		this.nameLookup = project.newNameLookup(workingCopies, excludeTestCode);
-		boolean java9plus = JavaCore.callReadOnly(() -> CompilerOptions
+		boolean java9plus = release >=JavaProject.FIRST_MULTI_RELEASE || JavaCore.callReadOnly(() -> CompilerOptions
 				.versionToJdkLevel(project.getOption(JavaCore.COMPILER_COMPLIANCE, true)) >= ClassFileConstants.JDK9);
 		if (java9plus) {
 			this.knownModuleLocations = new HashMap<>();
@@ -138,14 +148,14 @@ public class SearchableEnvironment
 	 */
 	@Deprecated
 	public SearchableEnvironment(JavaProject project, WorkingCopyOwner owner) throws JavaModelException {
-		this(project, owner, false);
+		this(project, owner, false, JavaProject.NO_RELEASE);
 	}
 
 	/**
 	 * Creates a SearchableEnvironment on the given project
 	 */
-	public SearchableEnvironment(JavaProject project, WorkingCopyOwner owner, boolean excludeTestCode) throws JavaModelException {
-		this(project, owner == null ? null : JavaModelManager.getJavaModelManager().getWorkingCopies(owner, true/*add primary WCs*/), excludeTestCode);
+	public SearchableEnvironment(JavaProject project, WorkingCopyOwner owner, boolean excludeTestCode, int release) throws JavaModelException {
+		this(project, owner == null ? null : JavaModelManager.getJavaModelManager().getWorkingCopies(owner, true/*add primary WCs*/), excludeTestCode, release);
 		this.owner = owner;
 	}
 
@@ -193,7 +203,8 @@ public class SearchableEnvironment
 				false/*exact match*/,
 				NameLookup.ACCEPT_ALL,
 				this.checkAccessRestrictions,
-				moduleContext);
+				moduleContext,
+				this.release);
 		if (answer != null) {
 			// construct name env answer
 			if (answer.type instanceof BinaryType) { // BinaryType
@@ -292,12 +303,39 @@ public class SearchableEnvironment
 	/**
 	 * Find the modules that start with the given prefix.
 	 * A valid prefix is a qualified name separated by periods
-	 * (ex. java.util).
-	 * The packages found are passed to:
+	 * (ex. java.xml).
+	 * The modules found are passed to:
 	 *    ISearchRequestor.acceptModule(char[][] moduleName)
 	 */
 	public void findModules(char[] prefix, ISearchRequestor requestor, IJavaProject javaProject) {
-		this.nameLookup.seekModule(prefix, true, new SearchableEnvironmentRequestor(requestor));
+		this.nameLookup.seekModule(prefix, true, new SearchableEnvironmentRequestor(requestor), this.release);
+	}
+
+	/**
+	 * Find the module with the given name.
+	 * A valid qualified name separated by periods
+	 * (ex. java.base).
+	 * The module found is passed to:
+	 *    ISearchRequestor.acceptModule(char[][] moduleName)
+	 */
+	public void findModule(char[] name, ISearchRequestor requestor, IJavaProject javaProject) {
+		this.nameLookup.seekModule(name, false, new SearchableEnvironmentRequestor(requestor), this.release);
+	}
+
+	@Override
+	public boolean isOnModulePath(ICompilationUnit unit) {
+		if (unit instanceof CompilationUnit cUnit) {
+			IPackageFragmentRoot root = cUnit.originalFromClone().getPackageFragmentRoot();
+			if (Objects.equals(root.getJavaProject(), this.project))
+				return true; // current project: modular if it contains module-info :)
+			IClasspathEntry entry = this.nameLookup.rootToResolvedEntries.get(root);
+			if (entry instanceof ClasspathEntry cpEntry)
+				return cpEntry.isModular();
+			return true; // out-of-band resolution / transitive dependency?
+		} else if (unit instanceof BasicCompilationUnit bUnit) {
+			return bUnit.moduleName != null;
+		}
+		return false;
 	}
 
 	/**
@@ -1110,7 +1148,7 @@ public class SearchableEnvironment
 			this.rootToModule = new HashMap<>();
 		}
 		for (IPackageFragmentRoot root : roots) {
-			IModuleDescription moduleDescription = NameLookup.getModuleDescription(this.project, root, this.rootToModule, this.nameLookup.rootToResolvedEntries::get);
+			IModuleDescription moduleDescription = NameLookup.getModuleDescription(this.project, root, this.rootToModule, this.nameLookup.rootToResolvedEntries::get, this.release);
 			if (moduleDescription != null)
 				return moduleDescription;
 		}
@@ -1122,7 +1160,7 @@ public class SearchableEnvironment
 		if (this.knownModuleLocations != null && moduleName != null && moduleName.length > 0) {
 			moduleContext = this.knownModuleLocations.get(String.valueOf(moduleName));
 			if (moduleContext == null) {
-				Answer moduleAnswer = this.nameLookup.findModule(moduleName);
+				Answer moduleAnswer = this.nameLookup.findModule(moduleName, this.release);
 				if (moduleAnswer != null) {
 					IProject currentProject = moduleAnswer.module.getJavaProject().getProject();
 					IJavaElement current = moduleAnswer.module.getParent();
@@ -1196,7 +1234,7 @@ public class SearchableEnvironment
 
 	@Override
 	public org.eclipse.jdt.internal.compiler.env.IModule getModule(char[] name) {
-		NameLookup.Answer answer = this.nameLookup.findModule(name);
+		NameLookup.Answer answer = this.nameLookup.findModule(name, this.release);
 		IModule module = null;
 		if (answer != null) {
 			module = NameLookup.getModuleDescriptionInfo(answer.module);

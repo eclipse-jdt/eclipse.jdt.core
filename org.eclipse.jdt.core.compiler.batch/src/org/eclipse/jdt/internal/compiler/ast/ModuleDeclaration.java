@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2015, 2019 IBM Corporation and others.
+ * Copyright (c) 2015, 2025 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -14,14 +14,15 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.ast;
 
-import static org.eclipse.jdt.internal.compiler.problem.ProblemSeverities.*;
+import static org.eclipse.jdt.internal.compiler.problem.ProblemSeverities.AbortCompilation;
+import static org.eclipse.jdt.internal.compiler.problem.ProblemSeverities.AbortCompilationUnit;
+import static org.eclipse.jdt.internal.compiler.problem.ProblemSeverities.AbortMethod;
 
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
-
 import org.eclipse.jdt.core.compiler.CategorizedProblem;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.core.compiler.IProblem;
@@ -122,6 +123,8 @@ public class ModuleDeclaration extends ASTNode implements ReferenceContext {
 			// create the result for a compiled type
 			LookupEnvironment env = this.scope.environment();
 			ClassFile classFile = env.classFilePool.acquireForModule(this.binding, env.globalOptions);
+			if (this.compilationResult.usesPreview)
+				classFile.targetJDK |= ClassFileConstants.MINOR_VERSION_PREVIEW;
 			classFile.initializeForModule(this.binding);
 
 			// finalize the compiled type result

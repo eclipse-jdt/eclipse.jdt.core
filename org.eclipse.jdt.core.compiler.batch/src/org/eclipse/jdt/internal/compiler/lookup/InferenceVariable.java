@@ -15,7 +15,6 @@ package org.eclipse.jdt.internal.compiler.lookup;
 
 import java.util.Map;
 import java.util.Set;
-
 import org.eclipse.jdt.core.compiler.CharOperation;
 
 /**
@@ -86,7 +85,6 @@ public class InferenceVariable extends TypeVariableBinding {
 	InvocationSite site;
 	TypeBinding typeParameter;
 	long nullHints; // one of TagBits.{AnnotationNonNull,AnnotationNullable} may steer inference into inferring nullness as well; set both bits to request avoidance.
-	private InferenceVariable prototype;
 	int varId; // this is used for constructing a source name like T#0.
 	public boolean isFromInitialSubstitution; 	// further ivars created during 18.5.2 (for capture bounds) set this to false
 												// to mark that they don't participate in any theta substitution
@@ -136,7 +134,7 @@ public class InferenceVariable extends TypeVariableBinding {
 
 	@Override
 	public InferenceVariable prototype() {
-		return this.prototype;
+		return (InferenceVariable) this.prototype;
 	}
 
 	@Override
@@ -160,6 +158,11 @@ public class InferenceVariable extends TypeVariableBinding {
 	@Override
 	public boolean isProperType(boolean admitCapture18) {
 		return false;
+	}
+
+	@Override
+	public boolean isSubtypeOf(TypeBinding other, boolean simulatingBugJDK8026527) {
+		return this.typeParameter.isSubtypeOf(other, simulatingBugJDK8026527);
 	}
 
 	@Override
@@ -211,10 +214,14 @@ public class InferenceVariable extends TypeVariableBinding {
 
 	@Override
 	public int hashCode() {
-		int code = this.typeParameter.hashCode() + 17 * this.rank;
+		int code = this.typeParameter.hashCode() + 92821 * this.rank;
 		if (this.site != null) {
-			code = 31 * code + this.site.sourceStart();
-			code = 31 * code + this.site.sourceEnd();
+			int sourceStart = this.site.sourceStart();
+			// avoid using sourceEnd with a Mersenne prime, to avoid constant low bits:
+			// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3593
+			int sourceLength = this.site.sourceEnd() - sourceStart;
+			code = 92821 * code + sourceLength;
+			code = 92821 * code + sourceStart;
 		}
 		return code;
 	}

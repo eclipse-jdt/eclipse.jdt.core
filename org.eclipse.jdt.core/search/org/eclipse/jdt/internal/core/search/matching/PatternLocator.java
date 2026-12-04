@@ -15,11 +15,12 @@ package org.eclipse.jdt.internal.core.search.matching;
 
 
 import java.util.regex.Pattern;
-
-import org.eclipse.core.runtime.*;
-import org.eclipse.jdt.core.*;
-import org.eclipse.jdt.core.compiler.*;
-import org.eclipse.jdt.core.search.*;
+import org.eclipse.core.runtime.CoreException;
+import org.eclipse.jdt.core.IJavaElement;
+import org.eclipse.jdt.core.Signature;
+import org.eclipse.jdt.core.compiler.CharOperation;
+import org.eclipse.jdt.core.search.SearchMatch;
+import org.eclipse.jdt.core.search.SearchPattern;
 import org.eclipse.jdt.internal.compiler.ast.*;
 import org.eclipse.jdt.internal.compiler.lookup.*;
 import org.eclipse.jdt.internal.core.search.indexing.IIndexConstants;
@@ -33,6 +34,25 @@ protected boolean isEquivalentMatch;
 protected boolean isErasureMatch;
 protected boolean mustResolve;
 protected boolean mayBeGeneric;
+
+public int getMatchMode() {
+	return this.matchMode;
+}
+public boolean isCaseSensitive() {
+	return this.isCaseSensitive;
+}
+public boolean isEquivalentMatch() {
+	return this.isEquivalentMatch;
+}
+public boolean isErasureMatch() {
+	return this.isErasureMatch;
+}
+public boolean isMustResolve() {
+	return this.mustResolve;
+}
+public boolean isMayBeGeneric() {
+	return this.mayBeGeneric;
+}
 
 // match to report
 SearchMatch match = null;
@@ -126,12 +146,14 @@ public static char[] qualifiedSourceName(TypeBinding binding) {
 }
 
 public PatternLocator(SearchPattern pattern) {
-	int matchRule = pattern.getMatchRule();
-	this.isCaseSensitive = (matchRule & SearchPattern.R_CASE_SENSITIVE) != 0;
-	this.isErasureMatch = (matchRule & SearchPattern.R_ERASURE_MATCH) != 0;
-	this.isEquivalentMatch = (matchRule & SearchPattern.R_EQUIVALENT_MATCH) != 0;
-	this.matchMode = matchRule & JavaSearchPattern.MATCH_MODE_MASK;
-	this.mustResolve = pattern.mustResolve;
+	if( pattern != null ) {
+		int matchRule = pattern.getMatchRule();
+		this.isCaseSensitive = (matchRule & SearchPattern.R_CASE_SENSITIVE) != 0;
+		this.isErasureMatch = (matchRule & SearchPattern.R_ERASURE_MATCH) != 0;
+		this.isEquivalentMatch = (matchRule & SearchPattern.R_EQUIVALENT_MATCH) != 0;
+		this.matchMode = matchRule & JavaSearchPattern.MATCH_MODE_MASK;
+		this.mustResolve = pattern.mustResolve;
+	}
 }
 /*
  * Clear caches
@@ -807,11 +829,14 @@ protected int resolveLevelForType(char[] qualifiedPattern, TypeBinding type) {
 	// Type variable cannot be specified through pattern => this kind of binding cannot match it (see bug 79803)
 	if (type.isTypeVariable()) return IMPOSSIBLE_MATCH;
 
-	if (type instanceof IntersectionTypeBinding18) {
+	// also covers arrays of intersection types, e.g. an inferred varargs parameter type: match each intersecting type with the same dimensions
+	if (type.leafComponentType() instanceof IntersectionTypeBinding18) {
 		int result = IMPOSSIBLE_MATCH, prev = IMPOSSIBLE_MATCH;
-		IntersectionTypeBinding18 i18 = (IntersectionTypeBinding18) type;
+		IntersectionTypeBinding18 i18 = (IntersectionTypeBinding18) type.leafComponentType();
+		int dimensions = type.dimensions();
 		for (ReferenceBinding ref : i18.intersectingTypes) {
-			result = resolveLevelForType(qualifiedPattern, ref);
+			TypeBinding intersectingType = dimensions == 0 ? ref : ((ArrayBinding) type).environment().createArrayType(ref, dimensions);
+			result = resolveLevelForType(qualifiedPattern, intersectingType);
 			if (result == ACCURATE_MATCH) return result;
 			if (result == IMPOSSIBLE_MATCH) continue;
 			if (prev == IMPOSSIBLE_MATCH) prev = result;

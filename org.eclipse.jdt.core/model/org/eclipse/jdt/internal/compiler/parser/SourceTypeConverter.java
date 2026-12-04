@@ -27,16 +27,7 @@ package org.eclipse.jdt.internal.compiler.parser;
  * | Given the intended purpose of the conversion is to resolve references, this is not
  * | a problem.
  */
-
-import org.eclipse.jdt.core.IAnnotatable;
-import org.eclipse.jdt.core.IAnnotation;
-import org.eclipse.jdt.core.IField;
-import org.eclipse.jdt.core.IImportDeclaration;
-import org.eclipse.jdt.core.IJavaElement;
-import org.eclipse.jdt.core.ILocalVariable;
-import org.eclipse.jdt.core.ISourceRange;
-import org.eclipse.jdt.core.JavaModelException;
-import org.eclipse.jdt.core.Signature;
+import org.eclipse.jdt.core.*;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.CompilationResult;
 import org.eclipse.jdt.internal.compiler.ast.*;
@@ -44,7 +35,10 @@ import org.eclipse.jdt.internal.compiler.ast.Annotation;
 import org.eclipse.jdt.internal.compiler.ast.Initializer;
 import org.eclipse.jdt.internal.compiler.ast.TypeParameter;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
-import org.eclipse.jdt.internal.compiler.env.*;
+import org.eclipse.jdt.internal.compiler.env.ICompilationUnit;
+import org.eclipse.jdt.internal.compiler.env.IModule;
+import org.eclipse.jdt.internal.compiler.env.ISourceImport;
+import org.eclipse.jdt.internal.compiler.env.ISourceType;
 import org.eclipse.jdt.internal.compiler.lookup.ExtraCompilerModifiers;
 import org.eclipse.jdt.internal.compiler.problem.ProblemReporter;
 import org.eclipse.jdt.internal.core.*;
@@ -128,23 +122,12 @@ public class SourceTypeConverter extends TypeConverter {
 
 		if (sourceTypes.length == 0) return this.unit;
 		SourceTypeElementInfo topLevelTypeInfo = (SourceTypeElementInfo) sourceTypes[0];
-		// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/342
-		boolean couldBeVarargs = false;
-		if (topLevelTypeInfo.getHandle().isRecord()) {
-			for (IField field: topLevelTypeInfo.getHandle().getRecordComponents()) {
-				if (Signature.getTypeSignatureKind(field.getTypeSignature()) == Signature.ARRAY_TYPE_SIGNATURE) {
-					couldBeVarargs = true;
-					break;
-				}
-			}
-		}
 		org.eclipse.jdt.core.ICompilationUnit cuHandle = topLevelTypeInfo.getHandle().getCompilationUnit();
 		this.cu = (ICompilationUnit) cuHandle;
 		final CompilationUnitElementInfo compilationUnitElementInfo = (CompilationUnitElementInfo) ((JavaElement) this.cu).getElementInfo();
-		if (this.has1_5Compliance &&
+		if (
 				(compilationUnitElementInfo.annotationNumber >= CompilationUnitElementInfo.ANNOTATION_THRESHOLD_FOR_DIET_PARSE ||
-				(compilationUnitElementInfo.hasFunctionalTypes && (this.flags & LOCAL_TYPE) != 0) ||
-				couldBeVarargs)) {
+				(compilationUnitElementInfo.hasFunctionalTypes && (this.flags & LOCAL_TYPE) != 0))) {
 			// If more than 10 annotations, diet parse as this is faster, but not if
 			// the client wants local and anonymous types to be converted (https://bugs.eclipse.org/bugs/show_bug.cgi?id=254738)
 			// Also see bug https://bugs.eclipse.org/bugs/show_bug.cgi?id=405843
@@ -251,31 +234,35 @@ public class SourceTypeConverter extends TypeConverter {
 	}
 
 	/*
-	 * Convert a field source element into a parsed field declaration
+	 * Convert a record component source element into a parsed record component declaration
 	 */
-	private RecordComponent convertRecordComponents(SourceField component,
+	private RecordComponent convertRecordComponent(SourceField componentHandle,
 										TypeDeclaration type,
 										CompilationResult compilationResult) throws JavaModelException {
 
-		SourceFieldElementInfo compInfo = (SourceFieldElementInfo) component.getElementInfo();
-		RecordComponent comp = new RecordComponent(null, -1, -1);
+		SourceFieldElementInfo componentInfo = (SourceFieldElementInfo) componentHandle.getElementInfo();
+		RecordComponent component = new RecordComponent(null, -1, -1);
 
-		int start = compInfo.getNameSourceStart();
-		int end = compInfo.getNameSourceEnd();
+		int start = componentInfo.getNameSourceStart();
+		int end = componentInfo.getNameSourceEnd();
 
-		comp.name = component.getElementName().toCharArray();
-		comp.sourceStart = start;
-		comp.sourceEnd = end;
-		comp.declarationSourceStart = compInfo.getDeclarationSourceStart();
-		comp.declarationSourceEnd = compInfo.getDeclarationSourceEnd();
-		comp.type = createTypeReference(compInfo.getTypeName(), start, end);
+		component.name = componentHandle.getElementName().toCharArray();
+		component.sourceStart = start;
+		component.sourceEnd = end;
+		component.declarationSourceStart = componentInfo.getDeclarationSourceStart();
+		component.declarationSourceEnd = componentInfo.getDeclarationSourceEnd();
+		component.type = createTypeReference(componentInfo.getTypeName(), start, end);
 
+
+		if (Flags.isVarargs(componentHandle.getFlags())) {
+			component.type.bits |= ASTNode.IsVarArgs;
+		}
 		/* convert annotations */
-		comp.annotations = convertAnnotations(component);
-		return comp;
+		component.annotations = convertAnnotations(componentHandle);
+		return component;
 	}
 	/*
-	 * Convert a record component source element into a parsed record component declaration
+	 * Convert a field source element into a parsed field declaration
 	 */
 	private FieldDeclaration convert(SourceField fieldHandle, TypeDeclaration type, CompilationResult compilationResult) throws JavaModelException {
 
@@ -299,11 +286,9 @@ public class SourceTypeConverter extends TypeConverter {
 			field.type = createTypeReference(fieldInfo.getTypeName(), start, end);
 		}
 
-		// convert 1.5 specific constructs only if compliance is 1.5 or above
-		if (this.has1_5Compliance) {
-			/* convert annotations */
-			field.annotations = convertAnnotations(fieldHandle);
-		}
+		// convert 1.5 specific constructs
+		/* convert annotations */
+		field.annotations = convertAnnotations(fieldHandle);
 
 		/* conversion of field constant */
 		if ((this.flags & FIELD_INITIALIZATION) != 0) {
@@ -384,6 +369,8 @@ public class SourceTypeConverter extends TypeConverter {
 		if (methodInfo.isConstructor()) {
 			ConstructorDeclaration decl = new ConstructorDeclaration(compilationResult);
 			decl.bits &= ~ASTNode.IsDefaultConstructor;
+			if (methodInfo.isCanonicalConstructor())
+				decl.bits |= ASTNode.IsCanonicalConstructor;
 			method = decl;
 			decl.typeParameters = typeParams;
 		} else {
@@ -431,11 +418,9 @@ public class SourceTypeConverter extends TypeConverter {
 		method.declarationSourceStart = methodInfo.getDeclarationSourceStart();
 		method.declarationSourceEnd = methodInfo.getDeclarationSourceEnd();
 
-		// convert 1.5 specific constructs only if compliance is 1.5 or above
-		if (this.has1_5Compliance) {
-			/* convert annotations */
-			method.annotations = convertAnnotations(methodHandle);
-		}
+		// convert 1.5 specific constructs
+		/* convert annotations */
+		method.annotations = convertAnnotations(methodHandle);
 
 		/* convert arguments */
 		String[] argumentTypeSignatures = methodHandle.getParameterTypes();
@@ -457,11 +442,9 @@ public class SourceTypeConverter extends TypeConverter {
 						typeReference,
 						ClassFileConstants.AccDefault);
 				// do not care whether was final or not
-				// convert 1.5 specific constructs only if compliance is 1.5 or above
-				if (this.has1_5Compliance) {
-					/* convert annotations */
-					method.arguments[i].annotations = convertAnnotations(parameters[i]);
-				}
+				// convert 1.5 specific constructs
+				/* convert annotations */
+				method.arguments[i].annotations = convertAnnotations(parameters[i]);
 			}
 		}
 
@@ -513,13 +496,11 @@ public class SourceTypeConverter extends TypeConverter {
 		/* create type/record declaration - can be member type */
 		TypeDeclaration type = new TypeDeclaration(compilationResult);
 		if ((TypeDeclaration.kind(typeInfo.getModifiers()) == TypeDeclaration.RECORD_DECL)) {
-			// The first choice constructor that takes CompilationResult as arg is not setting all the fields
-			// Hence, use the one that does
 			type.modifiers |= ExtraCompilerModifiers.AccRecord;
 			IField[] recordComponents = typeHandle.getRecordComponents();
 			type.recordComponents = new RecordComponent[recordComponents.length];
-			for(int i = 0; i < recordComponents.length; i++) {
-				type.recordComponents[i] = convertRecordComponents((SourceField)recordComponents[i], type, compilationResult);
+			for (int i = 0, length = recordComponents.length; i < length; i++) {
+				type.recordComponents[i] = convertRecordComponent((SourceField)recordComponents[i], type, compilationResult);
 			}
 		}
 		if (typeInfo.getEnclosingType() == null) {
@@ -546,11 +527,10 @@ public class SourceTypeConverter extends TypeConverter {
 		type.declarationSourceEnd = typeInfo.getDeclarationSourceEnd();
 		type.bodyEnd = type.declarationSourceEnd;
 
-		// convert 1.5 specific constructs only if compliance is 1.5 or above
-		if (this.has1_5Compliance) {
-			/* convert annotations */
-			type.annotations = convertAnnotations(typeHandle);
-		}
+		// convert 1.5 specific constructs
+		/* convert annotations */
+		type.annotations = convertAnnotations(typeHandle);
+
 		/* https://bugs.eclipse.org/bugs/show_bug.cgi?id=324850, even in a 1.4 project, we
 		   must internalize type variables and observe any parameterization of super class
 		   and/or super interfaces in order to be able to detect overriding in the presence
@@ -569,7 +549,6 @@ public class SourceTypeConverter extends TypeConverter {
 		/* set superclass and superinterfaces */
 		if (typeInfo.getSuperclassName() != null) {
 			type.superclass = createTypeReference(typeInfo.getSuperclassName(), start, end, true /* include generics */);
-			type.superclass.bits |= ASTNode.IsSuperType;
 		}
 		char[][] interfaceNames = typeInfo.getInterfaceNames();
 		int interfaceCount = interfaceNames == null ? 0 : interfaceNames.length;
@@ -577,7 +556,6 @@ public class SourceTypeConverter extends TypeConverter {
 			type.superInterfaces = new TypeReference[interfaceCount];
 			for (int i = 0; i < interfaceCount; i++) {
 				type.superInterfaces[i] = createTypeReference(interfaceNames[i], start, end, true /* include generics */);
-				type.superInterfaces[i].bits |= ASTNode.IsSuperType;
 			}
 		}
 		char[][] permittedSubtypeNames = typeInfo.getPermittedSubtypeNames();
@@ -606,10 +584,10 @@ public class SourceTypeConverter extends TypeConverter {
 			initializers = typeInfo.getInitializers();
 			initializerCount = initializers.length;
 		}
-		SourceField[] sourceFields = null;
+		IField[] sourceFields = null;
 		int sourceFieldCount = 0;
 		if ((this.flags & FIELD) != 0) {
-			sourceFields = typeInfo.getFieldHandles();
+			sourceFields = typeHandle.getFields();
 			sourceFieldCount = sourceFields.length;
 		}
 		int length = initializerCount + sourceFieldCount;
@@ -620,7 +598,7 @@ public class SourceTypeConverter extends TypeConverter {
 			}
 			int index = 0;
 			for (int i = initializerCount; i < length; i++) {
-				type.fields[i] = convert(sourceFields[index++], type, compilationResult);
+				type.fields[i] = convert((SourceField) sourceFields[index++], type, compilationResult);
 			}
 		}
 
@@ -643,8 +621,7 @@ public class SourceTypeConverter extends TypeConverter {
 				for (int i = 0; i < sourceMethodCount; i++) {
 					if (sourceMethods[i].isConstructor()) {
 						if (needConstructor) {
-							if (!type.isRecord())     // Records need a canonical constructor - clashes with express ones handled elsewhere
-								extraConstructor = 0; // Does not need the extra constructor since one constructor already exists.
+							extraConstructor = 0; // Does not need the extra constructor since one constructor already exists.
 							methodCount++;
 						}
 					} else if (needMethod) {

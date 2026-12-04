@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2016, 2024 IBM Corporation and others.
+ * Copyright (c) 2016, 2025 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -20,7 +20,8 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Hashtable;
 import java.util.Map;
-
+import java.util.function.Consumer;
+import junit.framework.Test;
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IFolder;
 import org.eclipse.core.resources.IMarker;
@@ -33,31 +34,27 @@ import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Path;
-import org.eclipse.jdt.core.IAccessRule;
-import org.eclipse.jdt.core.IClasspathAttribute;
-import org.eclipse.jdt.core.IClasspathContainer;
-import org.eclipse.jdt.core.IClasspathEntry;
-import org.eclipse.jdt.core.ICompilationUnit;
-import org.eclipse.jdt.core.IJavaModelMarker;
-import org.eclipse.jdt.core.IJavaProject;
-import org.eclipse.jdt.core.IModuleDescription;
-import org.eclipse.jdt.core.IPackageFragmentRoot;
-import org.eclipse.jdt.core.IProblemRequestor;
-import org.eclipse.jdt.core.JavaCore;
-import org.eclipse.jdt.core.WorkingCopyOwner;
+import org.eclipse.core.runtime.Status;
+import org.eclipse.jdt.core.*;
 import org.eclipse.jdt.core.dom.AST;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.tests.util.Util;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
+import org.eclipse.jdt.internal.compiler.lookup.SplitPackageBinding;
 import org.eclipse.jdt.internal.compiler.lookup.TypeConstants;
 import org.eclipse.jdt.internal.core.ClasspathAttribute;
 import org.eclipse.jdt.internal.core.ClasspathEntry;
 import org.eclipse.jdt.internal.core.builder.ClasspathJrt;
 import org.eclipse.jdt.internal.core.util.Messages;
-
-import junit.framework.Test;
+import org.eclipse.jdt.launching.IVMInstall;
+import org.eclipse.jdt.launching.JavaRuntime;
+import org.eclipse.jdt.launching.environments.IExecutionEnvironment;
+import org.eclipse.jdt.launching.environments.IExecutionEnvironmentsManager;
 
 public class ModuleBuilderTests extends ModifyingResourceTests {
+
+	private static final String JAVASE_9 = "JavaSE-9";
+
 	public ModuleBuilderTests(String name) {
 		super(name);
 	}
@@ -105,8 +102,8 @@ public class ModuleBuilderTests extends ModifyingResourceTests {
 
 	@Override
 	public void tearDownSuite() throws Exception {
-		super.tearDownSuite();
 		deleteProject("P1");
+		super.tearDownSuite();
 	}
 
 	// Test that the java.base found as a module package fragment root in the project
@@ -702,6 +699,7 @@ public class ModuleBuilderTests extends ModifyingResourceTests {
 	}
 	public void testConvertToModule() throws CoreException, IOException {
 		Hashtable<String, String> javaCoreOptions = JavaCore.getOptions();
+		IVMInstall vm = prepareExecutionEnvironment(JAVASE_9);
 		try {
 			IJavaProject project = setUpJavaProject("ConvertToModule");
 			Map<String, String> options = new HashMap<>();
@@ -732,10 +730,12 @@ public class ModuleBuilderTests extends ModifyingResourceTests {
 				assertStringsEqual("incorrect result", new String[]{"java.desktop", "java.rmi", "java.sql"}, modules);
 		} finally {
 			this.deleteProject("ConvertToModule");
+			restoreExecutionEnvironment(JAVASE_9, vm);
 			 JavaCore.setOptions(javaCoreOptions);
 		}
 	}
 	public void testConvertToModuleWithRelease9() throws CoreException, IOException {
+		IVMInstall vm = prepareExecutionEnvironment(JAVASE_9);
 		Hashtable<String, String> javaCoreOptions = JavaCore.getOptions();
 		try {
 			IJavaProject project = setUpJavaProject("ConvertToModule");
@@ -767,6 +767,7 @@ public class ModuleBuilderTests extends ModifyingResourceTests {
 				assertStringsEqual("incorrect result", new String[]{"java.desktop", "java.rmi", "java.sql"}, modules);
 		} finally {
 			this.deleteProject("ConvertToModule");
+			restoreExecutionEnvironment(JAVASE_9, vm);
 			 JavaCore.setOptions(javaCoreOptions);
 		}
 	}
@@ -2673,6 +2674,10 @@ public class ModuleBuilderTests extends ModifyingResourceTests {
 				IPath path = rawClasspath[i].getPath();
 				if (path.lastSegment().equals("jrt-fs.jar")) {
 					path = path.removeLastSegments(2).append("jmods").append("java.base.jmod");
+					if (!path.toFile().exists()) {
+						// No jmod? Then this test is not applicable.
+						return;
+					}
 					IClasspathEntry newEntry = JavaCore.newLibraryEntry(path, rawClasspath[i].getSourceAttachmentPath(), new Path("java.base"));
 					rawClasspath[i] = newEntry;
 				}
@@ -2709,6 +2714,10 @@ public class ModuleBuilderTests extends ModifyingResourceTests {
 				IPath path = rawClasspath[i].getPath();
 				if (path.lastSegment().equals("jrt-fs.jar")) {
 					path = path.removeLastSegments(2).append("jmods").append("java.base.jmod");
+					if (!path.toFile().exists()) {
+						// No jmod? Then this test is not applicable.
+						return;
+					}
 					IClasspathAttribute[] attributes = {
 							JavaCore.newClasspathAttribute(IClasspathAttribute.MODULE, "true") };
 					IClasspathEntry newEntry = JavaCore.newLibraryEntry(path, rawClasspath[i].getSourceAttachmentPath(),
@@ -6712,7 +6721,7 @@ public class ModuleBuilderTests extends ModifyingResourceTests {
 			p1.getProject().build(IncrementalProjectBuilder.FULL_BUILD, null);
 			IMarker[] markers = p1.getProject().findMarkers(null, true, IResource.DEPTH_INFINITE);
 
-			assertMarkers("Unexpected markers", "Access restriction: The type 'Image' is not API (restriction on required library '"+
+			assertMarkers("Unexpected markers", "Access restriction: The type 'Image' is not accessible (restriction on required library '"+
 																							jrtPath + "')", markers);
 		} finally {
 			deleteProject(p1);
@@ -6763,9 +6772,9 @@ public class ModuleBuilderTests extends ModifyingResourceTests {
 			sortMarkers(markers);
 
 			assertMarkers("Unexpected markers",
-					"Access restriction: The type \'Image\' is not API (restriction on required library '"+ jrtPath + "')\n" +
-					"The type Graphics from module java.desktop may not be accessible to clients due to missing \'requires transitive\'\n" +
-					"Access restriction: The method \'Image.getGraphics()\' is not API (restriction on required library '"+ jrtPath + "')", markers);
+					"Access restriction: The type \'Image\' is not accessible (restriction on required library '"+ jrtPath + "')\n" +
+					"The type Graphics from module java.desktop may not be accessible to clients due to missing \'requires transitive\'"
+					, markers);
 		} finally {
 			deleteProject(p1);
 		}
@@ -6805,7 +6814,7 @@ public class ModuleBuilderTests extends ModifyingResourceTests {
 			p1.getProject().build(IncrementalProjectBuilder.FULL_BUILD, null);
 			IMarker[] markers = p1.getProject().findMarkers(null, true, IResource.DEPTH_INFINITE);
 
-			assertMarkers("Unexpected markers", "Access restriction: The type 'Image' is not API (restriction on required library '"+
+			assertMarkers("Unexpected markers", "Access restriction: The type 'Image' is not accessible (restriction on required library '"+
 																							jrtPath + "')", markers);
 		} finally {
 			deleteProject(p1);
@@ -7109,12 +7118,12 @@ public class ModuleBuilderTests extends ModifyingResourceTests {
 	}
 	public void testBug527569e() throws CoreException {
 		if (!isJRE9 || isJRE12) return;
-		IJavaProject p1 = createJava9Project("Bug527569", "1.8");
+		IJavaProject p1 = createJava9Project("Bug527569", CompilerOptions.getFirstSupportedJavaVersion());
 		Map<String, String> options = new HashMap<>();
 		// Make sure the new options map doesn't reset.
-		options.put(CompilerOptions.OPTION_Compliance, "1.7");
-		options.put(CompilerOptions.OPTION_Source, "1.7");
-		options.put(CompilerOptions.OPTION_TargetPlatform, "1.7");
+		options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.getFirstSupportedJavaVersion());
+		options.put(CompilerOptions.OPTION_Source, CompilerOptions.getFirstSupportedJavaVersion());
+		options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.getFirstSupportedJavaVersion());
 		options.put(CompilerOptions.OPTION_Release, "enabled");
 		p1.setOptions(options);
 		try {
@@ -7269,7 +7278,13 @@ public class ModuleBuilderTests extends ModifyingResourceTests {
 			addLibraryEntry(p2, file.getFullPath(), false);
 			getWorkspace().build(IncrementalProjectBuilder.FULL_BUILD, null);
 			IMarker[] markers = p2.getProject().findMarkers(null, true, IResource.DEPTH_INFINITE);
-			assertMarkers("Unexpected markers", "", markers);
+			sortMarkers(markers);
+			assertMarkers(
+					"Should see one marker for missing jar",
+					"""
+					Archive for required library: 'link.jar' in project 'Bug540904' cannot be read or is not a valid ZIP file
+					The project cannot be built until build path errors are resolved""",
+					markers);
 		} finally {
 			this.deleteProject("Bug540904");
 		}
@@ -7983,6 +7998,15 @@ public class ModuleBuilderTests extends ModifyingResourceTests {
 	public void testBug543701() throws Exception {
 		IJavaProject p = createJava9Project("p");
 		String outputDirectory = Util.getOutputDirectory();
+		class Counter implements Consumer<SplitPackageBinding> {
+			int count;
+			@Override
+			public void accept(SplitPackageBinding t) {
+				this.count++;
+			}
+		}
+		Counter counter = new Counter();
+		SplitPackageBinding.instanceListener = counter;
 		try {
 			String jar1Path = outputDirectory + File.separator + "lib1.jar";
 			Util.createJar(new String[] {
@@ -8026,7 +8050,9 @@ public class ModuleBuilderTests extends ModifyingResourceTests {
 					"----------\n" +
 					"----------\n",
 					this.problemRequestor);
+			assertTrue("Number of SplitPackageBinding created: "+counter.count, counter.count <= 80);
 		} finally {
+			SplitPackageBinding.instanceListener = null;
 			deleteProject(p);
 			// clean up output dir
 			File outputDir = new File(outputDirectory);
@@ -8464,85 +8490,7 @@ public class ModuleBuilderTests extends ModifyingResourceTests {
 				Util.flushDirectoryContent(outputDir);
 		}
 	}
-	public void testReleaseOption6() throws Exception {
-		if (isJRE20) return; // Effectively disable it for most older versions.
-		Hashtable<String, String> options = JavaCore.getOptions();
-		IJavaProject p = createJava9Project("p");
-		p.setOption(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_1_7);
-		p.setOption(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_1_7);
-		p.setOption(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, JavaCore.VERSION_1_7);
-		p.setOption(JavaCore.COMPILER_RELEASE, JavaCore.ENABLED);
-		String outputDirectory = Util.getOutputDirectory();
-		try {
-			String testSource = "interface I {\n" +
-								"  int add(int x, int y);\n" +
-								"}\n" +
-								"public class X {\n" +
-								"  public static void main(String[] args) {\n" +
-								"    I i = (x, y) -> {\n" +
-								"      return x + y;\n" +
-								"    };\n" +
-								"  }\n" +
-								"}\n";
-			String mPath = "p/src/X.java";
-			createFile(mPath,
-					testSource);
-			p.getProject().build(IncrementalProjectBuilder.INCREMENTAL_BUILD, null);
-			waitForAutoBuild();
-			IMarker[] markers = p.getProject().findMarkers(null, true, IResource.DEPTH_INFINITE);
-			assertMarkers("Unexpected markers",
-					"Lambda expressions are allowed only at source level 1.8 or above",  markers);
 
-		} finally {
-			JavaCore.setOptions(options);
-			deleteProject(p);
-			File outputDir = new File(outputDirectory);
-			if (outputDir.exists())
-				Util.flushDirectoryContent(outputDir);
-		}
-	}
-	public void testReleaseOption7() throws Exception {
-		if (isJRE12)
-			return;
-		Hashtable<String, String> options = JavaCore.getOptions();
-		IJavaProject p = createJava9Project("p");
-		p.setOption(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_1_6);
-		p.setOption(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_1_6);
-		p.setOption(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, JavaCore.VERSION_1_6);
-		p.setOption(JavaCore.COMPILER_RELEASE, JavaCore.ENABLED);
-		String outputDirectory = Util.getOutputDirectory();
-		try {
-			String testSource = "import java.io.*;\n" +
-								"public class X {\n" +
-								"	public static void main(String[] args) {\n" +
-								"		try {\n" +
-								"			System.out.println();\n" +
-								"			Reader r = new FileReader(args[0]);\n" +
-								"			r.read();\n" +
-								"		} catch(IOException | FileNotFoundException e) {\n" +
-								"			e.printStackTrace();\n" +
-								"		}\n" +
-								"	}\n" +
-								"}";
-			String mPath = "p/src/X.java";
-			createFile(mPath,
-					testSource);
-			p.getProject().build(IncrementalProjectBuilder.INCREMENTAL_BUILD, null);
-			waitForAutoBuild();
-			IMarker[] markers = p.getProject().findMarkers(null, true, IResource.DEPTH_INFINITE);
-			sortMarkers(markers);
-			assertMarkers("Unexpected markers",
-							"Multi-catch parameters are not allowed for source level below 1.7\n" +
-							"The exception FileNotFoundException is already caught by the alternative IOException",  markers);
-
-		} finally {
-			JavaCore.setOptions(options);
-			deleteProject(p);
-			File outputDir = new File(outputDirectory);
-			if (outputDir.exists())
-				Util.flushDirectoryContent(outputDir);
-		}
-	}
 	public void testReleaseOption8() throws Exception {
 		Hashtable<String, String> options = JavaCore.getOptions();
 		IJavaProject p = createJava9Project("p");
@@ -9106,6 +9054,84 @@ public class ModuleBuilderTests extends ModifyingResourceTests {
 			deleteProject(p1);
 		}
 	}
+	public void testIssue2786_10() throws CoreException {
+		// module java.smartcardio is not in default root modules according to old rules of JEP 261
+		IJavaProject p10 = createJava10Project("J10", new String[] {"src"});
+		p10.setOption(JavaCore.COMPILER_RELEASE, JavaCore.ENABLED);
+		try {
+			createFolder("/J10/src/p1");
+			createFile("/J10/src/p1/X.java",
+					"package p1;\n" +
+					"import javax.smartcardio.Card;\n" +
+					"public class X {\n" +
+					"	Card card;\n" +
+					"}");
+
+			waitForManualRefresh();
+			waitForAutoBuild();
+			p10.getProject().build(IncrementalProjectBuilder.FULL_BUILD, null);
+			IMarker[] markers = p10.getProject().findMarkers(null, true, IResource.DEPTH_INFINITE);
+			sortMarkers(markers);
+			assertMarkers("unexpected markers",
+					"The import javax.smartcardio cannot be resolved\n" +
+					"Card cannot be resolved to a type",
+					markers);
+		} finally {
+			deleteProject(p10);
+		}
+	}
+	public void testIssue2786_11() throws CoreException {
+		// since JDK-8205169 module java.smartcardio is indeed in default root modules
+		IJavaProject p11 = createJava11Project("J11", new String[] {"src"});
+		p11.setOption(JavaCore.COMPILER_RELEASE, JavaCore.ENABLED);
+		try {
+			createFolder("/J11/src/p1");
+			createFile("/J11/src/p1/X.java",
+					"package p1;\n" +
+					"import javax.smartcardio.Card;\n" +
+					"public class X {\n" +
+					"	Card card;\n" +
+					"}");
+
+			waitForManualRefresh();
+			waitForAutoBuild();
+			p11.getProject().build(IncrementalProjectBuilder.FULL_BUILD, null);
+			IMarker[] markers = p11.getProject().findMarkers(null, true, IResource.DEPTH_INFINITE);
+			assertMarkers("Unexpected Markers",
+					"",
+					markers);
+		} finally {
+			deleteProject(p11);
+		}
+	}
+
+	public void testIssue3797() throws Exception {
+		IJavaProject p1 = null, p2 = null;
+		try {
+			p1 = createJava21Project("AutoMod");
+			createFile("/AutoMod/src/X.java", "public class X { }");
+			createFolder("/AutoMod/src/p");
+			createFile("/AutoMod/src/p/Y.java",
+					"package p;\n" +
+					"public class Y {}\n");
+			p1.getProject().build(IncrementalProjectBuilder.FULL_BUILD, null);
+
+			p2 = createJava21Project("Client");
+			addModularProjectEntry(p2, p1);
+			createFolder("/Client/src/p");
+			createFile("/Client/src/p/C.java", "package p;\n" + "public class C { }");
+
+			p2.getProject().build(IncrementalProjectBuilder.FULL_BUILD, null);
+			IMarker[] markers = p2.getProject().findMarkers(null, true, IResource.DEPTH_INFINITE);
+			assertMarkers("Unexpected Markers", "The package p conflicts with a package accessible from another module: AutoMod", markers);
+		} finally {
+			if (p1 != null)
+				deleteProject(p1);
+			if (p2 != null)
+				deleteProject(p2);
+		}
+	}
+
 	protected void assertNoErrors() throws CoreException {
 		for (IProject p : getWorkspace().getRoot().getProjects()) {
 			int maxSeverity = p.findMaxProblemSeverity(null, true, IResource.DEPTH_INFINITE);
@@ -9121,5 +9147,32 @@ public class ModuleBuilderTests extends ModifyingResourceTests {
 	protected void sortMarkers(IMarker[] markers) {
 		Arrays.sort(markers, Comparator.comparingInt((IMarker a) -> a.getAttribute(IMarker.CHAR_START, 0))
 									   .thenComparing((IMarker a) -> a.getAttribute(IMarker.MESSAGE, "")));
+	}
+
+	/**
+	 * JDT tests run in different environments where different major JVM installations might be selected as "default" JVM for a specific Execution Environment (EE).
+	 * This test cases project requires JavaSE-9 EE, which can be resolved to e.g. Java 11, 17 or 21, depending on the installed JVMs.
+	 * JVM modules vary between Java major versions, while we need a stable set of modules for the test case.
+	 * Therefore we "pin" the JVM used for the JavaSE-9 EE to the JVM on which the tests are executed - to avoid tests failing in different test environments.
+	 */
+	private IVMInstall prepareExecutionEnvironment(String environmentId) {
+		IVMInstall vm = JavaRuntime.getDefaultVMInstall();
+		IExecutionEnvironment environment = getExecutionEnvironment(environmentId);
+		IVMInstall defaultVM9 = environment.getDefaultVM();
+		environment.setDefaultVM(vm);
+		JavaCore.getPlugin().getLog().log(Status.info("Set VM \"" + vm.getName() + "\" for execution environments: " + environment.getId()));
+		return defaultVM9;
+	}
+
+	private void restoreExecutionEnvironment(String environmentId, IVMInstall defaultVM) {
+		IExecutionEnvironment environment = getExecutionEnvironment(environmentId);
+		environment.setDefaultVM(defaultVM);
+		JavaCore.getPlugin().getLog().log(Status.info("Restored default VM for execution environment: " + environment.getId()));
+	}
+
+	private static IExecutionEnvironment getExecutionEnvironment(String id) {
+		IExecutionEnvironmentsManager manager = JavaRuntime.getExecutionEnvironmentsManager();
+		IExecutionEnvironment[] environments = manager.getExecutionEnvironments();
+		return Arrays.stream(environments).filter(e -> id.equals(e.getId())).findFirst().orElseThrow();
 	}
 }

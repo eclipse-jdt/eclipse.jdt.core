@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2016 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -21,54 +21,15 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-
 import junit.framework.Test;
 import junit.framework.TestSuite;
-
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.core.compiler.IProblem;
-import org.eclipse.jdt.core.dom.AST;
-import org.eclipse.jdt.core.dom.ASTMatcher;
-import org.eclipse.jdt.core.dom.ASTNode;
-import org.eclipse.jdt.core.dom.ASTParser;
-import org.eclipse.jdt.core.dom.ArrayType;
-import org.eclipse.jdt.core.dom.Block;
-import org.eclipse.jdt.core.dom.Comment;
-import org.eclipse.jdt.core.dom.CompilationUnit;
-import org.eclipse.jdt.core.dom.EnumConstantDeclaration;
-import org.eclipse.jdt.core.dom.EnumDeclaration;
-import org.eclipse.jdt.core.dom.Expression;
-import org.eclipse.jdt.core.dom.ExpressionStatement;
-import org.eclipse.jdt.core.dom.FieldDeclaration;
-import org.eclipse.jdt.core.dom.IBinding;
-import org.eclipse.jdt.core.dom.IPackageBinding;
-import org.eclipse.jdt.core.dom.ITypeBinding;
-import org.eclipse.jdt.core.dom.IfStatement;
-import org.eclipse.jdt.core.dom.Javadoc;
-import org.eclipse.jdt.core.dom.MemberRef;
-import org.eclipse.jdt.core.dom.MethodDeclaration;
-import org.eclipse.jdt.core.dom.MethodInvocation;
-import org.eclipse.jdt.core.dom.MethodRef;
-import org.eclipse.jdt.core.dom.MethodRefParameter;
-import org.eclipse.jdt.core.dom.Name;
-import org.eclipse.jdt.core.dom.PackageDeclaration;
-import org.eclipse.jdt.core.dom.PrimitiveType;
-import org.eclipse.jdt.core.dom.QualifiedName;
-import org.eclipse.jdt.core.dom.ReturnStatement;
-import org.eclipse.jdt.core.dom.SimpleName;
-import org.eclipse.jdt.core.dom.SimpleType;
-import org.eclipse.jdt.core.dom.Statement;
-import org.eclipse.jdt.core.dom.TagElement;
-import org.eclipse.jdt.core.dom.TextElement;
-import org.eclipse.jdt.core.dom.Type;
-import org.eclipse.jdt.core.dom.TypeDeclaration;
-import org.eclipse.jdt.core.dom.TypeDeclarationStatement;
-import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
-import org.eclipse.jdt.core.dom.VariableDeclarationStatement;
+import org.eclipse.jdt.core.dom.*;
 import org.eclipse.jdt.internal.compiler.parser.ScannerHelper;
 
 /**
@@ -129,8 +90,7 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	protected boolean resolveBinding = true;
 	protected boolean packageBinding = true;
 	// AST Level
-	/** @deprecated using deprecated code */
-	protected int astLevel = AST.JLS2;
+	protected int astLevel = AST.getAllSupportedVersions().getFirst();
 	protected int savedLevel;
 	// Debug
 	protected String prefix = "";
@@ -147,10 +107,24 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 		this.unix = "true".equals(unix);
 	}
 	public ASTConverterJavadocTest(String name) {
-		this(name.substring(0, name.indexOf(" - ")),
-				name.substring(name.indexOf(" - Doc ") + 7, name.lastIndexOf("abled") + 5),
+		this(preHyphen(name), nameToSupport(name),
 				name.indexOf(" - Unix") != -1 ? "true" : "false");
 	}
+
+	private static String preHyphen(String name) {
+		int hyphenInd = name.indexOf(" - ");
+		String r = hyphenInd == -1 ? name : name.substring(0, hyphenInd);
+		return r;
+	}
+	private static String nameToSupport(String name) {
+		int ind1 = name.indexOf(" - Doc ");
+		int ind2 = name.lastIndexOf("abled");
+		if( ind1 == -1 || ind2 == -1 )
+			return name;
+		String s = name.substring(name.indexOf(" - Doc ") + 7, name.lastIndexOf("abled") + 5);
+		return s;
+	}
+
 
 	/* (non-Javadoc)
 	 * @see junit.framework.TestCase#getName()
@@ -1225,16 +1199,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 
 		// Create DOM AST nodes hierarchy
 		List unitComments = null;
-		String sourceLevel = null;
-		String complianceLevel = null;
-		if (this.currentProject != null) {
-			if (this.astLevel == getJLS3()) {
-				complianceLevel = this.currentProject.getOption(JavaCore.COMPILER_COMPLIANCE, true);
-				sourceLevel = this.currentProject.getOption(JavaCore.COMPILER_SOURCE, true);
-				this.currentProject.setOption(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_1_5);
-				this.currentProject.setOption(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_1_5);
-			}
-		}
 		CompilationUnit compilUnit = (CompilationUnit) runConversion(testedSource, fileName, this.currentProject, options);
 		if (this.compilerOption.equals(JavaCore.ERROR)) {
 			assumeEquals(this.prefix+"Unexpected problems", 0, compilUnit.getProblems().length); //$NON-NLS-1$
@@ -1290,10 +1254,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 		}
 		*/
 
-		if (sourceLevel != null) {
-			this.currentProject.setOption(JavaCore.COMPILER_COMPLIANCE, complianceLevel);
-			this.currentProject.setOption(JavaCore.COMPILER_SOURCE, sourceLevel);
-		}
 		// Return compilation unit for possible further verifications
 		return compilUnit;
 	}
@@ -1659,7 +1619,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 		methodLength = compilUnit.getExtendedLength(method);
 		assumeEquals("Method declaration "+method+" does not end at the right position",method.getLength(), methodLength);
 	}
-	/** @deprecated using deprecated code */
 	public void testBug55221d() throws JavaModelException {
 		this.sourceUnit = getCompilationUnit("Converter" , "src", "javadoc.testBug55221.d", "Test.java"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
 		ASTNode result = runConversion(this.sourceUnit, false);
@@ -1677,7 +1636,7 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 		int methodLength = compilUnit.getExtendedLength(method);
 		assumeEquals("Method "+method+" does not have the right length", methodLength, method.getLength());
 		// get return type
-		node = method.getReturnType();
+		node = method.getReturnType2();
 		assumeNotNull("We should get a non-null ast node", node);
 		assumeTrue("Not return type", node.getNodeType() == ASTNode.PRIMITIVE_TYPE); //$NON-NLS-1$
 		PrimitiveType returnType = (PrimitiveType) node;
@@ -1726,7 +1685,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 			idx++;
 		}
 	}
-	/** @deprecated using deprecated code */
 	public void testBug55223b() throws JavaModelException {
 		this.sourceUnit = getCompilationUnit("Converter" , "src", "javadoc.testBug55223", "TestB.java"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
 		ASTNode result = runConversion(this.sourceUnit, false);
@@ -1742,7 +1700,7 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 		assumeEquals("Not a method declaration", ASTNode.METHOD_DECLARATION, node.getNodeType()); //$NON-NLS-1$
 		MethodDeclaration method = (MethodDeclaration) node;
 		// get return type
-		node = method.getReturnType();
+		node = method.getReturnType2();
 		assumeNotNull("We should get a non-null ast node", node);
 		assumeTrue("Not return type", node.getNodeType() == ASTNode.SIMPLE_TYPE); //$NON-NLS-1$
 		SimpleType returnType = (SimpleType) node;
@@ -1944,7 +1902,7 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 		this.stopOnFailure = false;
 		String [] unbound = { "tho",
 				"A#getList(int,long,boolean)",
-				"#getList(Object,java.util.AbstractList)",
+				"#getList(Object,java.util.SequencedCollection)",
 		};
 		verifyComments("testBug54424");
 		if (this.docCommentSupport.equals(JavaCore.ENABLED)) {
@@ -2139,15 +2097,9 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	 * @see "http://bugs.eclipse.org/bugs/show_bug.cgi?id=70892"
 	 * @deprecated using deprecated code
 	 */
-	public void testBug70892_JLS2() throws JavaModelException {
-		int level = this.astLevel;
-		this.astLevel = AST.JLS2;
-		verifyComments("testBug70892");
-		this.astLevel = level;
-	}
 	public void testBug70892_JLS3() throws JavaModelException {
 		int level = this.astLevel;
-		this.astLevel = getJLS3();
+		this.astLevel = getJLSFirst();
 		verifyComments("testBug70892");
 		this.astLevel = level;
 	}
@@ -2182,7 +2134,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	 */
 	public void testBug79809() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter/src/javadoc/b79809/Test.java",
 			"package javadoc.b79809;\n" +
 			"/**\n" +
@@ -2200,7 +2151,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	}
 	public void testBug79809b() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter/src/javadoc/b79809/Test.java",
 			"package javadoc.b79809;\n" +
 			"\n" +
@@ -2222,7 +2172,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	 */
 	public void testBug79904() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter/src/javadoc/b79904/Test.java",
 			"package javadoc.b79904;\n" +
 			"/**\n" +
@@ -2245,7 +2194,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	 */
 	public void testBug80221() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter/src/javadoc/b80221/Test.java",
 			"package javadoc.b80221;\n" +
 			"public class Test {\n" +
@@ -2266,7 +2214,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	 */
 	public void testBug80257() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b80257/Test.java",
 			"package javadoc.b80257;\n" +
 			"import java.util.*;\n" +
@@ -2323,14 +2270,12 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	 * @see "http://bugs.eclipse.org/bugs/show_bug.cgi?id=83804"
 	 */
 	public void testBug83804() throws CoreException, JavaModelException {
-		this.astLevel = getJLS3();
 		this.workingCopies = new ICompilationUnit[2];
 		this.workingCopies[0] = getCompilationUnit("Converter15", "src", "javadoc.b83804", "package-info.java");
 		this.workingCopies[1] = getCompilationUnit("Converter15", "src", "javadoc.b83804", "Test.java");
 		verifyWorkingCopiesComments();
 	}
 	public void testBug83804a() throws CoreException, JavaModelException {
-		this.astLevel = getJLS3();
 		this.workingCopies = new ICompilationUnit[2];
 		this.workingCopies[0] = getCompilationUnit("Converter15", "src", "javadoc.b83804a", "package-info.java");
 		this.workingCopies[1] = getCompilationUnit("Converter15", "src", "javadoc.b83804a", "Test.java");
@@ -2343,7 +2288,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	 */
 	public void testBug84049() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b84049/Test.java",
 			"package javadoc.b84049;\n" +
 			"public class Test {\n" +
@@ -2379,7 +2323,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	 */
 	public void testBug87845() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b87845/Test.java",
 			"package javadoc.b87845;\n" +
 			"public class Test {\n" +
@@ -2454,7 +2397,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	 */
 	public void testBug93880_15a() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b93880/Test.java",
 			"/**\n" +
 			" * Javadoc\n" +
@@ -2478,7 +2420,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	}
 	public void testBug93880_15b() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b93880/package-info.java",
 			"/**\n" +
 			" * Javadoc for all package\n" +
@@ -2500,7 +2441,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	}
 	public void testBug93880_15c() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b93880/package-info.java",
 			"/**\n" +
 			" * Javadoc for all package\n" +
@@ -2522,7 +2462,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	}
 	public void testBug93880_15d() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b93880/package-info.java",
 			"/**\n" +
 			" * Javadoc for all package\n" +
@@ -2546,7 +2485,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	}
 	public void testBug93880_15e() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b93880/package-info.java",
 			"/* (non-javadoc)\n" +
 			" * No comment\n" +
@@ -2570,7 +2508,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	}
 	public void testBug93880_14a() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b93880/Test.java",
 			"/**\n" +
 			" * Javadoc\n" +
@@ -2591,7 +2528,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	}
 	public void testBug93880_14b() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b93880/package-info.java",
 			"/**\n" +
 			" * Javadoc for all package\n" +
@@ -2610,7 +2546,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	}
 	public void testBug93880_14c() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b93880/package-info.java",
 			"/**\n" +
 			" * Javadoc for all package\n" +
@@ -2629,7 +2564,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	}
 	public void testBug93880_14d() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b93880/package-info.java",
 			"/**\n" +
 			" * Javadoc for all package\n" +
@@ -2650,7 +2584,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	}
 	public void testBug93880_14e() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b93880/package-info.java",
 			"/* (non-javadoc)\n" +
 			" * No comment\n" +
@@ -2676,7 +2609,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	 */
 	public void testBug94150() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b94150/Category.java",
 			"package javadoc.b94150;\n" +
 			"public enum Category {\n" +
@@ -2727,7 +2659,7 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	}
 	public void testBug99507b() throws JavaModelException {
         String source = "/**\n@param country*/";
-		ASTParser parser = ASTParser.newParser(getJLS3());
+		ASTParser parser = ASTParser.newParser(getJLSFirst());
 		parser.setKind(ASTParser.K_COMPILATION_UNIT);
 		parser.setSource(source.toCharArray());
 		parser.createAST(null);
@@ -2946,7 +2878,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	 */
 	public void testBug106581() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b106581/A.java",
 			"package javadoc.b106581;\n" +
 			"public class A {\n" +
@@ -2981,7 +2912,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	 */
 	public void testBug108622() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b108622/Test.java",
 			"package javadoc.b108622;\n" +
 			"/**\n" +
@@ -3030,7 +2960,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	 */
 	public void testBug113108a() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b113108/Test.java",
 			"package javadoc.b113108;\n" +
 			"/** C0 */\n" +
@@ -3067,7 +2996,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	}
 	public void testBug113108b() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b113108/Test.java",
 			"package javadoc.b113108;\n" +
 			"/** C0 */\n" +
@@ -3104,7 +3032,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	}
 	public void testBug113108c() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b113108/Test.java",
 			"package javadoc.b113108;\n" +
 			"/** C0 */\n" +
@@ -3146,7 +3073,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	 */
 	public void testBug125676() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[3];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b125676/A.java",
 			"package javadoc.b125676;\n" +
 			"public class A {\n" +
@@ -3209,7 +3135,6 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 	 */
 	public void testBug125903() throws JavaModelException {
 		this.workingCopies = new ICompilationUnit[1];
-		this.astLevel = getJLS3();
 		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/b125903/Test.java",
 			"package javadoc.b125903;\n" +
 			"/**\n" +
@@ -3317,7 +3242,7 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 			"	String b = \"b\"; //$NON-NLS-1$\n" +
 			"}\n"
 		);
-		CompilationUnit compilUnit = (CompilationUnit) runConversion(getJLS3(), this.workingCopies[0], true);
+		CompilationUnit compilUnit = (CompilationUnit) runConversion(this.workingCopies[0], true);
 		verifyWorkingCopiesComments();
 		if (this.docCommentSupport.equals(JavaCore.ENABLED)) {
 			// Verify comment type
@@ -3414,7 +3339,7 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 			"	public X(String foo, String bar) { }\n" +
 			"}"
 		);
-		CompilationUnit unit = (CompilationUnit) runConversion(getJLS3(), this.workingCopies[0], true);
+		CompilationUnit unit = (CompilationUnit) runConversion(this.workingCopies[0], true);
 		assumeEquals(this.prefix+"Wrong number of comments", 1, unit.getCommentList().size());
 	}
 	/**
@@ -3428,7 +3353,7 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 				"	Serializable {\n" +
 				"}"
 		);
-		CompilationUnit unit = (CompilationUnit) runConversion(getJLS3(), this.workingCopies[0], true);
+		CompilationUnit unit = (CompilationUnit) runConversion(this.workingCopies[0], true);
 		assumeEquals(this.prefix+"Wrong number of comments", 1, unit.getCommentList().size());
 	}
 	/**
@@ -3442,7 +3367,7 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 				"	{\n" +
 				"}"
 		);
-		CompilationUnit unit = (CompilationUnit) runConversion(getJLS3(), this.workingCopies[0], true);
+		CompilationUnit unit = (CompilationUnit) runConversion(this.workingCopies[0], true);
 		assumeEquals(this.prefix+"Wrong number of comments", 1, unit.getCommentList().size());
 	}
 
@@ -3479,19 +3404,16 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 			assumeEquals(this.prefix+"Wrong number of tags", 1, docComment.tags().size());
 			TagElement tagElement = (TagElement) docComment.tags().get(0);
 			assumeNull(this.prefix+"Wrong type of tag ["+tagElement+"]", tagElement.getTagName());
-			assumeEquals(this.prefix+"Wrong number of fragments in tag ["+tagElement+"]", 3, tagElement.fragments().size());
+			assumeEquals(this.prefix+"Wrong number of fragments in tag ["+tagElement+"]", 2, tagElement.fragments().size());
 			ASTNode fragment = (ASTNode) tagElement.fragments().get(0);
 			assumeEquals(this.prefix+"Invalid type for fragment ["+fragment+"]", ASTNode.TEXT_ELEMENT, fragment.getNodeType());
 			fragment = (ASTNode) tagElement.fragments().get(1);
 			assumeEquals(this.prefix+"Invalid type for fragment ["+fragment+"]", ASTNode.TAG_ELEMENT, fragment.getNodeType());
 			TagElement inlineTag = (TagElement) fragment;
-			assumeEquals(this.prefix+"Wrong number of fragments in tag ["+inlineTag+"]", 1, inlineTag.fragments().size());
-			fragment = (ASTNode) inlineTag.fragments().get(0);
-			assumeEquals(this.prefix+"Invalid type for fragment ["+fragment+"]", ASTNode.TEXT_ELEMENT, fragment.getNodeType());
-			fragment = (ASTNode) tagElement.fragments().get(2);
-			assumeEquals(this.prefix+"Invalid type for fragment ["+fragment+"]", ASTNode.TEXT_ELEMENT, fragment.getNodeType());
-			TextElement textElement = (TextElement) fragment;
-			assumeEquals(this.prefix+"Invalid content for text element ", "{@link BadLink} is just text}", textElement.getText());
+			assumeEquals(this.prefix+"Wrong number of fragments in tag ["+inlineTag+"]", 2, inlineTag.fragments().size());
+			ASTNode fragment1 = (ASTNode) inlineTag.fragments().get(0);
+			assumeEquals(this.prefix+"Invalid type for fragment ["+fragment1+"]", ASTNode.TEXT_ELEMENT, fragment1.getNodeType());
+			assumeEquals(this.prefix+"Invalid content for text element ", "{@literal raw text:{@link BadLink} is just text}", fragment.toString());
 		}
 	}
 	/**
@@ -3526,19 +3448,464 @@ public class ASTConverterJavadocTest extends ConverterTestSetup {
 			assumeEquals(this.prefix+"Wrong number of tags", 1, docComment.tags().size());
 			TagElement tagElement = (TagElement) docComment.tags().get(0);
 			assumeNull(this.prefix+"Wrong type of tag ["+tagElement+"]", tagElement.getTagName());
-			assumeEquals(this.prefix+"Wrong number of fragments in tag ["+tagElement+"]", 3, tagElement.fragments().size());
+			assumeEquals(this.prefix+"Wrong number of fragments in tag ["+tagElement+"]", 2, tagElement.fragments().size());
 			ASTNode fragment = (ASTNode) tagElement.fragments().get(0);
 			assumeEquals(this.prefix+"Invalid type for fragment ["+fragment+"]", ASTNode.TEXT_ELEMENT, fragment.getNodeType());
 			fragment = (ASTNode) tagElement.fragments().get(1);
 			assumeEquals(this.prefix+"Invalid type for fragment ["+fragment+"]", ASTNode.TAG_ELEMENT, fragment.getNodeType());
 			TagElement inlineTag = (TagElement) fragment;
-			assumeEquals(this.prefix+"Wrong number of fragments in tag ["+inlineTag+"]", 1, inlineTag.fragments().size());
+			assumeEquals(this.prefix+"Wrong number of fragments in tag ["+inlineTag+"]", 2, inlineTag.fragments().size());
 			fragment = (ASTNode) inlineTag.fragments().get(0);
 			assumeEquals(this.prefix+"Invalid type for fragment ["+fragment+"]", ASTNode.TEXT_ELEMENT, fragment.getNodeType());
-			fragment = (ASTNode) tagElement.fragments().get(2);
-			assumeEquals(this.prefix+"Invalid type for fragment ["+fragment+"]", ASTNode.TEXT_ELEMENT, fragment.getNodeType());
-			TextElement textElement = (TextElement) fragment;
-			assumeEquals(this.prefix+"Invalid content for text element ", "{@link BadLink} is just text}", textElement.getText());
+			assumeEquals(this.prefix+"Invalid content for text element ", "{@link BadLink} is just text", inlineTag.fragments().get(1).toString());
 		}
+	}
+
+	public void testContentOfCodeParsedOutside4615_01() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.astLevel = AST.JLS25;
+		this.workingCopies[0] = getWorkingCopy("/Converter25/src/javadoc/X.java",
+				"""
+					/**
+					* {@code public class Example { final int a = 1; } }
+					*/
+					public class X {}
+				"""
+		);
+		CompilationUnit compilUnit = (CompilationUnit) runConversion(this.workingCopies[0], true);
+		List unitComments = compilUnit.getCommentList();
+		assertEquals("Wrong number of comments", 1, unitComments.size());
+		Comment comment = (Comment) unitComments.get(0);
+		assertEquals("Comment should be javadoc", comment.getNodeType(), ASTNode.JAVADOC);
+		Javadoc docComment = (Javadoc) compilUnit.getCommentList().get(0);
+		assumeEquals("Wrong number of tags", 1, docComment.tags().size());
+		TagElement tagElement = (TagElement) docComment.tags().get(0);
+		List<TagElement> listFrag = tagElement.fragments();
+		assumeEquals("wrong number of tags", 1, listFrag.size());
+		assumeEquals("Invalid content", "{@code public class Example { final int a = 1; } }", listFrag.get(0).toString());
+		List<TextElement> textElementFrag = listFrag.get(0).fragments();
+		assumeEquals("wrong number of frags", 1, listFrag.size());
+		assumeEquals("Invalid content", " public class Example { final int a = 1; } ", textElementFrag.get(0).getText());
+	}
+
+	public void testContentOfCodeParsedOutside4615_02() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.astLevel = AST.JLS25;
+		this.workingCopies[0] = getWorkingCopy("/Converter25/src/javadoc/X.java",
+				"""
+				   /**
+				   * {@code com/{filename:\\w+}.jsp}
+					*/
+					public class X {}
+				"""
+				);
+		CompilationUnit compilUnit = (CompilationUnit) runConversion(this.workingCopies[0], true);
+		List unitComments = compilUnit.getCommentList();
+		assertEquals("Wrong number of comments", 1, unitComments.size());
+		Comment comment = (Comment) unitComments.get(0);
+		assertEquals("Comment should be javadoc", comment.getNodeType(), ASTNode.JAVADOC);
+		Javadoc docComment = (Javadoc) compilUnit.getCommentList().get(0);
+		assumeEquals("wrong number of tags", 1, docComment.tags().size());
+		TagElement parentTag = (TagElement) docComment.tags().get(0);
+		List<?> frags = parentTag.fragments();
+		assumeEquals("wrong number of frags", 1, frags.size());
+		TagElement problematicTag = (TagElement) frags.get(0);
+		assumeEquals("invalid content", "{@code com/{filename:\\w+}.jsp}", problematicTag.toString());
+		List<TextElement> textElementFrag = problematicTag.fragments();
+		assumeEquals("wrong number of frags", 1, textElementFrag.size());
+		assumeEquals("Invalid content", " com/{filename:\\w+}.jsp", textElementFrag.get(0).getText());
+	}
+
+	public void testContentOfCodeParsedOutside4615_03() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.astLevel = AST.JLS25;
+		this.workingCopies[0] = getWorkingCopy("/Converter25/src/javadoc/X.java",
+				"""
+					/**
+					* {@code public class X { void foo() { int x; } } }
+					*/
+					public class X {}
+				"""
+		);
+		CompilationUnit compilUnit = (CompilationUnit) runConversion(this.workingCopies[0], true);
+		List unitComments = compilUnit.getCommentList();
+		assertEquals("Wrong number of comments", 1, unitComments.size());
+		Comment comment = (Comment) unitComments.get(0);
+		assertEquals("Comment should be javadoc", comment.getNodeType(), ASTNode.JAVADOC);
+		Javadoc docComment = (Javadoc) compilUnit.getCommentList().get(0);
+		assumeEquals("Wrong number of tags", 1, docComment.tags().size());
+		TagElement tagElement = (TagElement) docComment.tags().get(0);
+		List<TagElement> listFrag = tagElement.fragments();
+		assumeEquals("wrong number of tags", 1, listFrag.size());
+		assumeEquals("Invalid content", "{@code public class X { void foo() { int x; } } }", listFrag.get(0).toString());
+		List<TextElement> textElementFrag = listFrag.get(0).fragments();
+		assumeEquals("wrong number of frags", 1, textElementFrag.size());
+		assumeEquals("Invalid content", " public class X { void foo() { int x; } } ", textElementFrag.get(0).getText());
+	}
+
+	public void testContentOfCodeParsedOutside4615_04() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.astLevel = AST.JLS25;
+		this.workingCopies[0] = getWorkingCopy("/Converter25/src/javadoc/X.java",
+				"""
+					/**
+					* {@code public class Example { final int sasi; } class B{}}
+					*/
+					public class X {}
+				"""
+		);
+		CompilationUnit compilUnit = (CompilationUnit) runConversion(this.workingCopies[0], true);
+		List unitComments = compilUnit.getCommentList();
+		assertEquals("Wrong number of comments", 1, unitComments.size());
+		Comment comment = (Comment) unitComments.get(0);
+		assertEquals("Comment should be javadoc", comment.getNodeType(), ASTNode.JAVADOC);
+		Javadoc docComment = (Javadoc) compilUnit.getCommentList().get(0);
+		assumeEquals("Wrong number of tags", 1, docComment.tags().size());
+		TagElement tagElement = (TagElement) docComment.tags().get(0);
+		List<TagElement> listFrag = tagElement.fragments();
+		assumeEquals("wrong number of tags", 1, listFrag.size());
+		assumeEquals("Invalid content", "{@code public class Example { final int sasi; } class B{}}", listFrag.get(0).toString());
+		List<TextElement> textElementFrag = listFrag.get(0).fragments();
+		assumeEquals("wrong number of frags", 1, textElementFrag.size());
+		assumeEquals("Invalid content", " public class Example { final int sasi; } class B{}", textElementFrag.get(0).getText());
+	}
+
+	//code tag in multiple lines
+	public void testContentOfCodeParsedOutside4615_05() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.astLevel = AST.JLS25;
+		this.workingCopies[0] = getWorkingCopy("/Converter25/src/javadoc/X.java",
+				"""
+				   /**
+				   * {@code com/{filename:\\w+}
+				   * .jsp}
+					*/
+					public class X {}
+				"""
+				);
+		CompilationUnit compilUnit = (CompilationUnit) runConversion(this.workingCopies[0], true);
+		List unitComments = compilUnit.getCommentList();
+		assertEquals("Wrong number of comments", 1, unitComments.size());
+		Comment comment = (Comment) unitComments.get(0);
+		assertEquals("Comment should be javadoc", comment.getNodeType(), ASTNode.JAVADOC);
+		Javadoc docComment = (Javadoc) compilUnit.getCommentList().get(0);
+		assumeEquals("wrong number of tags", 1, docComment.tags().size());
+		TagElement parentTag = (TagElement) docComment.tags().get(0);
+		List<?> frags = parentTag.fragments();
+		assumeEquals("wrong number of frags", 1, frags.size());
+		TagElement problematicTag = (TagElement) frags.get(0);
+		assumeEquals("invalid content", "{@code com/{filename:\\w+}.jsp}", problematicTag.toString());
+		List<TextElement> textElementFrag = problematicTag.fragments();
+		assumeEquals("wrong number of frags", 2, textElementFrag.size());
+		assumeEquals("Invalid first textElement content", " com/{filename:\\w+}", textElementFrag.get(0).getText());
+		assumeEquals("Invalid second textElement content", ".jsp", textElementFrag.get(1).getText());
+	}
+
+	public void testMultulineCodeDropCurlyBrackets4683_01() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.astLevel = AST.JLS25;
+		this.workingCopies[0] = getWorkingCopy("/Converter25/src/javadoc/Markdown.java",
+				"""
+				   /**
+					 * Performs:
+					 * <pre>{@code
+					 *    for (String s : strings) {
+					 *        if (s.equals(value)) {
+					 *            return 0;
+					 *        }
+					 *        if (s.startsWith(value)) {
+					 *            return 1;
+					 *        }
+					 *    }
+					 *    return -1;
+					 * }</pre>
+					 */
+					 public class Markdown {}
+				"""
+				);
+		CompilationUnit compilUnit = (CompilationUnit) runConversion(this.workingCopies[0], true);
+		List unitComments = compilUnit.getCommentList();
+		assertEquals("Wrong number of comments", 1, unitComments.size());
+		Comment comment = (Comment) unitComments.get(0);
+		assertEquals("Comment should be javadoc", comment.getNodeType(), ASTNode.JAVADOC);
+		Javadoc docComment = (Javadoc) compilUnit.getCommentList().get(0);
+		assumeEquals("wrong number of tags", 1, docComment.tags().size());
+		TagElement parentTag = (TagElement) docComment.tags().get(0);
+		List<?> frags = parentTag.fragments();
+		TagElement thirdTag = (TagElement) frags.get(2);
+		List<TextElement> textFrags = thirdTag.fragments();
+		assumeEquals("wrong number of TextElements", 9, textFrags.size());
+		assumeEquals("Invalid first TextElement content","for (String s : strings) {" , textFrags.get(0).getText());
+		assumeEquals("Invalid second TextElement content","if (s.equals(value)) {" , textFrags.get(1).getText());
+		assumeEquals("Invalid third TextElement content","return 0;" , textFrags.get(2).getText());
+		assumeEquals("Invalid fourth TextElement content","}" , textFrags.get(3).getText());
+		assumeEquals("Invalid fifth TextElement content","if (s.startsWith(value)) {" , textFrags.get(4).getText());
+		assumeEquals("Invalid sixth TextElement content","return 1;" , textFrags.get(5).getText());
+		assumeEquals("Invalid seventh TextElement content","}" , textFrags.get(6).getText());
+		assumeEquals("Invalid eighth TextElement content","}" , textFrags.get(7).getText());
+		assumeEquals("Invalid nineth TextElement content","return -1;" , textFrags.get(8).getText());
+	}
+
+	public void testMultulineCodeDropCurlyBrackets4683_02() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.astLevel = AST.JLS25;
+		this.workingCopies[0] = getWorkingCopy("/Converter25/src/javadoc/Markdown.java",
+				"""
+				   /**
+					 * Performs:
+					 * <pre>{@literal
+					 *    for (String s : strings) {
+					 *        if (s.equals(value)) {
+					 *            return 0;
+					 *        }
+					 *        if (s.startsWith(value)) {
+					 *            return 1;
+					 *        }
+					 *    }
+					 *    return -1;
+					 * }</pre>
+					 */
+					 public class Markdown {}
+				"""
+				);
+		CompilationUnit compilUnit = (CompilationUnit) runConversion(this.workingCopies[0], true);
+		List unitComments = compilUnit.getCommentList();
+		assertEquals("Wrong number of comments", 1, unitComments.size());
+		Comment comment = (Comment) unitComments.get(0);
+		assertEquals("Comment should be javadoc", comment.getNodeType(), ASTNode.JAVADOC);
+		Javadoc docComment = (Javadoc) compilUnit.getCommentList().get(0);
+		assumeEquals("wrong number of tags", 1, docComment.tags().size());
+		TagElement parentTag = (TagElement) docComment.tags().get(0);
+		List<?> frags = parentTag.fragments();
+		TagElement thirdTag = (TagElement) frags.get(2);
+		List<TextElement> textFrags = thirdTag.fragments();
+		assumeEquals("wrong number of TextElements", 9, textFrags.size());
+		assumeEquals("Invalid first TextElement content","for (String s : strings) {" , textFrags.get(0).getText());
+		assumeEquals("Invalid second TextElement content","if (s.equals(value)) {" , textFrags.get(1).getText());
+		assumeEquals("Invalid third TextElement content","return 0;" , textFrags.get(2).getText());
+		assumeEquals("Invalid fourth TextElement content","}" , textFrags.get(3).getText());
+		assumeEquals("Invalid fifth TextElement content","if (s.startsWith(value)) {" , textFrags.get(4).getText());
+		assumeEquals("Invalid sixth TextElement content","return 1;" , textFrags.get(5).getText());
+		assumeEquals("Invalid seventh TextElement content","}" , textFrags.get(6).getText());
+		assumeEquals("Invalid eighth TextElement content","}" , textFrags.get(7).getText());
+		assumeEquals("Invalid nineth TextElement content","return -1;" , textFrags.get(8).getText());
+	}
+
+	public void testJavadocIncorrectlyParsingAnnotationInlineTag5055_01() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.astLevel = AST.JLS25;
+		this.workingCopies[0] = getWorkingCopy("/Converter25/src/javadoc/Javadoc.java",
+			"""
+			  /**
+			   * Example showing formatter bug with {@code @} in pre blocks.
+			   *
+			   * <pre>
+			   * {@code
+			   * @MyAnnotation
+			   * public class Example {
+			   *	 @AnotherAnnotation
+			   *     private String field;
+			   * }
+			   * }
+			   * </pre>
+			   */
+			   public class Javadoc{}
+			"""
+		);
+		CompilationUnit compilUnit = (CompilationUnit) runConversion(this.workingCopies[0], true);
+		List unitComments = compilUnit.getCommentList();
+		assertEquals("Wrong number of comments", 1, unitComments.size());
+		Comment comment = (Comment) unitComments.get(0);
+		assertEquals("Comment should be javadoc", comment.getNodeType(), ASTNode.JAVADOC);
+		Javadoc docComment = (Javadoc) compilUnit.getCommentList().get(0);
+		assumeEquals("wrong number of tags", 1, docComment.tags().size());
+		TagElement parentTag = (TagElement) docComment.tags().get(0);
+		List<?> frags = parentTag.fragments();
+		assumeEquals("wrong number of Parent elements", 1, docComment.tags().size());
+		TagElement firstInnerTag = (TagElement) frags.get(1);
+		TagElement secondInnerTag = (TagElement) frags.get(4);
+		assertTrue(firstInnerTag.getNodeType() == ASTNode.TAG_ELEMENT && firstInnerTag.toString().contains("{@code @}"));
+		assertTrue(secondInnerTag.getNodeType() == ASTNode.TAG_ELEMENT);
+		List<TextElement> innerFrags = secondInnerTag.fragments();
+		assumeEquals("wrong number of Child elements", 5, innerFrags.size());
+		assumeEquals("Incorrect child content", "@MyAnnotation", innerFrags.get(0).getText());
+		assumeEquals("Incorrect child content", "@AnotherAnnotation", innerFrags.get(2).getText());
+	}
+
+	public void testJavadocIncorrectlyParsingAnnotationInlineTag5055_02() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.astLevel = AST.JLS25;
+		this.workingCopies[0] = getWorkingCopy("/Converter25/src/javadoc/Javadoc.java",
+			"""
+				/**
+				 * Example showing formatter bug with {@code @} in pre blocks.
+				 *
+				 * <pre>
+				 * {@literal
+				 * @MyAnnotation
+				 * public class Example {
+				 *	 @AnotherAnnotation
+				 *     private String field;
+				 * }
+				 * }
+				 * </pre>
+				 */
+				public class Javadoc{}
+			"""
+				);
+		CompilationUnit compilUnit = (CompilationUnit) runConversion(this.workingCopies[0], true);
+		List unitComments = compilUnit.getCommentList();
+		assertEquals("Wrong number of comments", 1, unitComments.size());
+		Comment comment = (Comment) unitComments.get(0);
+		assertEquals("Comment should be javadoc", comment.getNodeType(), ASTNode.JAVADOC);
+		Javadoc docComment = (Javadoc) compilUnit.getCommentList().get(0);
+		assumeEquals("wrong number of tags", 1, docComment.tags().size());
+		TagElement parentTag = (TagElement) docComment.tags().get(0);
+		List<?> frags = parentTag.fragments();
+		assumeEquals("wrong number of Parent elements", 1, docComment.tags().size());
+		TagElement firstInnerTag = (TagElement) frags.get(1);
+		TagElement secondInnerTag = (TagElement) frags.get(4);
+		assertTrue(firstInnerTag.getNodeType() == ASTNode.TAG_ELEMENT && firstInnerTag.toString().contains("{@code @}"));
+		assertTrue(secondInnerTag.getNodeType() == ASTNode.TAG_ELEMENT);
+		List<TextElement> innerFrags = secondInnerTag.fragments();
+		assumeEquals("wrong number of Child elements", 5, innerFrags.size());
+		assumeEquals("Incorrect child content", "@MyAnnotation", innerFrags.get(0).getText());
+		assumeEquals("Incorrect child content", "@AnotherAnnotation", innerFrags.get(2).getText());
+	}
+
+	public void testJavadocIncorrectlyParsingAnnotationInlineTag5055_03() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.astLevel = AST.JLS25;
+		this.workingCopies[0] = getWorkingCopy("/Converter25/src/javadoc/Javadoc.java",
+			"""
+			  /**
+			   * Example showing parsing bug with {@code @} at end of lines.
+			   *
+			   * {@code @X}, {@code @Y}, {@code @Z},
+			   * are imaginary tags
+			   */
+			   public class Javadoc{}
+			"""
+		);
+		CompilationUnit compilUnit = (CompilationUnit) runConversion(this.workingCopies[0], true);
+		List unitComments = compilUnit.getCommentList();
+		assertEquals("Wrong number of comments", 1, unitComments.size());
+		Comment comment = (Comment) unitComments.get(0);
+		assertEquals("Comment should be javadoc", comment.getNodeType(), ASTNode.JAVADOC);
+		Javadoc docComment = (Javadoc) compilUnit.getCommentList().get(0);
+		assumeEquals("wrong number of tags", 1, docComment.tags().size());
+		TagElement parentTag = (TagElement) docComment.tags().get(0);
+		List<?> frags = parentTag.fragments();
+		assumeEquals("wrong number of Parent elements", 1, docComment.tags().size());
+		TagElement firstInnerTag = (TagElement) frags.get(1);
+		TagElement secondInnerTag = (TagElement) frags.get(3);
+		TextElement textTag1 = (TextElement) frags.get(4);
+		TagElement thirdInnerTag = (TagElement) frags.get(5);
+		TextElement textTag2 = (TextElement) frags.get(6);
+		TagElement fourthInnerTag = (TagElement) frags.get(7);
+		TextElement textTag3 = (TextElement) frags.get(8);
+		TextElement textTag4 = (TextElement) frags.get(9);
+
+		assertTrue(firstInnerTag.getNodeType() == ASTNode.TAG_ELEMENT && firstInnerTag.toString().contains("{@code @}"));
+		assertTrue(secondInnerTag.getNodeType() == ASTNode.TAG_ELEMENT && secondInnerTag.toString().contains("{@code @X}"));
+		assertTrue(thirdInnerTag.getNodeType() == ASTNode.TAG_ELEMENT && thirdInnerTag.toString().contains("{@code @Y}"));
+		assertTrue(fourthInnerTag.getNodeType() == ASTNode.TAG_ELEMENT && fourthInnerTag.toString().contains("{@code @Z}"));
+		assertTrue(textTag1.toString().equals(", "));
+		assertTrue(textTag2.toString().equals(", "));
+		assertTrue(textTag3.toString().equals(","));
+		assertTrue(textTag4.toString().startsWith("are imaginary tags"));
+	}
+
+	public void testJavadocSupportSeeTag5299_01() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.astLevel = AST.JLS25;
+		this.workingCopies[0] = getWorkingCopy("/Converter25/src/javadoc/Javadoc.java",
+			"""
+			  /**
+			   * @see see {@link java.util.ArrayList ArrayList}
+			   */
+			   public class Javadoc{}
+			"""
+		);
+		CompilationUnit compilUnit = (CompilationUnit) runConversion(this.workingCopies[0], true);
+		List unitComments = compilUnit.getCommentList();
+		assertEquals("Wrong number of comments", 1, unitComments.size());
+		Comment comment = (Comment) unitComments.get(0);
+		assertEquals("Comment should be javadoc", comment.getNodeType(), ASTNode.JAVADOC);
+		Javadoc docComment = (Javadoc) compilUnit.getCommentList().get(0);
+		assumeEquals("wrong number of tags", 1, docComment.tags().size());
+		TagElement parentTag = (TagElement) docComment.tags().get(0);
+		assertEquals("Invalid Element Count", 2, parentTag.fragments().size());
+		TextElement text = (TextElement) parentTag.fragments().get(0);
+		TagElement tag = (TagElement) parentTag.fragments().get(1);
+		assertEquals("Incorrect Text content", " see ", text.getText());
+		assertEquals("Invalid Tag", "@link", tag.getTagName());
+	}
+
+	public void testJavadocSupportSeeTag5299_02() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		this.astLevel = AST.JLS25;
+		this.workingCopies[0] = getWorkingCopy("/Converter25/src/javadoc/Javadoc.java",
+			"""
+			  /**
+			   * @see see java.util.ArrayList
+			   */
+			   public class Javadoc{}
+			"""
+		);
+		CompilationUnit compilUnit = (CompilationUnit) runConversion(this.workingCopies[0], true);
+		List unitComments = compilUnit.getCommentList();
+		assertEquals("Wrong number of comments", 1, unitComments.size());
+		Comment comment = (Comment) unitComments.get(0);
+		assertEquals("Comment should be javadoc", comment.getNodeType(), ASTNode.JAVADOC);
+		Javadoc docComment = (Javadoc) compilUnit.getCommentList().get(0);
+		assumeEquals("wrong number of tags", 1, docComment.tags().size());
+		TagElement parentTag = (TagElement) docComment.tags().get(0);
+		List<?> childElements = parentTag.fragments();
+		assertEquals("Invalid Element Count", 1, childElements.size());
+		assertTrue("Invalid type of child", childElements.get(0) instanceof TextElement);
+		String text = ((TextElement)childElements.get(0)).getText();
+		assertEquals("Incorrect Text content", " see java.util.ArrayList", text);
+	}
+
+	/**
+	 * https://github.com/eclipse-jdt/eclipse.jdt.core/issues/33
+	 * A comment between an enum constant and the following comma belongs to neither constant:
+	 * it must not become the Javadoc of the next constant or extend its source range,
+	 * but it must still be in the comment list.
+	 */
+	public void testIssue33() throws JavaModelException {
+		this.workingCopies = new ICompilationUnit[1];
+		String source =
+			"package javadoc.issue33;\n" +
+			"public enum Test {\n" +
+			"	FOO /** random javadoc */,\n" +
+			"	BAR(/* c */ 1),\n" +
+			"	BAZ;\n" +
+			"	Test() {}\n" +
+			"	Test(int i) {}\n" +
+			"}\n";
+		this.workingCopies[0] = getWorkingCopy("/Converter15/src/javadoc/issue33/Test.java", source);
+		CompilationUnit compilUnit = (CompilationUnit) runConversion(this.workingCopies[0], true);
+
+		// both comments must still be in the comment list
+		List unitComments = compilUnit.getCommentList();
+		assertEquals("Wrong number of comments", 2, unitComments.size());
+		Comment javadoc = (Comment) unitComments.get(0);
+		assertEquals("Wrong position of first comment", source.indexOf("/** random javadoc */"), javadoc.getStartPosition());
+		assertTrue("First comment should be a Javadoc", javadoc.isDocComment());
+		assertNull("Misplaced Javadoc should not be attached to any node", javadoc.getParent());
+		Comment blockComment = (Comment) unitComments.get(1);
+		assertEquals("Wrong position of second comment", source.indexOf("/* c */"), blockComment.getStartPosition());
+
+		// neither comment may be attached to, or extend the range of, the following constant
+		EnumDeclaration enumDeclaration = (EnumDeclaration) compilUnit.types().get(0);
+		List constants = enumDeclaration.enumConstants();
+		assertEquals("Wrong number of constants", 3, constants.size());
+		EnumConstantDeclaration bar = (EnumConstantDeclaration) constants.get(1);
+		assertNull("BAR should not have a Javadoc", bar.getJavadoc());
+		assertEquals("BAR should start at its name", source.indexOf("BAR"), bar.getStartPosition());
+		EnumConstantDeclaration baz = (EnumConstantDeclaration) constants.get(2);
+		assertEquals("BAZ should start at its name", source.indexOf("BAZ"), baz.getStartPosition());
 	}
 }

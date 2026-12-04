@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2017 IBM Corporation and others.
+ * Copyright (c) 2000, 2025 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -14,9 +14,15 @@
 package org.eclipse.jdt.core.tests.dom;
 
 import java.io.IOException;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Hashtable;
 import java.util.List;
 import java.util.Map;
-
+import java.util.Set;
+import junit.framework.Test;
+import org.eclipse.core.resources.IFile;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.jdt.core.IClassFile;
 import org.eclipse.jdt.core.ICompilationUnit;
@@ -24,26 +30,11 @@ import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.IMethod;
 import org.eclipse.jdt.core.IType;
+import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.core.WorkingCopyOwner;
-import org.eclipse.jdt.core.dom.AST;
-import org.eclipse.jdt.core.dom.ASTNode;
-import org.eclipse.jdt.core.dom.ASTParser;
-import org.eclipse.jdt.core.dom.ASTRequestor;
-import org.eclipse.jdt.core.dom.AbstractTypeDeclaration;
-import org.eclipse.jdt.core.dom.CompilationUnit;
-import org.eclipse.jdt.core.dom.ExpressionStatement;
-import org.eclipse.jdt.core.dom.FieldDeclaration;
-import org.eclipse.jdt.core.dom.IAnnotationBinding;
-import org.eclipse.jdt.core.dom.IBinding;
-import org.eclipse.jdt.core.dom.IMethodBinding;
-import org.eclipse.jdt.core.dom.ITypeBinding;
-import org.eclipse.jdt.core.dom.MethodDeclaration;
-import org.eclipse.jdt.core.dom.MethodInvocation;
-import org.eclipse.jdt.core.dom.Type;
-import org.eclipse.jdt.core.dom.TypeDeclaration;
-
-import junit.framework.Test;
+import org.eclipse.jdt.core.compiler.IProblem;
+import org.eclipse.jdt.core.dom.*;
 
 @SuppressWarnings("rawtypes")
 public class ASTConverterBugsTest extends ConverterTestSetup {
@@ -647,7 +638,7 @@ public void testBug214002b() throws CoreException, IOException {
 			);
 			ICompilationUnit cuA = getCompilationUnit("P/A.java");
 			try {
-				runConversion(getJLS3(), cuA, true, true, true);
+				runConversion(cuA, true, true, true);
 			} catch(IllegalArgumentException e) {
 				assertTrue("Unexpected IllegalArgumentException", false);
 			}
@@ -1328,7 +1319,7 @@ public void testBug277204e() throws JavaModelException {
 @SuppressWarnings("deprecation")
 public void testBug381503() throws CoreException, IOException {
 	try {
-		IJavaProject javaProject = createJavaProject("P", new String[] { "src" }, new String[] { "CONVERTER_JCL_LIB" }, "bin");
+		IJavaProject javaProject = createJavaProject("P", new String[] { "src" }, new String[] { "CONVERTER_JCL18_LIB" }, "bin");
 		IType type = javaProject.findType("java.lang.IllegalMonitorStateException");
 		IMethod javaElement = type.getMethod("IllegalMonitorStateException", new String[]{});
 		ASTParser parser = ASTParser.newParser(AST.JLS8);
@@ -1340,5 +1331,330 @@ public void testBug381503() throws CoreException, IOException {
 	} finally {
 		deleteProject("P");
 	}
+}
+public void testGH3047() throws Exception {
+	Hashtable<String, String> options = JavaCore.getDefaultOptions();
+	options.put(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_9);
+	options.put(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_9);
+	options.put(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, JavaCore.VERSION_9);
+
+	createJava9Project("P");
+	createFolder("P/src");
+
+	String srcFolderInWS = "/P/src";
+	createFolder(srcFolderInWS + "/resources/examples/mockito");
+	String srcFilePathInWS = srcFolderInWS + "/resources/examples/mockito/MockingFromFinder.java";
+	createFile(srcFilePathInWS,
+						"""
+						package examples.mockito;
+						public class MockingFromFinder{}"""
+			);
+	srcFilePathInWS = srcFolderInWS + "/resources/examples/mockito/MockingWhileAdding.java";
+	createFile(srcFilePathInWS,
+						"""
+						package examples.mockito;
+						public class MockingWhileAdding {
+							public static void calculateWithAdder(int x, int y) {
+								IOperation adder = new Adder()::execute;
+							}
+							public interface IOperation {
+								int execute(int x, int y);
+							}
+							public static class Adder implements IOperation {
+								public int execute(int x, int y) {
+									return x+y;
+								}
+							}
+						}"""
+			);
+	String[] paths = new String[2];
+	paths[0] = getWorkspacePath() + "P/src/resources/examples/mockito/MockingFromFinder.java";
+	paths[1] = getWorkspacePath() + "P/src/resources/examples/mockito/MockingWhileAdding.java";
+	@SuppressWarnings("deprecation")
+	ASTParser parser = ASTParser.newParser(AST_INTERNAL_JLS9);
+	parser.setCompilerOptions(options);
+	parser.setResolveBindings(true);
+	parser.setStatementsRecovery(true);
+	parser.setBindingsRecovery(true);
+	parser.setEnvironment(null, new String[] {getWorkspacePath() + "P/src/resources"}, null, false);
+	parser.setKind(ASTParser.K_COMPILATION_UNIT);
+	try {
+		parser.createASTs(paths, null, new String[] {}, null, null);
+		fail("Expected exception was not thrown");
+	} catch (IllegalStateException ise) {
+		assertEquals("Missing system library", ise.getMessage());
+	}
+}
+public void testGH3047_2() throws Exception {
+	Hashtable<String, String> options = JavaCore.getDefaultOptions();
+	options.put(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_9);
+	options.put(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_9);
+	options.put(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, JavaCore.VERSION_9);
+
+	IJavaProject javaProject = createJavaProject("P", new String[] {""}, new String[] {"CONVERTER_JCL18_LIB"}, "1.8");
+	createFolder("P/src");
+
+	String srcFolderInWS = "/P/src";
+	createFolder(srcFolderInWS + "/resources/examples/mockito");
+	String srcFilePathInWS = srcFolderInWS + "/resources/examples/mockito/MockingFromFinder.java";
+	createFile(srcFilePathInWS,
+						"""
+						package examples.mockito;
+						public class MockingFromFinder{}"""
+			);
+	srcFilePathInWS = srcFolderInWS + "/resources/examples/mockito/MockingWhileAdding.java";
+	createFile(srcFilePathInWS,
+						"""
+						package examples.mockito;
+						public class MockingWhileAdding {
+							public static void calculateWithAdder(int x, int y) {
+								IOperation adder = new Adder()::execute;
+							}
+							public interface IOperation {
+								int execute(int x, int y);
+							}
+							public static class Adder implements IOperation {
+								public int execute(int x, int y) {
+									return x+y;
+								}
+							}
+						}"""
+			);
+	String[] paths = new String[2];
+	paths[0] = getWorkspacePath() + "P/src/resources/examples/mockito/MockingFromFinder.java";
+	paths[1] = getWorkspacePath() + "P/src/resources/examples/mockito/MockingWhileAdding.java";
+	@SuppressWarnings("deprecation")
+	ASTParser parser = ASTParser.newParser(AST_INTERNAL_JLS9);
+	parser.setProject(javaProject);
+	parser.setCompilerOptions(options);
+	parser.setResolveBindings(true);
+	parser.setStatementsRecovery(true);
+	parser.setBindingsRecovery(true);
+	parser.setEnvironment(null, new String[] {getWorkspacePath() + "P/src/resources"}, null, false);
+	parser.setKind(ASTParser.K_COMPILATION_UNIT);
+	Set<String> expectedProblems = new HashSet<>(Arrays.asList(
+			"Pb(324) The type java.lang.Object cannot be resolved. It is indirectly referenced from required .class files",
+			"Pb(140) Implicit super constructor Object() is undefined for default constructor. Must define an explicit constructor"
+			));
+	Set<String> actualProblems = new HashSet<>();
+	class MyFileASTRequestor extends FileASTRequestor {
+		@Override
+		public void acceptAST(String sourceFilePath, CompilationUnit cu) {
+			for (IProblem prob :  cu.getProblems())
+				actualProblems.add(prob.toString());
+		}
+	}
+	parser.createASTs(paths, null, new String[] {}, new MyFileASTRequestor() {}, null);
+	assertEquals(expectedProblems, actualProblems);
+}
+public void testGH3298() throws Exception {
+	Hashtable<String, String> options = JavaCore.getDefaultOptions();
+	options.put(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_9);
+	options.put(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_9);
+	options.put(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, JavaCore.VERSION_9);
+
+	createProject("GH3298");
+	IFile javaFile = createFile("GH3298/Test.java", "public class Test{}");
+	ICompilationUnit javaElement = JavaCore.createCompilationUnitFrom(javaFile);
+
+	try {
+		ASTParser parser = ASTParser.newParser(AST.getJLSLatest());
+		parser.setSource(javaElement);
+		parser.setCompilerOptions(options);
+		parser.setResolveBindings(true);
+		parser.setKind(ASTParser.K_COMPILATION_UNIT);
+		assertNotNull(parser.createAST(null));
+
+		addJavaNature("GH3298");
+		parser.setSource(javaElement);
+		parser.setCompilerOptions(options);
+		parser.setResolveBindings(true);
+		parser.setKind(ASTParser.K_COMPILATION_UNIT);
+		try {
+			parser.createAST(null);
+			fail("Expected exception was not thrown");
+		} catch (IllegalStateException ise) {
+			assertEquals("Missing system library", ise.getMessage());
+		}
+
+		parser.setSource(javaElement);
+		parser.setCompilerOptions(options);
+		parser.setResolveBindings(false);
+		parser.setKind(ASTParser.K_COMPILATION_UNIT);
+		assertNotNull(parser.createAST(null));
+	} finally {
+		deleteProject("GH3298");
+	}
+}
+
+public void testModuleImportsNotResolved4121() throws Exception {
+	String contents = """
+				import module java.base;
+		        public class X {
+		            public static void main(String[] args) {
+		            double pi = 3.14159;
+		            	System.out.println(pi + "hi");
+		            }
+		        }
+			""";
+	Map<String, String> options = new HashMap<>();
+    options.put(JavaCore.COMPILER_COMPLIANCE, "24");
+    options.put(JavaCore.COMPILER_SOURCE, "24");
+    createProject("4121");
+    try {
+    	ASTParser astParser = ASTParser.newParser(AST.getJLSLatest());
+    	astParser.setCompilerOptions(options);
+        astParser.setEnvironment(new String[] {}, new String[] {}, new String[] {}, true);
+        astParser.setUnitName("Example.java");
+        astParser.setResolveBindings(true);
+        astParser.setBindingsRecovery(true);
+        astParser.setSource(contents.toCharArray());
+        CompilationUnit cu = (CompilationUnit) astParser.createAST(null);
+        List<ImportDeclaration> ids = cu.imports();
+        ImportDeclaration id = ids.get(0);
+        IModuleBinding idBinding = (IModuleBinding) id.resolveBinding();
+        assertEquals("Import binding not correct", "java.base", idBinding.getName());
+        assertEquals("Binding not correct", IBinding.MODULE, idBinding.getKind());
+    } finally {
+    	deleteProject("4121");
+    }
+
+}
+public void testBug478_originalReproducer_structuralWalk() throws Exception {
+	String contents =
+			"package invalid.binding;\n" +
+			"\n" +
+			"public class FA9124\n" +
+			"{\n" +
+			"    private final A x = new A()\n" +
+			"    {\n" +
+			"        { \n" +
+			"            foo(Style.STROKE); //Style binding FAILED\n" +
+			"        }\n" +
+			"\n" +
+			"        void bar() \n" +
+			"        {\n" +
+			"            foo(Style.STROKE); // Style binding OK\n" +
+			"        }\n" +
+			"    };\n" +
+			"}\n" +
+			"\n" +
+			"class A\n" +
+			"{\n" +
+			"\n" +
+			"    enum Style {\n" +
+			"        FILL, STROKE;\n" +
+			"    }\n" +
+			"\n" +
+			"    Style[] sStyleArray;\n" +
+			"\n" +
+			"    void foo(Style style)\n" +
+			"    {}\n" +
+			"}\n";
+
+	ICompilationUnit workingCopy = getWorkingCopy(
+			"/Converter15/src/invalid/binding/FA9124.java",
+			contents,
+			true);
+
+	CompilationUnit unit = (CompilationUnit) runConversion(AST.JLS23, workingCopy, true);
+
+	// unit -> types[0] => FA9124
+	List types = unit.types();
+	assertEquals("types size", 2, types.size());
+
+	AbstractTypeDeclaration t0 = (AbstractTypeDeclaration) types.get(0);
+	assertTrue("types[0] is TypeDeclaration", t0 instanceof TypeDeclaration);
+	TypeDeclaration faType = (TypeDeclaration) t0;
+	assertEquals("FA9124", faType.getName().getIdentifier());
+
+	// FA9124 -> bodyDeclarations[0] => field x
+	List faBody = faType.bodyDeclarations();
+	assertEquals("FA9124 body size", 1, faBody.size());
+	FieldDeclaration xField = (FieldDeclaration) faBody.get(0);
+
+	List xFrags = xField.fragments();
+	assertEquals("x fragments size", 1, xFrags.size());
+	VariableDeclarationFragment xFrag = (VariableDeclarationFragment) xFrags.get(0);
+	assertEquals("x", xFrag.getName().getIdentifier());
+
+	// x initializer => ClassInstanceCreation new A() { ... }
+	Expression xInit = xFrag.getInitializer();
+	assertTrue("x initializer is ClassInstanceCreation", xInit instanceof ClassInstanceCreation);
+	ClassInstanceCreation cic = (ClassInstanceCreation) xInit;
+
+	AnonymousClassDeclaration anon = cic.getAnonymousClassDeclaration();
+	assertNotNull("anonymous class declaration", anon);
+
+	// anon -> bodyDeclarations: [initializer block, method bar]
+	List anonBody = anon.bodyDeclarations();
+	assertEquals("anonymous body size", 2, anonBody.size());
+
+	BodyDeclaration bd0 = (BodyDeclaration) anonBody.get(0);
+	BodyDeclaration bd1 = (BodyDeclaration) anonBody.get(1);
+
+	assertTrue("anon body[0] is Initializer", bd0 instanceof Initializer);
+	assertTrue("anon body[1] is MethodDeclaration", bd1 instanceof MethodDeclaration);
+
+	Initializer instInit = (Initializer) bd0; // instance initializer
+	MethodDeclaration bar = (MethodDeclaration) bd1;
+	assertEquals("bar", bar.getName().getIdentifier());
+
+	// ---- FAILED site in issue: initializer block foo(Style.STROKE) ----
+	Block initBlock = instInit.getBody();
+	List initStmts = initBlock.statements();
+	assertEquals("initializer statements size", 1, initStmts.size());
+
+	ExpressionStatement initExprStmt = (ExpressionStatement) initStmts.get(0);
+	MethodInvocation initFooCall = (MethodInvocation) initExprStmt.getExpression();
+	assertEquals("foo", initFooCall.getName().getIdentifier());
+
+	List initArgs = initFooCall.arguments();
+	assertEquals("init foo arg size", 1, initArgs.size());
+	Expression initArg0 = (Expression) initArgs.get(0);
+	assertTrue("init arg is QualifiedName", initArg0 instanceof QualifiedName);
+
+	QualifiedName initStyleStroke = (QualifiedName) initArg0;
+	assertEquals("STROKE", initStyleStroke.getName().getIdentifier());
+
+	IBinding initStyleBinding = initStyleStroke.resolveBinding();
+	assertNotNull("binding for Style.STROKE in initializer (was FAILED)", initStyleBinding);
+	assertTrue("binding kind for Style.STROKE in initializer is VARIABLE",
+			initStyleBinding.getKind() == IBinding.VARIABLE);
+
+	// ---- control site in issue: bar() block foo(Style.STROKE) ----
+	Block barBody = bar.getBody();
+	List barStmts = barBody.statements();
+	assertEquals("bar statements size", 1, barStmts.size());
+
+	ExpressionStatement barExprStmt = (ExpressionStatement) barStmts.get(0);
+	MethodInvocation barFooCall = (MethodInvocation) barExprStmt.getExpression();
+	assertEquals("foo", barFooCall.getName().getIdentifier());
+
+	List barArgs = barFooCall.arguments();
+	assertEquals("bar foo arg size", 1, barArgs.size());
+	Expression barArg0 = (Expression) barArgs.get(0);
+	assertTrue("bar arg is QualifiedName", barArg0 instanceof QualifiedName);
+
+	QualifiedName barStyleStroke = (QualifiedName) barArg0;
+	assertEquals("STROKE", barStyleStroke.getName().getIdentifier());
+
+	IBinding barStyleBinding = barStyleStroke.resolveBinding();
+	assertNotNull("binding for Style.STROKE in bar() (expected OK)", barStyleBinding);
+	assertTrue("binding kind for Style.STROKE in bar() is VARIABLE",
+			barStyleBinding.getKind() == IBinding.VARIABLE);
+
+	Name barQualifier = barStyleStroke.getQualifier();
+	IBinding barQualifierBinding = barQualifier.resolveBinding();
+	assertNotNull("binding for qualifier Style in bar() (expected OK)", barQualifierBinding);
+	assertTrue("qualifier Style binds to TYPE in bar()",
+			barQualifierBinding.getKind() == IBinding.TYPE);
+
+	// qualifier "Style" binding in failed site
+	Name initQualifier = initStyleStroke.getQualifier();
+	IBinding initQualifierBinding = initQualifier.resolveBinding();
+	assertNotNull("binding for qualifier Style in initializer (was FAILED)", initQualifierBinding);
+	assertTrue("qualifier Style binds to TYPE in initializer",
+			initQualifierBinding.getKind() == IBinding.TYPE);
 }
 }

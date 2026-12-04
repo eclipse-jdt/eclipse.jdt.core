@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2023 IBM Corporation and others.
+ * Copyright (c) 2000, 2025 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -30,32 +30,16 @@ package org.eclipse.jdt.internal.compiler.codegen;
 
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.Stack;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
-
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.ClassFile;
 import org.eclipse.jdt.internal.compiler.CompilationResult;
-import org.eclipse.jdt.internal.compiler.ast.ASTNode;
-import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.AbstractVariableDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.AllocationExpression;
-import org.eclipse.jdt.internal.compiler.ast.ArrayAllocationExpression;
-import org.eclipse.jdt.internal.compiler.ast.ExplicitConstructorCall;
-import org.eclipse.jdt.internal.compiler.ast.Expression;
-import org.eclipse.jdt.internal.compiler.ast.FieldDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.FunctionalExpression;
-import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
-import org.eclipse.jdt.internal.compiler.ast.OperatorIds;
-import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
-import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
-import org.eclipse.jdt.internal.compiler.ast.TypeReference;
+import org.eclipse.jdt.internal.compiler.ast.*;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.codegen.OperandStack.OperandCategory;
 import org.eclipse.jdt.internal.compiler.flow.UnconditionalFlowInfo;
@@ -66,7 +50,6 @@ import org.eclipse.jdt.internal.compiler.lookup.*;
 import org.eclipse.jdt.internal.compiler.problem.AbortMethod;
 import org.eclipse.jdt.internal.compiler.util.Util;
 
-@SuppressWarnings({"rawtypes", "unchecked"})
 public class CodeStream {
 
 	// It will be responsible for the following items.
@@ -128,7 +111,6 @@ public class CodeStream {
 
 	public Map<BlockScope, List<ExceptionLabel>> patternAccessorMap = new HashMap<>();
 	public Stack<BlockScope> accessorExceptionTrapScopes = new Stack<>();
-	public boolean stmtInPreConContext = false;
 
 public CodeStream(ClassFile givenClassFile) {
 	this.targetLevel = givenClassFile.targetJDK;
@@ -261,10 +243,6 @@ public void aconst_null() {
 
 public void addDefinitelyAssignedVariables(Scope scope, int initStateIndex) {
 	// Required to fix 1PR0XVS: LFRE:WINNT - Compiler: variable table for method appears incorrect
-	if ((this.generateAttributes & (ClassFileConstants.ATTR_VARS
-			| ClassFileConstants.ATTR_STACK_MAP_TABLE
-			| ClassFileConstants.ATTR_STACK_MAP)) == 0)
-		return;
 	for (int i = 0; i < this.visibleLocalsCount; i++) {
 		LocalVariableBinding localBinding = this.visibleLocals[i];
 		if (localBinding != null) {
@@ -298,11 +276,6 @@ public void addVariable(LocalVariableBinding localBinding) {
 }
 
 public void addVisibleLocalVariable(LocalVariableBinding localBinding) {
-	if ((this.generateAttributes & (ClassFileConstants.ATTR_VARS
-			| ClassFileConstants.ATTR_STACK_MAP_TABLE
-			| ClassFileConstants.ATTR_STACK_MAP)) == 0)
-		return;
-
 	if (this.visibleLocalsCount >= this.visibleLocals.length)
 		System.arraycopy(this.visibleLocals, 0, this.visibleLocals = new LocalVariableBinding[this.visibleLocalsCount * 2], 0, this.visibleLocalsCount);
 	this.visibleLocals[this.visibleLocalsCount++] = localBinding;
@@ -1085,6 +1058,12 @@ public void dsub() {
 	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_dsub;
 }
 
+public void dup(TypeBinding type) {
+	if (TypeIds.getCategory(type.id) == 2)
+		dup2();
+	else
+		dup();
+}
 public void dup() {
 	this.countLabels = 0;
 	this.stackDepth++;
@@ -1166,10 +1145,6 @@ public void dup2_x2() {
 
 public void exitUserScope(BlockScope currentScope, Predicate<LocalVariableBinding> condition) {
 	// mark all the scope's locals as losing their definite assignment
-	if ((this.generateAttributes & (ClassFileConstants.ATTR_VARS
-			| ClassFileConstants.ATTR_STACK_MAP_TABLE
-			| ClassFileConstants.ATTR_STACK_MAP)) == 0)
-		return;
 	int index = this.visibleLocalsCount - 1;
 	while (index >= 0) {
 		LocalVariableBinding visibleLocal = this.visibleLocals[index];
@@ -1343,8 +1318,8 @@ public void fdiv() {
 	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_fdiv;
 }
 
-public void fieldAccess(byte opcode, FieldBinding fieldBinding, TypeBinding declaringClass) {
-	if (declaringClass == null) declaringClass = fieldBinding.declaringClass;
+public void fieldAccess(byte opcode, VariableBinding fieldBinding, TypeBinding declaringClass) {
+	if (declaringClass == null) declaringClass = fieldBinding.getDeclaringClass();
 	if ((declaringClass.tagBits & TagBits.ContainsNestedTypeReferences) != 0) {
 		Util.recordNestedType(this.classFile, declaringClass);
 	}
@@ -1646,322 +1621,113 @@ public void generateBoxingConversion(int unboxedTypeID) {
 	TypeBinding boxedType = this.classFile.referenceBinding.scope.environment().computeBoxingType(TypeBinding.wellKnownBaseType(unboxedTypeID));
     switch (unboxedTypeID) {
         case TypeIds.T_byte :
-            if (this.targetLevel >= ClassFileConstants.JDK1_5) {
-               // invokestatic: Byte.valueOf(byte)
-                invoke(
-                    Opcodes.OPC_invokestatic,
-                    1, // receiverAndArgsSize
-                    1, // return type size
-                    ConstantPool.JavaLangByteConstantPoolName,
-                    ConstantPool.ValueOf,
-                    ConstantPool.byteByteSignature,
-                    unboxedTypeID,
-                    boxedType);
-            } else {
-               // new Byte( byte )
-                newWrapperFor(unboxedTypeID);
-                dup_x1();
-                swap();
-                invoke(
-                    Opcodes.OPC_invokespecial,
-                    2, // receiverAndArgsSize
-                    0, // return type size
-                    ConstantPool.JavaLangByteConstantPoolName,
-                    ConstantPool.Init,
-                    ConstantPool.ByteConstrSignature,
-                    unboxedTypeID,
-                    boxedType);
-            }
+            // invokestatic: Byte.valueOf(byte)
+			invoke(
+			    Opcodes.OPC_invokestatic,
+			    1, // receiverAndArgsSize
+			    1, // return type size
+			    ConstantPool.JavaLangByteConstantPoolName,
+			    ConstantPool.ValueOf,
+			    ConstantPool.byteByteSignature,
+			    unboxedTypeID,
+			    boxedType);
             break;
         case TypeIds.T_short :
-            if ( this.targetLevel >= ClassFileConstants.JDK1_5 ) {
-                // invokestatic: Short.valueOf(short)
-                invoke(
-                    Opcodes.OPC_invokestatic,
-                    1, // receiverAndArgsSize
-                    1, // return type size
-                    ConstantPool.JavaLangShortConstantPoolName,
-                    ConstantPool.ValueOf,
-                    ConstantPool.shortShortSignature,
-                    unboxedTypeID,
-                    boxedType);
-            } else {
-                // new Short(short)
-            	newWrapperFor(unboxedTypeID);
-                dup_x1();
-                swap();
-                invoke(
-                    Opcodes.OPC_invokespecial,
-                    2, // receiverAndArgsSize
-                    0, // return type size
-                    ConstantPool.JavaLangShortConstantPoolName,
-                    ConstantPool.Init,
-                    ConstantPool.ShortConstrSignature,
-                    unboxedTypeID,
-                    boxedType);
-            }
+            // invokestatic: Short.valueOf(short)
+			invoke(
+			    Opcodes.OPC_invokestatic,
+			    1, // receiverAndArgsSize
+			    1, // return type size
+			    ConstantPool.JavaLangShortConstantPoolName,
+			    ConstantPool.ValueOf,
+			    ConstantPool.shortShortSignature,
+			    unboxedTypeID,
+			    boxedType);
             break;
         case TypeIds.T_char :
-            if ( this.targetLevel >= ClassFileConstants.JDK1_5 ) {
-                // invokestatic: Character.valueOf(char)
-                invoke(
-                    Opcodes.OPC_invokestatic,
-                    1, // receiverAndArgsSize
-                    1, // return type size
-                    ConstantPool.JavaLangCharacterConstantPoolName,
-                    ConstantPool.ValueOf,
-                    ConstantPool.charCharacterSignature,
-                    unboxedTypeID,
-                    boxedType);
-            } else {
-                // new Char( char )
-                newWrapperFor(unboxedTypeID);
-                dup_x1();
-                swap();
-                invoke(
-                    Opcodes.OPC_invokespecial,
-                    2, // receiverAndArgsSize
-                    0, // return type size
-                    ConstantPool.JavaLangCharacterConstantPoolName,
-                    ConstantPool.Init,
-                    ConstantPool.CharConstrSignature,
-                    unboxedTypeID,
-                    boxedType);
-            }
+            // invokestatic: Character.valueOf(char)
+			invoke(
+			    Opcodes.OPC_invokestatic,
+			    1, // receiverAndArgsSize
+			    1, // return type size
+			    ConstantPool.JavaLangCharacterConstantPoolName,
+			    ConstantPool.ValueOf,
+			    ConstantPool.charCharacterSignature,
+			    unboxedTypeID,
+			    boxedType);
             break;
         case TypeIds.T_int :
-            if (this.targetLevel >= ClassFileConstants.JDK1_5) {
-                // invokestatic: Integer.valueOf(int)
-                invoke(
-                    Opcodes.OPC_invokestatic,
-                    1, // receiverAndArgsSize
-                    1, // return type size
-                    ConstantPool.JavaLangIntegerConstantPoolName,
-                    ConstantPool.ValueOf,
-                    ConstantPool.IntIntegerSignature,
-                    unboxedTypeID,
-                    boxedType);
-            } else {
-                // new Integer(int)
-                newWrapperFor(unboxedTypeID);
-                dup_x1();
-                swap();
-                invoke(
-                    Opcodes.OPC_invokespecial,
-                    2, // receiverAndArgsSize
-                    0, // return type size
-                    ConstantPool.JavaLangIntegerConstantPoolName,
-                    ConstantPool.Init,
-                    ConstantPool.IntConstrSignature,
-                    unboxedTypeID,
-                    boxedType);
-            }
+            // invokestatic: Integer.valueOf(int)
+			invoke(
+			    Opcodes.OPC_invokestatic,
+			    1, // receiverAndArgsSize
+			    1, // return type size
+			    ConstantPool.JavaLangIntegerConstantPoolName,
+			    ConstantPool.ValueOf,
+			    ConstantPool.IntIntegerSignature,
+			    unboxedTypeID,
+			    boxedType);
             break;
         case TypeIds.T_long :
-            if (this.targetLevel >= ClassFileConstants.JDK1_5) {
-                // invokestatic: Long.valueOf(long)
-                invoke(
-                    Opcodes.OPC_invokestatic,
-                    2, // receiverAndArgsSize
-                    1, // return type size
-                    ConstantPool.JavaLangLongConstantPoolName,
-                    ConstantPool.ValueOf,
-                    ConstantPool.longLongSignature,
-                    unboxedTypeID,
-                    boxedType);
-            } else {
-                // new Long( long )
-                newWrapperFor(unboxedTypeID);
-                dup_x2();
-                dup_x2();
-                pop();
-                invoke(
-                    Opcodes.OPC_invokespecial,
-                    3, // receiverAndArgsSize
-                    0, // return type size
-                    ConstantPool.JavaLangLongConstantPoolName,
-                    ConstantPool.Init,
-                    ConstantPool.LongConstrSignature,
-                    unboxedTypeID,
-                    boxedType);
-            }
+            // invokestatic: Long.valueOf(long)
+			invoke(
+			    Opcodes.OPC_invokestatic,
+			    2, // receiverAndArgsSize
+			    1, // return type size
+			    ConstantPool.JavaLangLongConstantPoolName,
+			    ConstantPool.ValueOf,
+			    ConstantPool.longLongSignature,
+			    unboxedTypeID,
+			    boxedType);
             break;
         case TypeIds.T_float :
-            if ( this.targetLevel >= ClassFileConstants.JDK1_5 ) {
-                // invokestatic: Float.valueOf(float)
-                invoke(
-                    Opcodes.OPC_invokestatic,
-                    1, // receiverAndArgsSize
-                    1, // return type size
-                    ConstantPool.JavaLangFloatConstantPoolName,
-                    ConstantPool.ValueOf,
-                    ConstantPool.floatFloatSignature,
-                    unboxedTypeID,
-                    boxedType);
-            } else {
-                // new Float(float)
-                newWrapperFor(unboxedTypeID);
-                dup_x1();
-                swap();
-                invoke(
-                    Opcodes.OPC_invokespecial,
-                    2, // receiverAndArgsSize
-                    0, // return type size
-                    ConstantPool.JavaLangFloatConstantPoolName,
-                    ConstantPool.Init,
-                    ConstantPool.FloatConstrSignature,
-                    unboxedTypeID,
-                    boxedType);
-            }
+            // invokestatic: Float.valueOf(float)
+			invoke(
+			    Opcodes.OPC_invokestatic,
+			    1, // receiverAndArgsSize
+			    1, // return type size
+			    ConstantPool.JavaLangFloatConstantPoolName,
+			    ConstantPool.ValueOf,
+			    ConstantPool.floatFloatSignature,
+			    unboxedTypeID,
+			    boxedType);
             break;
         case TypeIds.T_double :
-            if ( this.targetLevel >= ClassFileConstants.JDK1_5 ) {
-                // invokestatic: Double.valueOf(double)
-                invoke(
-                    Opcodes.OPC_invokestatic,
-                    2, // receiverAndArgsSize
-                    1, // return type size
-                    ConstantPool.JavaLangDoubleConstantPoolName,
-                    ConstantPool.ValueOf,
-                    ConstantPool.doubleDoubleSignature,
-                    unboxedTypeID,
-                    boxedType);
-            } else {
-                // new Double( double )
-            	newWrapperFor(unboxedTypeID);
-                dup_x2();
-                dup_x2();
-                pop();
-
-                invoke(
-                    Opcodes.OPC_invokespecial,
-                    3, // receiverAndArgsSize
-                    0, // return type size
-                    ConstantPool.JavaLangDoubleConstantPoolName,
-                    ConstantPool.Init,
-                    ConstantPool.DoubleConstrSignature,
-                    unboxedTypeID,
-                    boxedType);
-            }
+            // invokestatic: Double.valueOf(double)
+			invoke(
+			    Opcodes.OPC_invokestatic,
+			    2, // receiverAndArgsSize
+			    1, // return type size
+			    ConstantPool.JavaLangDoubleConstantPoolName,
+			    ConstantPool.ValueOf,
+			    ConstantPool.doubleDoubleSignature,
+			    unboxedTypeID,
+			    boxedType);
 
             break;
         case TypeIds.T_boolean :
-            if ( this.targetLevel >= ClassFileConstants.JDK1_5 ) {
-                // invokestatic: Boolean.valueOf(boolean)
-                invoke(
-                    Opcodes.OPC_invokestatic,
-                    1, // receiverAndArgsSize
-                    1, // return type size
-                    ConstantPool.JavaLangBooleanConstantPoolName,
-                    ConstantPool.ValueOf,
-                    ConstantPool.booleanBooleanSignature,
-                    unboxedTypeID,
-                    boxedType);
-            } else {
-                // new Boolean(boolean)
-                newWrapperFor(unboxedTypeID);
-                dup_x1();
-                swap();
-                invoke(
-                    Opcodes.OPC_invokespecial,
-                    2, // receiverAndArgsSize
-                    0, // return type size
-                    ConstantPool.JavaLangBooleanConstantPoolName,
-                    ConstantPool.Init,
-                    ConstantPool.BooleanConstrSignature,
-                    unboxedTypeID,
-                    boxedType);
-            }
+            // invokestatic: Boolean.valueOf(boolean)
+			invoke(
+			    Opcodes.OPC_invokestatic,
+			    1, // receiverAndArgsSize
+			    1, // return type size
+			    ConstantPool.JavaLangBooleanConstantPoolName,
+			    ConstantPool.ValueOf,
+			    ConstantPool.booleanBooleanSignature,
+			    unboxedTypeID,
+			    boxedType);
     }
 }
 
 /**
  * Macro for building a class descriptor object
  */
-public void generateClassLiteralAccessForType(Scope scope, TypeBinding accessedType, FieldBinding syntheticFieldBinding) {
+public void generateClassLiteralAccessForType(Scope scope, TypeBinding accessedType) {
 	if (accessedType.isBaseType() && accessedType != TypeBinding.NULL) {
 		getClass(accessedType);
 		return;
 	}
-	if (this.targetLevel >= ClassFileConstants.JDK1_5) {
-		// generation using the new ldc_w bytecode
-		this.ldc(accessedType);
-	} else {
-		BranchLabel endLabel = new BranchLabel(this);
-		if (syntheticFieldBinding != null) { // non interface case
-			fieldAccess(Opcodes.OPC_getstatic, syntheticFieldBinding, null /* default declaringClass */);
-			dup();
-			ifnonnull(endLabel);
-			pop();
-		}
-
-		/* Macro for building a class descriptor object... using or not a field cache to store it into...
-		this sequence is responsible for building the actual class descriptor.
-
-		If the fieldCache is set, then it is supposed to be the body of a synthetic access method
-		factoring the actual descriptor creation out of the invocation site (saving space).
-		If the fieldCache is nil, then we are dumping the bytecode on the invocation site, since
-		we have no way to get a hand on the field cache to do better. */
-
-
-		// Wrap the code in an exception handler to convert a ClassNotFoundException into a NoClassDefError
-
-		ExceptionLabel classNotFoundExceptionHandler = new ExceptionLabel(this, TypeBinding.NULL /*represents ClassNotFoundException*/);
-		classNotFoundExceptionHandler.placeStart();
-		this.ldc(accessedType == TypeBinding.NULL ? "java.lang.Object" : String.valueOf(accessedType.constantPoolName()).replace('/', '.')); //$NON-NLS-1$
-		invokeClassForName();
-
-		/* See https://bugs.eclipse.org/bugs/show_bug.cgi?id=37565
-		if (accessedType == BaseTypes.NullBinding) {
-			this.ldc("java.lang.Object"); //$NON-NLS-1$
-		} else if (accessedType.isArrayType()) {
-			this.ldc(String.valueOf(accessedType.constantPoolName()).replace('/', '.'));
-		} else {
-			// we make it an array type (to avoid class initialization)
-			this.ldc("[L" + String.valueOf(accessedType.constantPoolName()).replace('/', '.') + ";"); //$NON-NLS-1$//$NON-NLS-2$
-		}
-		this.invokeClassForName();
-		if (!accessedType.isArrayType()) { // extract the component type, which doesn't initialize the class
-			this.invokeJavaLangClassGetComponentType();
-		}
-		*/
-		/* We need to protect the runtime code from binary inconsistencies
-		in case the accessedType is missing, the ClassNotFoundException has to be converted
-		into a NoClassDefError(old ex message), we thus need to build an exception handler for this one. */
-		classNotFoundExceptionHandler.placeEnd();
-
-		if (syntheticFieldBinding != null) { // non interface case
-			dup();
-			fieldAccess(Opcodes.OPC_putstatic, syntheticFieldBinding, null /* default declaringClass */);
-		}
-		goto_(endLabel);
-
-		int savedStackDepth = this.stackDepth;
-
-		// Generate the body of the exception handler
-		/* ClassNotFoundException on stack -- the class literal could be doing more things
-		on the stack, which means that the stack may not be empty at this point in the
-		above code gen. So we save its state and restart it from 1. */
-
-		pushExceptionOnStack(scope.getJavaLangClassNotFoundException());
-		classNotFoundExceptionHandler.place();
-
-		// Transform the current exception, and repush and throw a
-		// NoClassDefFoundError(ClassNotFound.getMessage())
-
-		newNoClassDefFoundError();
-		dup_x1();
-		this.swap();
-
-		// Retrieve the message from the old exception
-		invokeThrowableGetMessage();
-
-		// Send the constructor taking a message string as an argument
-		invokeNoClassDefFoundErrorStringConstructor();
-		athrow();
-		endLabel.place();
-		this.stackDepth = savedStackDepth;
-	}
+	this.ldc(accessedType);
 }
 
 /**
@@ -2444,7 +2210,9 @@ public void generateInlinedValue(short inlinedValue) {
 public void generateOuterAccess(Object[] mappingSequence, ASTNode invocationSite, Binding target, Scope scope) {
 	if (mappingSequence == null) {
 		if (target instanceof LocalVariableBinding) {
-			scope.problemReporter().needImplementation(invocationSite); //TODO (philippe) should improve local emulation failure reporting
+			// Safety net: report proper error for static reference to outer local variable
+			// This should have been caught during semantic analysis, but provide clear error as fallback
+			scope.problemReporter().recordStaticReferenceToOuterLocalVariable((LocalVariableBinding)target, invocationSite);
 		} else {
 			scope.problemReporter().noSuchEnclosingInstance((ReferenceBinding)target, invocationSite, false);
 		}
@@ -2466,7 +2234,20 @@ public void generateOuterAccess(Object[] mappingSequence, ASTNode invocationSite
 		aload_0();
 		fieldAccess(Opcodes.OPC_getfield, fieldBinding, null /* default declaringClass */);
 	} else {
-		load((LocalVariableBinding) mappingSequence[0]);
+		LocalVariableBinding localBinding = (LocalVariableBinding) mappingSequence[0];
+		if (localBinding instanceof SyntheticArgumentBinding synth && synth.accessingScope != null) {
+			if (!isOuterLocalInInstanceScope(scope, synth.accessingScope)) {
+				if (invocationSite instanceof AllocationExpression alloc
+						&& alloc.resolvedType instanceof LocalTypeBinding localType && !localType.isRecord()) {
+					scope.problemReporter().allocationInStaticContext(invocationSite, localType);
+					return;
+				} else {
+					scope.problemReporter().needImplementation(invocationSite); //TODO improve reporting if this is ever triggered
+					return;
+				}
+			}
+		}
+		load(localBinding);
 	}
 	for (int i = 1, length = mappingSequence.length; i < length; i++) {
 		if (mappingSequence[i] instanceof FieldBinding) {
@@ -2476,6 +2257,25 @@ public void generateOuterAccess(Object[] mappingSequence, ASTNode invocationSite
 			invoke(Opcodes.OPC_invokestatic, (MethodBinding) mappingSequence[i], null /* default declaringClass */);
 		}
 	}
+}
+
+private boolean isOuterLocalInInstanceScope(Scope scope, Scope accessingScope) {
+	Scope current = scope;
+	while (current != null) {
+		if (current == accessingScope)
+			return true;
+		if (current instanceof MethodScope ms && !ms.isConstructorCall && ms.isStatic) {
+			return false;
+		} else if (current instanceof ClassScope cs) {
+			SourceTypeBinding binding = cs.referenceContext.binding;
+			if (binding.superclass instanceof LocalTypeBinding superLocal) {
+				if (isOuterLocalInInstanceScope(superLocal.scope, accessingScope))
+					return true;
+			}
+		}
+		current = current.parent;
+	}
+	return false;
 }
 
 public void generateReturnBytecode(Expression expression) {
@@ -2521,7 +2321,6 @@ public void invokeDynamicForStringConcat(StringBuilder recipe, List<TypeBinding>
 			1, // Ljava/lang/String;
 			ConstantPool.ConcatWithConstants,
 			signature.toString().toCharArray(),
-			TypeIds.T_JavaLangObject,
 			getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
 }
 /**
@@ -2540,11 +2339,11 @@ public void generateStringConcatenationAppend(BlockScope blockScope, Expression 
 			// Operand is already on the stack
 			invokeStringValueOf(TypeIds.T_JavaLangObject);
 			arguments.add(blockScope.getJavaLangString());
-			recipe.append(TypeConstants.STRING_CONCAT_MARKER_1);
+			recipe.append(TypeConstants.STRING_CONCAT_FACTORY_TAG_ARG);
 		} else {
-			oper1.buildStringForConcatation(blockScope, this, oper1.implicitConversion & TypeIds.COMPILE_TYPE_MASK, recipe, arguments);
+			oper1.buildStringForConcatenation(blockScope, this, oper1.implicitConversion & TypeIds.COMPILE_TYPE_MASK, recipe, arguments);
 		}
-		oper2.buildStringForConcatation(blockScope, this, oper2.implicitConversion & TypeIds.COMPILE_TYPE_MASK, recipe, arguments);
+		oper2.buildStringForConcatenation(blockScope, this, oper2.implicitConversion & TypeIds.COMPILE_TYPE_MASK, recipe, arguments);
 		invokeDynamicForStringConcat(recipe, arguments);
 	} else {
 		int pc;
@@ -2689,40 +2488,29 @@ public void generateSyntheticBodyForFactoryMethod(SyntheticMethodBinding methodB
 //}
 public void generateSyntheticBodyForEnumValueOf(SyntheticMethodBinding methodBinding) {
 	final ReferenceBinding declaringClass = methodBinding.declaringClass;
-	generateClassLiteralAccessForType(((SourceTypeBinding) methodBinding.declaringClass).scope, declaringClass, null);
+	generateClassLiteralAccessForType(((SourceTypeBinding) methodBinding.declaringClass).scope, declaringClass);
 	aload_0();
 	invokeJavaLangEnumvalueOf(declaringClass);
 	this.checkcast(declaringClass);
 	areturn();
 }
 
-// TODO what about blowing the method limit? Ignore for now?
 /**
- * This is intended to match what javac generates. First there is a switch statement on the hashcode of the lambda method name - based on that
- * an id is computed (0..N). An unrecognized hash gets the id -1. Then a second switch is on the id and each case here checks all the properties
- * of the serialized lambda. If they all checkout OK an invokedynamic call to a bootstrap method targeting the altMetafactory. If any of the tests
- * fail an IllegalArgumentException is thrown. This exception is not typically seen by the 'user', instead they seem to see a NPE when
- * the lambda does not deserialize properly.
+ * As javac does since JDK-8381812, $deserializeLambda$ only switches on the hashcode of the implementation method name of the
+ * serialized lambda. The case of a name calls the helper that deserializes the lambdas and method references with this
+ * implementation method name (see {@link #generateSyntheticBodyForDeserializeLambdaHelper}), so that the size of
+ * $deserializeLambda$ does not depend on the properties checked. An unrecognized name throws an IllegalArgumentException.
  */
-public void generateSyntheticBodyForDeserializeLambda(SyntheticMethodBinding methodBinding,SyntheticMethodBinding[] syntheticMethodBindings) {
-	// Compute a map of hashcodes to a list of synthetic methods whose names share a hashcode
-	Map hashcodesTosynthetics = new LinkedHashMap();
-	for (SyntheticMethodBinding syntheticMethodBinding : syntheticMethodBindings) {
-		if (syntheticMethodBinding.lambda!=null && syntheticMethodBinding.lambda.isSerializable ||
-				syntheticMethodBinding.serializableMethodRef != null) {
-			// TODO can I use > Java 1.4 features here?
-			Integer hashcode = Integer.valueOf(new String(syntheticMethodBinding.selector).hashCode());
-			List syntheticssForThisHashcode = (List)hashcodesTosynthetics.get(hashcode);
-			if (syntheticssForThisHashcode==null) {
-				syntheticssForThisHashcode = new ArrayList();
-				hashcodesTosynthetics.put(hashcode,syntheticssForThisHashcode);
-			}
-			syntheticssForThisHashcode.add(syntheticMethodBinding);
-		}
+public void generateSyntheticBodyForDeserializeLambda(SyntheticMethodBinding methodBinding, SyntheticMethodBinding[] helpers) {
+	// Compute a map of hashcodes to a list of helpers whose implementation method names share a hashcode
+	Map<Integer, List<SyntheticMethodBinding>> hashcodesToHelpers = new LinkedHashMap<>();
+	for (SyntheticMethodBinding helper : helpers) {
+		Integer hashcode = Integer.valueOf(new String(helper.serializableLambdas[0].selector).hashCode());
+		hashcodesToHelpers.computeIfAbsent(hashcode, h -> new ArrayList<>()).add(helper);
 	}
 	ClassScope scope = ((SourceTypeBinding)methodBinding.declaringClass).scope;
 
-	// Generate the first switch, on method name hashcode
+	// Generate the switch, on method name hashcode
 	aload_0();
 	invoke(Opcodes.OPC_invokevirtual, 1, 1, ConstantPool.JavaLangInvokeSerializedLambdaConstantPoolName, ConstantPool.GetImplMethodName, ConstantPool.GetImplMethodNameSignature,
 			getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
@@ -2730,25 +2518,16 @@ public void generateSyntheticBodyForDeserializeLambda(SyntheticMethodBinding met
 	LocalVariableBinding lvb1 = new LocalVariableBinding("hashcode".toCharArray(),scope.getJavaLangString(),0,false); //$NON-NLS-1$
 	lvb1.resolvedPosition = 1;
 	addVariable(lvb1);
-	iconst_m1();
-	istore_2();
-	LocalVariableBinding lvb2 = new LocalVariableBinding("id".toCharArray(),TypeBinding.INT,0,false); //$NON-NLS-1$
-	lvb2.resolvedPosition = 2;
-	addVariable(lvb2);
 	aload_1();
 	invokeStringHashCode();
 
-	BranchLabel label = new BranchLabel(this);
 	CaseLabel defaultLabel = new CaseLabel(this);
-	int numberOfHashcodes = hashcodesTosynthetics.size();
+	int numberOfHashcodes = hashcodesToHelpers.size();
 	CaseLabel[] switchLabels = new CaseLabel[numberOfHashcodes];
 	int[] keys = new int[numberOfHashcodes];
 	int[] sortedIndexes = new int[numberOfHashcodes];
-	Set hashcodes = hashcodesTosynthetics.keySet();
-	Iterator hashcodeIterator = hashcodes.iterator();
-	int index=0;
-	while (hashcodeIterator.hasNext()) {
-		Integer hashcode = (Integer)hashcodeIterator.next();
+	int index = 0;
+	for (Integer hashcode : hashcodesToHelpers.keySet()) {
 		switchLabels[index] = new CaseLabel(this);
 		keys[index] = hashcode.intValue();
 		sortedIndexes[index] = index;
@@ -2757,210 +2536,189 @@ public void generateSyntheticBodyForDeserializeLambda(SyntheticMethodBinding met
 	int[] localKeysCopy;
 	System.arraycopy(keys,0,(localKeysCopy = new int[numberOfHashcodes]),0,numberOfHashcodes);
 	sort(localKeysCopy, 0, numberOfHashcodes-1, sortedIndexes);
-	// TODO need to use a tableswitch at some size threshold?
 	lookupswitch(defaultLabel, keys, sortedIndexes, switchLabels);
-	// TODO cope with multiple names that share the same hashcode
-	hashcodeIterator = hashcodes.iterator();
+	BranchLabel errorLabel = new BranchLabel(this);
 	index = 0;
-	while (hashcodeIterator.hasNext()) {
-		Integer hashcode = (Integer)hashcodeIterator.next();
-		List synthetics = (List)hashcodesTosynthetics.get(hashcode);
-		switchLabels[index].place();
-		BranchLabel nextOne = new BranchLabel(this);
-		// Loop through all lambdas that share the same hashcode
-		// TODO: isn't doing this for just one of these enough because they all share
-		// the same name?
-		for (Object synthetic : synthetics) {
-			SyntheticMethodBinding syntheticMethodBinding = (SyntheticMethodBinding)synthetic;
+	for (List<SyntheticMethodBinding> helpersForThisHashcode : hashcodesToHelpers.values()) {
+		switchLabels[index++].place();
+		// Loop through the implementation method names that share the same hashcode
+		for (int j = 0, count = helpersForThisHashcode.size(); j < count; j++) {
+			SyntheticMethodBinding helper = helpersForThisHashcode.get(j);
+			BranchLabel nextOne = j < count - 1 ? new BranchLabel(this) : errorLabel;
 			aload_1();
-			ldc(new String(syntheticMethodBinding.selector));
+			ldc(new String(helper.serializableLambdas[0].selector));
 			invokeStringEquals();
 			ifeq(nextOne);
-			loadInt(index);
-			istore_2();
-			goto_(label);
-			nextOne.place();
-			nextOne = new BranchLabel(this);
-		}
-		index++;
-		goto_(label);
-	}
-	defaultLabel.place();
-	label.place();
-	int syntheticsCount = hashcodes.size();
-	// Second block is switching on the lambda id, -1 is the error (unrecognized) case
-	switchLabels = new CaseLabel[syntheticsCount];
-	keys = new int[syntheticsCount];
-	sortedIndexes = new int[syntheticsCount];
-	BranchLabel errorLabel = new BranchLabel(this);
-	defaultLabel = new CaseLabel(this);
-	iload_2();
-	for (int j=0;j<syntheticsCount;j++) {
-		switchLabels[j] = new CaseLabel(this);
-		keys[j] = j;
-		sortedIndexes[j] = j;
-	}
-	System.arraycopy(keys,0,(localKeysCopy = new int[syntheticsCount]),0,syntheticsCount);
-	// TODO no need to sort here? They should all be in order
-	sort(localKeysCopy, 0, syntheticsCount-1, sortedIndexes);
-	// TODO need to use a tableswitch at some size threshold?
-	lookupswitch(defaultLabel, keys, sortedIndexes, switchLabels);
-	hashcodeIterator = hashcodes.iterator();
-	int hashcodeIndex = 0;
-	while (hashcodeIterator.hasNext()) {
-		Integer hashcode = (Integer)hashcodeIterator.next();
-		List synthetics = (List)hashcodesTosynthetics.get(hashcode);
-		switchLabels[hashcodeIndex++].place();
-		BranchLabel nextOne = synthetics.size() > 1 ? new BranchLabel(this) : errorLabel;
-		// Loop through all lambdas that share the same hashcode
-		for (int j = 0, count = synthetics.size(); j < count; j++) {
-			SyntheticMethodBinding syntheticMethodBinding = (SyntheticMethodBinding) synthetics.get(j);
-			// Compare ImplMethodKind
 			aload_0();
-			FunctionalExpression funcEx = syntheticMethodBinding.lambda != null ? syntheticMethodBinding.lambda
-					: syntheticMethodBinding.serializableMethodRef;
-			MethodBinding mb = funcEx.binding;
-			invoke(Opcodes.OPC_invokevirtual, 1, 1, ConstantPool.JavaLangInvokeSerializedLambdaConstantPoolName,
-					ConstantPool.GetImplMethodKind, ConstantPool.GetImplMethodKindSignature, TypeIds.T_int,
-					TypeBinding.INT);
-			byte methodKind = 0;
-			if (mb.isStatic()) {
-				methodKind = ClassFileConstants.MethodHandleRefKindInvokeStatic;
-			} else if (mb.isPrivate()) {
-				methodKind = ClassFileConstants.MethodHandleRefKindInvokeSpecial;
-			} else if (mb.isConstructor()) {
-				methodKind = ClassFileConstants.MethodHandleRefKindNewInvokeSpecial;
-			} else if (mb.declaringClass.isInterface()) {
-				methodKind = ClassFileConstants.MethodHandleRefKindInvokeInterface;
-			} else {
-				methodKind = ClassFileConstants.MethodHandleRefKindInvokeVirtual;
-			}
-			bipush(methodKind);// TODO see table below
-			if_icmpne(nextOne);
-
-			// Compare FunctionalInterfaceClass
-			aload_0();
-			invoke(Opcodes.OPC_invokevirtual, 1, 1, ConstantPool.JavaLangInvokeSerializedLambdaConstantPoolName,
-					ConstantPool.GetFunctionalInterfaceClass, ConstantPool.GetFunctionalInterfaceClassSignature,
-					getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
-			String functionalInterface = null;
-			final TypeBinding expectedType = funcEx.expectedType();
-			if (expectedType instanceof IntersectionTypeBinding18) {
-				functionalInterface = new String(
-						((IntersectionTypeBinding18) expectedType).getSAMType(scope).constantPoolName());
-			} else {
-				functionalInterface = new String(expectedType.constantPoolName());
-			}
-			ldc(functionalInterface);// e.g. "com/foo/X$Foo"
-			invokeObjectEquals();
-			ifeq(nextOne);
-
-			// Compare FunctionalInterfaceMethodName
-			aload_0();
-			invoke(Opcodes.OPC_invokevirtual, 1, 1, ConstantPool.JavaLangInvokeSerializedLambdaConstantPoolName,
-					ConstantPool.GetFunctionalInterfaceMethodName,
-					ConstantPool.GetFunctionalInterfaceMethodNameSignature,
-					getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
-			ldc(new String(funcEx.descriptor.selector)); // e.g. "m"
-			invokeObjectEquals();
-			ifeq(nextOne);
-
-			// Compare FunctionalInterfaceMethodSignature
-			aload_0();
-			invoke(Opcodes.OPC_invokevirtual, 1, 1, ConstantPool.JavaLangInvokeSerializedLambdaConstantPoolName,
-					ConstantPool.GetFunctionalInterfaceMethodSignature,
-					ConstantPool.GetFunctionalInterfaceMethodSignatureSignature,
-					getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
-			ldc(new String(funcEx.descriptor.original().signature())); // e.g "()I"
-			invokeObjectEquals();
-			ifeq(nextOne);
-
-			// Compare ImplClass
-			aload_0();
-			invoke(Opcodes.OPC_invokevirtual, 1, 1, ConstantPool.JavaLangInvokeSerializedLambdaConstantPoolName,
-					ConstantPool.GetImplClass, ConstantPool.GetImplClassSignature,
-					getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
-			ldc(new String(mb.declaringClass.constantPoolName())); // e.g. "com/foo/X"
-			invokeObjectEquals();
-			ifeq(nextOne);
-
-			// Compare ImplMethodSignature
-			aload_0();
-			invoke(Opcodes.OPC_invokevirtual, 1, 1, ConstantPool.JavaLangInvokeSerializedLambdaConstantPoolName,
-					ConstantPool.GetImplMethodSignature, ConstantPool.GetImplMethodSignatureSignature,
-					getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
-			ldc(new String(mb.original().signature())); // e.g. "(I)I"
-			invokeObjectEquals();
-			ifeq(nextOne);
-
-			// Captured arguments
-			StringBuilder sig = new StringBuilder("("); //$NON-NLS-1$
-			index = 0;
-			boolean isLambda = funcEx instanceof LambdaExpression;
-			TypeBinding receiverType = null;
-			SyntheticArgumentBinding[] outerLocalVariables = null;
-			if (isLambda) {
-				LambdaExpression lambdaEx = (LambdaExpression) funcEx;
-				if (lambdaEx.shouldCaptureInstance)
-					receiverType = mb.declaringClass;
-				outerLocalVariables = lambdaEx.outerLocalVariables;
-			} else {
-				ReferenceExpression refEx = (ReferenceExpression)funcEx;
-				if (refEx.haveReceiver)
-					receiverType = ((ReferenceExpression)funcEx).receiverType;
-				// Should never have outer locals
-			}
-			if (receiverType != null) {
-				aload_0();
-				loadInt(index++);
-				invoke(Opcodes.OPC_invokevirtual, 1, 1,
-						ConstantPool.JavaLangInvokeSerializedLambdaConstantPoolName,
-						ConstantPool.GetCapturedArg, ConstantPool.GetCapturedArgSignature,
-						getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
-				checkcast(receiverType);
-				sig.append(receiverType.signature());
-			}
-			for (int p = 0, max = outerLocalVariables == null ? 0 : outerLocalVariables.length; p < max; p++) {
-				TypeBinding varType = outerLocalVariables[p].type;
-				aload_0();
-				loadInt(index);
-				invoke(Opcodes.OPC_invokevirtual, 1, 1,
-						ConstantPool.JavaLangInvokeSerializedLambdaConstantPoolName,
-						ConstantPool.GetCapturedArg, ConstantPool.GetCapturedArgSignature,
-						getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
-				if (varType.isBaseType()) {
-					checkcast(scope.boxing(varType));
-					generateUnboxingConversion(varType.id);
-					if (varType.id == TypeIds.T_JavaLangLong || varType.id == TypeIds.T_JavaLangDouble) {
-						index++;
-					}
-				} else {
-					checkcast(varType);
-				}
-				index++;
-				sig.append(varType.signature());
-			}
-			sig.append(")"); //$NON-NLS-1$
-			if (funcEx.resolvedType instanceof IntersectionTypeBinding18) {
-				sig.append(((IntersectionTypeBinding18) funcEx.resolvedType).getSAMType(scope).signature());
-			} else {
-				sig.append(funcEx.resolvedType.signature());
-			}
-			// Example: invokeDynamic(0, 0, 1, "m".toCharArray(), "()Lcom/foo/X$Foo;".toCharArray());
-			invokeDynamic(funcEx.bootstrapMethodNumber, index, 1, funcEx.descriptor.selector,
-					sig.toString().toCharArray(), funcEx.resolvedType.id, funcEx.resolvedType);
+			invoke(Opcodes.OPC_invokestatic, helper, null);
 			areturn();
 			if (j < count - 1) {
 				nextOne.place();
-				nextOne = j < count - 2 ? new BranchLabel(this) : errorLabel;
 			}
 		}
 	}
-
 	removeVariable(lvb1);
-	removeVariable(lvb2);
 	defaultLabel.place();
 	errorLabel.place();
+	generateInvalidLambdaDeserialization(scope);
+}
+
+/**
+ * Generates a helper called by $deserializeLambda$ (see {@link #generateSyntheticBodyForDeserializeLambda}) for its
+ * lambdas and method references, which share an implementation method name. For each of them, all the other properties of
+ * the serialized lambda are checked, including its instantiated method type, as javac does since JDK-8208752: method
+ * references to the same method can differ only by it. If they all check out OK, the lambda is created by an invokedynamic
+ * call to a bootstrap method targeting the altMetafactory. If no lambda matches, an IllegalArgumentException is thrown.
+ * This exception is not typically seen by the 'user', instead they seem to see a NPE when the lambda does not deserialize
+ * properly.
+ */
+public void generateSyntheticBodyForDeserializeLambdaHelper(SyntheticMethodBinding methodBinding) {
+	ClassScope scope = ((SourceTypeBinding)methodBinding.declaringClass).scope;
+	SyntheticMethodBinding[] syntheticMethodBindings = methodBinding.serializableLambdas;
+	BranchLabel errorLabel = new BranchLabel(this);
+	for (int j = 0, count = syntheticMethodBindings.length; j < count; j++) {
+		SyntheticMethodBinding syntheticMethodBinding = syntheticMethodBindings[j];
+		BranchLabel nextOne = j < count - 1 ? new BranchLabel(this) : errorLabel;
+		// Compare ImplMethodKind
+		aload_0();
+		FunctionalExpression funcEx = syntheticMethodBinding.lambda != null ? syntheticMethodBinding.lambda
+				: syntheticMethodBinding.serializableMethodRef;
+		MethodBinding mb = funcEx.binding;
+		invoke(Opcodes.OPC_invokevirtual, 1, 1, ConstantPool.JavaLangInvokeSerializedLambdaConstantPoolName,
+				ConstantPool.GetImplMethodKind, ConstantPool.GetImplMethodKindSignature, TypeIds.T_int,
+				TypeBinding.INT);
+		// the kind of the method handle of the bootstrap method arguments
+		bipush((byte) ConstantPool.methodHandleReferenceKind(mb));
+		if_icmpne(nextOne);
+
+		// Compare FunctionalInterfaceClass
+		aload_0();
+		invoke(Opcodes.OPC_invokevirtual, 1, 1, ConstantPool.JavaLangInvokeSerializedLambdaConstantPoolName,
+				ConstantPool.GetFunctionalInterfaceClass, ConstantPool.GetFunctionalInterfaceClassSignature,
+				getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
+		String functionalInterface = null;
+		final TypeBinding expectedType = funcEx.expectedType();
+		if (expectedType instanceof IntersectionTypeBinding18) {
+			functionalInterface = new String(
+					((IntersectionTypeBinding18) expectedType).getSAMType(scope).constantPoolName());
+		} else {
+			functionalInterface = new String(expectedType.constantPoolName());
+		}
+		ldc(functionalInterface);
+		invokeObjectEquals();
+		ifeq(nextOne);
+
+		// Compare FunctionalInterfaceMethodName
+		aload_0();
+		invoke(Opcodes.OPC_invokevirtual, 1, 1, ConstantPool.JavaLangInvokeSerializedLambdaConstantPoolName,
+				ConstantPool.GetFunctionalInterfaceMethodName,
+				ConstantPool.GetFunctionalInterfaceMethodNameSignature,
+				getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
+		ldc(new String(funcEx.descriptor.selector));
+		invokeObjectEquals();
+		ifeq(nextOne);
+
+		// Compare FunctionalInterfaceMethodSignature
+		aload_0();
+		invoke(Opcodes.OPC_invokevirtual, 1, 1, ConstantPool.JavaLangInvokeSerializedLambdaConstantPoolName,
+				ConstantPool.GetFunctionalInterfaceMethodSignature,
+				ConstantPool.GetFunctionalInterfaceMethodSignatureSignature,
+				getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
+		ldc(new String(funcEx.descriptor.original().signature()));
+		invokeObjectEquals();
+		ifeq(nextOne);
+
+		// Compare ImplClass
+		aload_0();
+		invoke(Opcodes.OPC_invokevirtual, 1, 1, ConstantPool.JavaLangInvokeSerializedLambdaConstantPoolName,
+				ConstantPool.GetImplClass, ConstantPool.GetImplClassSignature,
+				getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
+		ldc(new String(mb.declaringClass.constantPoolName()));
+		invokeObjectEquals();
+		ifeq(nextOne);
+
+		// Compare ImplMethodSignature
+		aload_0();
+		invoke(Opcodes.OPC_invokevirtual, 1, 1, ConstantPool.JavaLangInvokeSerializedLambdaConstantPoolName,
+				ConstantPool.GetImplMethodSignature, ConstantPool.GetImplMethodSignatureSignature,
+				getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
+		ldc(new String(mb.original().signature()));
+		invokeObjectEquals();
+		ifeq(nextOne);
+
+		// Compare InstantiatedMethodType
+		aload_0();
+		invoke(Opcodes.OPC_invokevirtual, 1, 1, ConstantPool.JavaLangInvokeSerializedLambdaConstantPoolName,
+				ConstantPool.GetInstantiatedMethodType, ConstantPool.GetInstantiatedMethodTypeSignature,
+				getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
+		ldc(new String(funcEx.descriptor.signature()));
+		invokeObjectEquals();
+		ifeq(nextOne);
+
+		// Captured arguments
+		StringBuilder sig = new StringBuilder("("); //$NON-NLS-1$
+		int index = 0;
+		int argsSize = 0;
+		boolean isLambda = funcEx instanceof LambdaExpression;
+		TypeBinding receiverType = null;
+		SyntheticArgumentBinding[] outerLocalVariables = null;
+		if (isLambda) {
+			LambdaExpression lambdaEx = (LambdaExpression) funcEx;
+			if (lambdaEx.shouldCaptureInstance)
+				receiverType = mb.declaringClass;
+			outerLocalVariables = lambdaEx.outerLocalVariables;
+		} else {
+			ReferenceExpression refEx = (ReferenceExpression)funcEx;
+			if (refEx.haveReceiver)
+				receiverType = ((ReferenceExpression)funcEx).receiverType;
+			// Should never have outer locals
+		}
+		if (receiverType != null) {
+			aload_0();
+			loadInt(index++);
+			invoke(Opcodes.OPC_invokevirtual, 2, 1,
+					ConstantPool.JavaLangInvokeSerializedLambdaConstantPoolName,
+					ConstantPool.GetCapturedArg, ConstantPool.GetCapturedArgSignature,
+					getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
+			checkcast(receiverType);
+			sig.append(receiverType.signature());
+			argsSize++;
+		}
+		for (int p = 0, max = outerLocalVariables == null ? 0 : outerLocalVariables.length; p < max; p++) {
+			TypeBinding varType = outerLocalVariables[p].type;
+			aload_0();
+			loadInt(index++);
+			invoke(Opcodes.OPC_invokevirtual, 2, 1,
+					ConstantPool.JavaLangInvokeSerializedLambdaConstantPoolName,
+					ConstantPool.GetCapturedArg, ConstantPool.GetCapturedArgSignature,
+					getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
+			if (varType.isBaseType()) {
+				checkcast(scope.boxing(varType));
+				generateUnboxingConversion(varType.id);
+			} else {
+				checkcast(varType);
+			}
+			argsSize += TypeIds.getCategory(varType.id);
+			sig.append(varType.signature());
+		}
+		sig.append(")"); //$NON-NLS-1$
+		if (funcEx.resolvedType instanceof IntersectionTypeBinding18) {
+			sig.append(((IntersectionTypeBinding18) funcEx.resolvedType).getSAMType(scope).signature());
+		} else {
+			sig.append(funcEx.resolvedType.signature());
+		}
+		invokeDynamic(funcEx.bootstrapMethodNumber, argsSize, 1, funcEx.descriptor.selector,
+				sig.toString().toCharArray(), funcEx.resolvedType);
+		areturn();
+		if (j < count - 1) {
+			nextOne.place();
+		}
+	}
+	errorLabel.place();
+	generateInvalidLambdaDeserialization(scope);
+}
+
+private void generateInvalidLambdaDeserialization(ClassScope scope) {
 	// Code: throw new IllegalArgumentException("Invalid lambda deserialization")
 	new_(scope.getJavaLangIllegalArgumentException());
 	dup();
@@ -3049,7 +2807,7 @@ public void generateSyntheticBodyForEnumInitializationMethod(SyntheticMethodBind
 	return_();
 }
 public void generateSyntheticBodyForFieldReadAccess(SyntheticMethodBinding accessMethod) {
-	FieldBinding fieldBinding = accessMethod.targetReadField;
+	VariableBinding fieldBinding = accessMethod.targetReadField;
 	// target method declaring class may not be accessible (247953);
 	TypeBinding declaringClass = accessMethod.purpose == SyntheticMethodBinding.SuperFieldReadAccess
 			? accessMethod.declaringClass.superclass()
@@ -3212,7 +2970,7 @@ ReferenceBinding findDirectSuperTypeTowards(SyntheticMethodBinding accessMethod,
 public void generateSyntheticBodyForSwitchTable(SyntheticMethodBinding methodBinding) {
 	ClassScope scope = ((SourceTypeBinding)methodBinding.declaringClass).scope;
 	final BranchLabel nullLabel = new BranchLabel(this);
-	FieldBinding syntheticFieldBinding = methodBinding.targetReadField;
+	VariableBinding syntheticFieldBinding = methodBinding.targetReadField;
 	fieldAccess(Opcodes.OPC_getstatic, syntheticFieldBinding, null /* default declaringClass */);
 	dup();
 	ifnull(nullLabel);
@@ -3279,45 +3037,29 @@ public void generateSyntheticEnclosingInstanceValues(BlockScope currentScope, Re
 	if ((syntheticArgumentTypes = targetType.syntheticEnclosingInstanceTypes()) != null) {
 
 		ReferenceBinding targetEnclosingType = checkedTargetType.enclosingType();
-		long compliance = currentScope.compilerOptions().complianceLevel;
 
 		// deny access to enclosing instance argument for allocation and super constructor call (if 1.4)
 		// always consider it if complying to 1.5
 		boolean denyEnclosingArgInConstructorCall;
-		if (compliance <= ClassFileConstants.JDK1_3) {
-			denyEnclosingArgInConstructorCall = invocationSite instanceof AllocationExpression;
-		} else if (compliance == ClassFileConstants.JDK1_4){
-			denyEnclosingArgInConstructorCall = invocationSite instanceof AllocationExpression
-				|| invocationSite instanceof ExplicitConstructorCall && ((ExplicitConstructorCall)invocationSite).isSuperAccess();
-		} else if (compliance < ClassFileConstants.JDK1_7) {
-			//compliance >= JDK1_5
-			denyEnclosingArgInConstructorCall = (invocationSite instanceof AllocationExpression
-					|| invocationSite instanceof ExplicitConstructorCall && ((ExplicitConstructorCall)invocationSite).isSuperAccess())
-				&& !targetType.isLocalType();
+		//compliance >= JDK1_7
+		if (invocationSite instanceof AllocationExpression) {
+			denyEnclosingArgInConstructorCall = !targetType.isLocalType();
+		} else if (invocationSite instanceof ExplicitConstructorCall &&
+				((ExplicitConstructorCall)invocationSite).isSuperAccess()) {
+			MethodScope enclosingMethodScope = currentScope.enclosingMethodScope();
+			denyEnclosingArgInConstructorCall = !targetType.isLocalType() && enclosingMethodScope != null
+					&& enclosingMethodScope.isConstructorCall;
 		} else {
-			//compliance >= JDK1_7
-			if (invocationSite instanceof AllocationExpression) {
-				denyEnclosingArgInConstructorCall = !targetType.isLocalType();
-			} else if (invocationSite instanceof ExplicitConstructorCall &&
-					((ExplicitConstructorCall)invocationSite).isSuperAccess()) {
-				MethodScope enclosingMethodScope = currentScope.enclosingMethodScope();
-				denyEnclosingArgInConstructorCall = !targetType.isLocalType() && enclosingMethodScope != null
-						&& enclosingMethodScope.isConstructorCall;
-			} else {
-				denyEnclosingArgInConstructorCall = false;
-			}
+			denyEnclosingArgInConstructorCall = false;
 		}
 
-		boolean complyTo14 = compliance >= ClassFileConstants.JDK1_4;
 		for (ReferenceBinding syntheticArgType : syntheticArgumentTypes) {
 			if (hasExtraEnclosingInstance && TypeBinding.equalsEquals(syntheticArgType, targetEnclosingType)) {
 				hasExtraEnclosingInstance = false;
 				enclosingInstance.generateCode(currentScope, this, true);
-				if (complyTo14){
-					dup();
-					invokeObjectGetClass(); // will perform null check
-					pop();
-				}
+				dup();
+				invokeObjectGetClass(); // will perform null check
+				pop();
 			} else {
 				Object[] emulationPath = currentScope.getEmulationPath(
 						syntheticArgType,
@@ -3355,11 +3097,11 @@ public void generateSyntheticBodyForRecordCanonicalConstructor(SyntheticMethodBi
 	aload_0();
 	invoke(Opcodes.OPC_invokespecial, superCons, superClass);
 	int resolvedPosition;
-	FieldBinding[] fields =  declaringClass.getImplicitComponentFields();
+	VariableBinding[] fields =  declaringClass.components();
 	int len = fields != null ? fields.length : 0;
 	resolvedPosition = 1;
 	for (int i = 0;  i < len; ++i) {
-		FieldBinding field = fields[i];
+		VariableBinding field = fields[i];
 		aload_0();
 	    TypeBinding type = field.type;
 		load(type, resolvedPosition);
@@ -3382,7 +3124,7 @@ public void generateSyntheticBodyForRecordEquals(SyntheticMethodBinding methodBi
 	String sig = new String(methodBinding.signature());
 	sig = sig.substring(0, 1)+ new String(methodBinding.declaringClass.signature()) + sig.substring(1);
 	invokeDynamic(index, methodBinding.parameters.length, 1, methodBinding.selector, sig.toCharArray(),
-			TypeIds.T_boolean, TypeBinding.BOOLEAN);
+			TypeBinding.BOOLEAN);
 	ireturn();
 }
 public void generateSyntheticBodyForRecordHashCode(SyntheticMethodBinding methodBinding, int index) {
@@ -3390,7 +3132,7 @@ public void generateSyntheticBodyForRecordHashCode(SyntheticMethodBinding method
 	String sig = new String(methodBinding.signature());
 	sig = sig.substring(0, 1)+ new String(methodBinding.declaringClass.signature()) + sig.substring(1);
 	invokeDynamic(index, methodBinding.parameters.length, 1, methodBinding.selector, sig.toCharArray(),
-			TypeIds.T_int, TypeBinding.INT);
+			TypeBinding.INT);
 	ireturn();
 }
 public void generateSyntheticBodyForRecordToString(SyntheticMethodBinding methodBinding, int index) {
@@ -3398,7 +3140,7 @@ public void generateSyntheticBodyForRecordToString(SyntheticMethodBinding method
 	String sig = new String(methodBinding.signature());
 	sig = sig.substring(0, 1)+ new String(methodBinding.declaringClass.signature()) + sig.substring(1);
 	invokeDynamic(index, methodBinding.parameters.length, 1, methodBinding.selector, sig.toCharArray(),
-			TypeIds.T_JavaLangObject, getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
+			getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
 	areturn();
 }
 
@@ -3643,10 +3385,7 @@ public static TypeBinding getConstantPoolDeclaringClass(Scope currentScope, Fiel
 			&& !actualReceiverType.isArrayType()
 			&& constantPoolDeclaringClass != null // array.length
 			&& codegenBinding.constant() == Constant.NotAConstant) {
-		CompilerOptions options = currentScope.compilerOptions();
-		if ((options.targetJDK >= ClassFileConstants.JDK1_2
-					&& (options.complianceLevel >= ClassFileConstants.JDK1_4 || !(isImplicitThisReceiver && codegenBinding.isStatic()))
-					&& constantPoolDeclaringClass.id != TypeIds.T_JavaLangObject) // no change for Object fields
+		if ((constantPoolDeclaringClass.id != TypeIds.T_JavaLangObject) // no change for Object fields
 				|| !constantPoolDeclaringClass.canBeSeenBy(currentScope)) {
 
 			return actualReceiverType.erasure();
@@ -3664,21 +3403,14 @@ public static TypeBinding getConstantPoolDeclaringClass(Scope currentScope, Meth
 	// Post 1.4.0 target, array clone() invocations are qualified with array type
 	// This is handled in array type #clone method binding resolution (see ArrayBinding.getCloneMethod())
 	if (ArrayBinding.isArrayClone(actualReceiverType, codegenBinding)) {
-		CompilerOptions options = currentScope.compilerOptions();
-		if (options.sourceLevel > ClassFileConstants.JDK1_4 ) {
-			constantPoolDeclaringClass = actualReceiverType.erasure();
-		}
+		constantPoolDeclaringClass = actualReceiverType.erasure();
 	} else {
 		// if the binding declaring class is not visible, need special action
 		// for runtime compatibility on 1.2 VMs : change the declaring class of the binding
 		// NOTE: from target 1.2 on, method's declaring class is touched if any different from receiver type
 		// and not from Object or implicit static method call.
 		if (TypeBinding.notEquals(constantPoolDeclaringClass, actualReceiverType.erasure()) && !actualReceiverType.isArrayType()) {
-			CompilerOptions options = currentScope.compilerOptions();
-
-			if ((options.targetJDK >= ClassFileConstants.JDK1_2
-						&& (options.complianceLevel >= ClassFileConstants.JDK1_4 || !(isImplicitThisReceiver && codegenBinding.isStatic()))
-						&& codegenBinding.declaringClass.id != TypeIds.T_JavaLangObject) // no change for Object methods
+			if ((codegenBinding.declaringClass.id != TypeIds.T_JavaLangObject) // no change for Object methods
 					|| !codegenBinding.declaringClass.canBeSeenBy(currentScope)) {
 				TypeBinding erasedReceiverType = actualReceiverType.erasure();
 				if (erasedReceiverType.isIntersectionType18()) {
@@ -3699,9 +3431,6 @@ public static TypeBinding getConstantPoolDeclaringClass(Scope currentScope, Meth
 		}
 	}
 	return constantPoolDeclaringClass;
-}
-protected int getPosition() {
-	return this.position;
 }
 
 public void getClass(TypeBinding baseType) {
@@ -4496,7 +4225,7 @@ public void instance_of(TypeReference typeReference, TypeBinding typeBinding) {
 	this.position++;
 	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_instanceof;
 	writeUnsignedShort(this.constantPool.literalIndexForType(typeBinding));
-	this.operandStack.pop(OperandCategory.ONE);
+	this.operandStack.pop(TypeIds.getCategory(typeBinding.id));
 	this.operandStack.push(TypeBinding.INT);
 }
 
@@ -4546,12 +4275,12 @@ private void invoke18(byte opcode, int receiverAndArgsSize, int returnTypeSize, 
 }
 
 public void invokeDynamic(int bootStrapIndex, int argsSize, int returnTypeSize, char[] selector, char[] signature,
-		int typeId, TypeBinding type) {
-	this.invokeDynamic(bootStrapIndex, argsSize, returnTypeSize, selector, signature, false, null, null, typeId, type);
+		TypeBinding type) {
+	this.invokeDynamic(bootStrapIndex, argsSize, returnTypeSize, selector, signature, false, null, null, type);
 }
 
 public void invokeDynamic(int bootStrapIndex, int argsSize, int returnTypeSize, char[] selector, char[] signature, boolean isConstructorReference, TypeReference lhsTypeReference, TypeReference [] typeArguments,
-		int typeId, TypeBinding type) {
+		TypeBinding type) {
 	if (this.classFileOffset + 4 >= this.bCodeStream.length) {
 		resizeByteArray();
 	}
@@ -4593,7 +4322,7 @@ public void invoke(byte opcode, MethodBinding methodBinding, TypeBinding declari
 		case Opcodes.OPC_invokespecial :
 			receiverAndArgsSize = 1; // receiver
 			if (methodBinding.isConstructor()) {
-				if (declaringClass.isNestedType() && !this.stmtInPreConContext) {
+				if (declaringClass.hasEnclosingInstanceContext()) {
 					ReferenceBinding nestedType = (ReferenceBinding) declaringClass;
 					// enclosing instances
 					receiverAndArgsSize += nestedType.getEnclosingInstancesSlotSize();
@@ -5128,88 +4857,48 @@ public void invokeStringConcatenationAppendForType(int typeID) {
 		case TypeIds.T_int :
 		case TypeIds.T_byte :
 		case TypeIds.T_short :
-			if (this.targetLevel >= ClassFileConstants.JDK1_5) {
-				declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
-				signature = ConstantPool.StringBuilderAppendIntSignature;
-			} else {
-				declaringClass = ConstantPool.JavaLangStringBufferConstantPoolName;
-				signature = ConstantPool.StringBufferAppendIntSignature;
-			}
+			declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
+			signature = ConstantPool.StringBuilderAppendIntSignature;
 			receiverAndArgsSize = 2;
 			break;
 		case TypeIds.T_long :
-			if (this.targetLevel >= ClassFileConstants.JDK1_5) {
-				declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
-				signature = ConstantPool.StringBuilderAppendLongSignature;
-			} else {
-				declaringClass = ConstantPool.JavaLangStringBufferConstantPoolName;
-				signature = ConstantPool.StringBufferAppendLongSignature;
-			}
+			declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
+			signature = ConstantPool.StringBuilderAppendLongSignature;
 			receiverAndArgsSize = 3;
 			break;
 		case TypeIds.T_float :
-			if (this.targetLevel >= ClassFileConstants.JDK1_5) {
-				declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
-				signature = ConstantPool.StringBuilderAppendFloatSignature;
-			} else {
-				declaringClass = ConstantPool.JavaLangStringBufferConstantPoolName;
-				signature = ConstantPool.StringBufferAppendFloatSignature;
-			}
+			declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
+			signature = ConstantPool.StringBuilderAppendFloatSignature;
 			receiverAndArgsSize = 2;
 			break;
 		case TypeIds.T_double :
-			if (this.targetLevel >= ClassFileConstants.JDK1_5) {
-				declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
-				signature = ConstantPool.StringBuilderAppendDoubleSignature;
-			} else {
-				declaringClass = ConstantPool.JavaLangStringBufferConstantPoolName;
-				signature = ConstantPool.StringBufferAppendDoubleSignature;
-			}
+			declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
+			signature = ConstantPool.StringBuilderAppendDoubleSignature;
 			receiverAndArgsSize = 3;
 			break;
 		case TypeIds.T_char :
-			if (this.targetLevel >= ClassFileConstants.JDK1_5) {
-				declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
-				signature = ConstantPool.StringBuilderAppendCharSignature;
-			} else {
-				declaringClass = ConstantPool.JavaLangStringBufferConstantPoolName;
-				signature = ConstantPool.StringBufferAppendCharSignature;
-			}
+			declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
+			signature = ConstantPool.StringBuilderAppendCharSignature;
 			receiverAndArgsSize = 2;
 			break;
 		case TypeIds.T_boolean :
-			if (this.targetLevel >= ClassFileConstants.JDK1_5) {
-				declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
-				signature = ConstantPool.StringBuilderAppendBooleanSignature;
-			} else {
-				declaringClass = ConstantPool.JavaLangStringBufferConstantPoolName;
-				signature = ConstantPool.StringBufferAppendBooleanSignature;
-			}
+			declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
+			signature = ConstantPool.StringBuilderAppendBooleanSignature;
 			receiverAndArgsSize = 2;
 			break;
 		case TypeIds.T_JavaLangString :
-			if (this.targetLevel >= ClassFileConstants.JDK1_5) {
-				declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
-				signature = ConstantPool.StringBuilderAppendStringSignature;
-			} else {
-				declaringClass = ConstantPool.JavaLangStringBufferConstantPoolName;
-				signature = ConstantPool.StringBufferAppendStringSignature;
-			}
+			declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
+			signature = ConstantPool.StringBuilderAppendStringSignature;
 			receiverAndArgsSize = 2;
 			break;
 		default :
-			if (this.targetLevel >= ClassFileConstants.JDK1_5) {
-				declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
-				signature = ConstantPool.StringBuilderAppendObjectSignature;
-			} else {
-				declaringClass = ConstantPool.JavaLangStringBufferConstantPoolName;
-				signature = ConstantPool.StringBufferAppendObjectSignature;
-			}
+			declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
+			signature = ConstantPool.StringBuilderAppendObjectSignature;
 			receiverAndArgsSize = 2;
 			break;
 	}
-	TypeBinding type = this.targetLevel >= ClassFileConstants.JDK1_5 ?
-		getPopularBinding(ConstantPool.JavaLangStringBuilderConstantPoolName) : null;
+	TypeBinding type =
+		getPopularBinding(ConstantPool.JavaLangStringBuilderConstantPoolName);
 	invoke(
 			Opcodes.OPC_invokevirtual,
 			receiverAndArgsSize,
@@ -5222,14 +4911,8 @@ public void invokeStringConcatenationAppendForType(int typeID) {
 }
 
 public void invokeStringConcatenationDefaultConstructor() {
-	// invokespecial: java.lang.StringBuffer.<init>()V
-	// or invokespecial: java.lang.StringBuilder.<init>()V
-	char[] declaringClass;
-	if (this.targetLevel < ClassFileConstants.JDK1_5) {
-		declaringClass = ConstantPool.JavaLangStringBufferConstantPoolName;
-	} else {
-		declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
-	}
+	// invokespecial: java.lang.StringBuilder.<init>()V
+	char[] declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
 	invoke(
 			Opcodes.OPC_invokespecial,
 			1, // receiverAndArgsSize
@@ -5241,16 +4924,8 @@ public void invokeStringConcatenationDefaultConstructor() {
 }
 
 public void invokeStringConcatenationStringConstructor() {
-	// invokespecial: java.lang.StringBuffer.<init>(java.lang.String)V
-	// or invokespecial: java.lang.StringBuilder.<init>(java.lang.String)V
-	char[] declaringClass;
-	if (this.targetLevel < ClassFileConstants.JDK1_5) {
-		// invokespecial: java.lang.StringBuffer.<init>()V
-		declaringClass = ConstantPool.JavaLangStringBufferConstantPoolName;
-	} else {
-		// invokespecial: java.lang.StringStringBuilder.<init>(java.langString)V
-		declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
-	}
+	// invokespecial: java.lang.StringStringBuilder.<init>(java.langString)V
+	char[] declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
 	invoke(
 			Opcodes.OPC_invokespecial,
 			2, // receiverAndArgsSize
@@ -5262,17 +4937,9 @@ public void invokeStringConcatenationStringConstructor() {
 }
 
 public void invokeStringConcatenationToString() {
-	// invokespecial: java.lang.StringBuffer.toString()java.lang.String
-	// or invokespecial: java.lang.StringBuilder.toString()java.lang.String
-	char[] declaringClass;
-	if (this.targetLevel < ClassFileConstants.JDK1_5) {
-		// invokespecial: java.lang.StringBuffer.<init>()V
-		declaringClass = ConstantPool.JavaLangStringBufferConstantPoolName;
-	} else {
-		// invokespecial: java.lang.StringStringBuilder.<init>(java.langString)V
-		declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
-	}
-	invoke(
+	// invokespecial: java.lang.StringBuilder.toString()java.lang.String
+	char[] declaringClass = ConstantPool.JavaLangStringBuilderConstantPoolName;
+		invoke(
 			Opcodes.OPC_invokevirtual,
 			1, // receiverAndArgsSize
 			1, // return type size
@@ -5378,6 +5045,145 @@ public void invokeStringValueOf(int typeID) {
 			signature,
 			typeID,
 			getPopularBinding(ConstantPool.JavaLangStringConstantPoolName));
+}
+
+//record PrimitiveConvertorRecord(int t2t, char[] methodName, char[] signature, int typeID, int receiverAndArgsSize, int returnTypeSize) {}
+public void invokeExactConversionsSupport(int typeFromTo) {
+	// invokestatic: java/lang/runtime/ExactConversionsSupport.is{Functions}(argumentType)
+	char[] signature;
+	int typeID = typeFromTo & TypeIds.COMPILE_TYPE_MASK;
+	int receiverAndArgsSize = TypeIds.getCategory(typeID);
+	int returnTypeSize = 1; // boolean always
+	char[] methodName;
+	switch (typeFromTo) { // TODO: put this in an array of records.
+		case TypeIds.Int2Float :
+			methodName = ConstantPool.isIntToFloatExact;
+			signature = ConstantPool.isIntToFloatExactSignature;
+			typeID = TypeIds.T_int;
+			break;
+		case TypeIds.Long2Float :
+			methodName = ConstantPool.isLongToFloatExact;
+			signature = ConstantPool.isLongToFloatExactSignature;
+			typeID = TypeIds.T_long;
+			break;
+		case TypeIds.Long2Double :
+			methodName = ConstantPool.isLongToDoubleExact;
+			signature = ConstantPool.isLongToDoubleExactSignature;
+			typeID = TypeIds.T_long;
+			break;
+		case TypeIds.Float2Double :
+			methodName = ConstantPool.isFloatToDoubleExact;
+			signature = ConstantPool.isFloatToDoubleExactSignature;
+			typeID = TypeIds.T_float;
+			break;
+		case TypeIds.Double2Byte :
+			methodName = ConstantPool.isDoubleToByteExact;
+			signature = ConstantPool.isDoubleToByteExactSignature;
+			typeID = TypeIds.T_byte;
+			break;
+		case TypeIds.Double2Short :
+			methodName = ConstantPool.isDoubleToShortExact;
+			signature = ConstantPool.isDoubleToShortExactSignature;
+			typeID = TypeIds.T_short;
+			break;
+		case TypeIds.Double2Char :
+			methodName = ConstantPool.isDoubleToCharExact;
+			signature = ConstantPool.isDoubleToCharExactSignature;
+			typeID = TypeIds.T_char;
+			break;
+		case TypeIds.Double2Int :
+			methodName = ConstantPool.isDoubleToIntExact;
+			signature = ConstantPool.isDoubleToIntExactSignature;
+			typeID = TypeIds.T_int;
+			break;
+		case TypeIds.Double2Long :
+			methodName = ConstantPool.isDoubleToLongExact;
+			signature = ConstantPool.isDoubleToLongExactSignature;
+			typeID = TypeIds.T_long;
+			break;
+		case TypeIds.Double2Float :
+			methodName = ConstantPool.isDoubleToFloatExact;
+			signature = ConstantPool.isDoubleToFloatExactSignature;
+			typeID = TypeIds.T_float;
+			break;
+		case TypeIds.Float2Byte :
+			methodName = ConstantPool.isFloatToByteExact;
+			signature = ConstantPool.isFloatToByteExactSignature;
+			typeID = TypeIds.T_byte;
+			break;
+		case TypeIds.Float2Short :
+			methodName = ConstantPool.isFloatToShortExact;
+			signature = ConstantPool.isFloatToShortExactSignature;
+			typeID = TypeIds.T_short;
+			break;
+		case TypeIds.Float2Char :
+			methodName = ConstantPool.isFloatToCharExact;
+			signature = ConstantPool.isFloatToCharExactSignature;
+			typeID = TypeIds.T_char;
+			break;
+		case TypeIds.Float2Int :
+			methodName = ConstantPool.isFloatToIntExact;
+			signature = ConstantPool.isFloatToIntExactSignature;
+			typeID = TypeIds.T_int;
+			break;
+		case TypeIds.Float2Long :
+			methodName = ConstantPool.isFloatToLongExact;
+			signature = ConstantPool.isFloatToLongExactSignature;
+			typeID = TypeIds.T_long;
+			break;
+		case TypeIds.Long2Byte :
+			methodName = ConstantPool.isLongToByteExact;
+			signature = ConstantPool.isLongToByteExactSignature;
+			typeID = TypeIds.T_byte;
+			break;
+		case TypeIds.Long2Short :
+			methodName = ConstantPool.isLongToShortExact;
+			signature = ConstantPool.isLongToShortExactSignature;
+			typeID = TypeIds.T_short;
+			break;
+		case TypeIds.Long2Char :
+			methodName = ConstantPool.isLongToCharExact;
+			signature = ConstantPool.isLongToCharExactSignature;
+			typeID = TypeIds.T_char;
+			break;
+		case TypeIds.Long2Int :
+			methodName = ConstantPool.isLongToIntExact;
+			signature = ConstantPool.isLongToIntExactSignature;
+			typeID = TypeIds.T_int;
+			break;
+		case TypeIds.Int2Byte :
+		case TypeIds.Char2Byte :
+		case TypeIds.Short2Byte :
+			methodName = ConstantPool.isIntToByteExact;
+			signature = ConstantPool.isIntToByteExactSignature;
+			typeID = TypeIds.T_byte;
+			break;
+		case TypeIds.Int2Short :
+		case TypeIds.Char2Short :
+			methodName = ConstantPool.isIntToShortExact;
+			signature = ConstantPool.isIntToShortExactSignature;
+			typeID = TypeIds.T_short;
+			break;
+		case TypeIds.Int2Char :
+		case TypeIds.Short2Char :
+		case TypeIds.Byte2Char:
+			methodName = ConstantPool.isIntToCharExact;
+			signature = ConstantPool.isIntToCharExactSignature;
+			typeID = TypeIds.T_char;
+			break;
+		default :
+			return; // should not occur
+	}
+	char[] declaringClass = ConstantPool.JAVA_LANG_RUNTIME_EXACTCONVERSIONSSUPPORT;
+	invoke(
+			Opcodes.OPC_invokestatic,
+			receiverAndArgsSize, // receiverAndArgsSize
+			returnTypeSize, // return type size
+			declaringClass,
+			methodName,
+			signature,
+			typeID,
+			TypeBinding.BOOLEAN);
 }
 
 public void invokeThrowableToString() {
@@ -5613,30 +5419,6 @@ public void ixor() {
 	}
 	this.position++;
 	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_ixor;
-}
-
-final public void jsr(BranchLabel lbl) {
-	if (this.wideMode) {
-		jsr_w(lbl);
-		return;
-	}
-	this.countLabels = 0;
-	if (this.classFileOffset >= this.bCodeStream.length) {
-		resizeByteArray();
-	}
-	this.position++;
-	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_jsr;
-	lbl.branch();
-}
-
-final public void jsr_w(BranchLabel lbl) {
-	this.countLabels = 0;
-	if (this.classFileOffset >= this.bCodeStream.length) {
-		resizeByteArray();
-	}
-	this.position++;
-	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_jsr_w;
-	lbl.branchWide();
 }
 
 public void l2d() {
@@ -6246,11 +6028,11 @@ public void lookupswitch(CaseLabel defaultLabel, int[] keys, int[] sortedIndexes
 		this.position++;
 		this.bCodeStream[this.classFileOffset++] = 0;
 	}
-	defaultLabel.branch();
+	defaultLabel.branchWide();
 	writeSignedWord(length);
 	for (int i = 0; i < length; i++) {
 		writeSignedWord(keys[sortedIndexes[i]]);
-		casesLabel[sortedIndexes[i]].branch();
+		casesLabel[sortedIndexes[i]].branchWide();
 	}
 	this.lastAbruptCompletion = this.position; // multiway goto, with no fall through
 }
@@ -6635,7 +6417,6 @@ public void newNoClassDefFoundError() {
 }
 
 public void newStringContatenation() {
-	// new: java.lang.StringBuffer
 	// new: java.lang.StringBuilder
 	this.countLabels = 0;
 	this.stackDepth++;
@@ -6648,11 +6429,7 @@ public void newStringContatenation() {
 	}
 	this.position++;
 	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_new;
-	if (this.targetLevel >= ClassFileConstants.JDK1_5) {
-		writeUnsignedShort(this.constantPool.literalIndexForType(ConstantPool.JavaLangStringBuilderConstantPoolName));
-	} else {
-		writeUnsignedShort(this.constantPool.literalIndexForType(ConstantPool.JavaLangStringBufferConstantPoolName));
-	}
+	writeUnsignedShort(this.constantPool.literalIndexForType(ConstantPool.JavaLangStringBuilderConstantPoolName));
 }
 
 public void newWrapperFor(int typeID) {
@@ -6736,6 +6513,13 @@ public void optimizeBranch(int oldPosition, BranchLabel lbl) {
 	}
 }
 
+public void pop(TypeBinding type) {
+	if (TypeIds.getCategory(type.id) == 2)
+		pop2();
+	else
+		pop();
+}
+
 public void pop() {
 	this.countLabels = 0;
 	this.stackDepth--;
@@ -6773,10 +6557,6 @@ public void pushOnStack(TypeBinding binding) {
 }
 
 public void record(LocalVariableBinding local) {
-	if ((this.generateAttributes & (ClassFileConstants.ATTR_VARS
-			| ClassFileConstants.ATTR_STACK_MAP_TABLE
-			| ClassFileConstants.ATTR_STACK_MAP)) == 0)
-		return;
 	if (this.allLocalsCounter == this.locals.length) {
 		// resize the collection
 		System.arraycopy(this.locals, 0, this.locals = new LocalVariableBinding[this.allLocalsCounter + LOCALS_INCREMENT], 0, this.allLocalsCounter);
@@ -6944,10 +6724,6 @@ public void registerExceptionHandler(ExceptionLabel anExceptionLabel) {
 public void removeNotDefinitelyAssignedVariables(Scope scope, int initStateIndex) {
 	// given some flow info, make sure we did not loose some variables initialization
 	// if this happens, then we must update their pc entries to reflect it in debug attributes
-	if ((this.generateAttributes & (ClassFileConstants.ATTR_VARS
-			| ClassFileConstants.ATTR_STACK_MAP_TABLE
-			| ClassFileConstants.ATTR_STACK_MAP)) == 0)
-		return;
 	for (int i = 0; i < this.visibleLocalsCount; i++) {
 		LocalVariableBinding localBinding = this.visibleLocals[i];
 		if (localBinding != null && !isDefinitelyAssigned(scope, initStateIndex, localBinding) && localBinding.initializationCount > 0) {
@@ -7018,13 +6794,7 @@ public void reset(AbstractMethodDeclaration referenceMethod, ClassFile targetCla
 }
 
 private OperandStack createOperandStack(CompilerOptions compilerOptions) {
-	if ((this.generateAttributes & (ClassFileConstants.ATTR_VARS
-			| ClassFileConstants.ATTR_STACK_MAP_TABLE
-			| ClassFileConstants.ATTR_STACK_MAP)) == 0) {
-		return new OperandStack.NullStack();
-	}
-
-	return this.targetLevel >= ClassFileConstants.JDK1_6 && JavaFeature.SWITCH_EXPRESSIONS.isSupported(compilerOptions.sourceLevel, compilerOptions.enablePreviewFeatures) ?
+	return JavaFeature.SWITCH_EXPRESSIONS.isSupported(compilerOptions.sourceLevel, compilerOptions.enablePreviewFeatures) ?
 										new OperandStack(this.classFile) : new OperandStack.NullStack();
 }
 public void reset(LambdaExpression lambda, ClassFile targetClassFile) {
@@ -7095,26 +6865,6 @@ private final void resizeByteArray() {
 		requiredSize = this.classFileOffset + length;
 	}
 	System.arraycopy(this.bCodeStream, 0, this.bCodeStream = new byte[requiredSize], 0, length);
-}
-
-final public void ret(int index) {
-	this.countLabels = 0;
-	if (index > 255) { // Widen
-		if (this.classFileOffset + 3 >= this.bCodeStream.length) {
-			resizeByteArray();
-		}
-		this.position += 2;
-		this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_wide;
-		this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_ret;
-		writeUnsignedShort(index);
-	} else { // Don't Widen
-		if (this.classFileOffset + 1 >= this.bCodeStream.length) {
-			resizeByteArray();
-		}
-		this.position += 2;
-		this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_ret;
-		this.bCodeStream[this.classFileOffset++] = (byte) index;
-	}
 }
 
 public void return_() {
@@ -7408,8 +7158,7 @@ public void swap() {
 	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_swap;
 }
 
-public void tableswitch(CaseLabel defaultLabel, int low, int high, int[] keys,
-		int[] sortedIndexes, int[] mapping, CaseLabel[] casesLabel) {
+public void tableswitch(CaseLabel defaultLabel, int low, int high, int[] keys, int[] sortedIndexes, CaseLabel[] casesLabel) {
 	this.countLabels = 0;
 	this.stackDepth--;
 	this.operandStack.pop(TypeBinding.INT);
@@ -7431,7 +7180,7 @@ public void tableswitch(CaseLabel defaultLabel, int low, int high, int[] keys,
 		this.position++;
 		this.bCodeStream[this.classFileOffset++] = 0;
 	}
-	defaultLabel.branch();
+	defaultLabel.branchWide();
 	writeSignedWord(low);
 	writeSignedWord(high);
 	int i = low, j = 0;
@@ -7442,11 +7191,11 @@ public void tableswitch(CaseLabel defaultLabel, int low, int high, int[] keys,
 		int index = sortedIndexes[j];
 		int key = keys[index];
 		if (key == i) {
-			casesLabel[mapping[index]].branch();
+			casesLabel[index].branchWide();
 			j++;
 			if (i == high) break; // if high is maxint, then avoids wrapping to minint.
 		} else {
-			defaultLabel.branch();
+			defaultLabel.branchWide();
 		}
 		i++;
 	}
@@ -7572,11 +7321,6 @@ public TypeBinding retrieveLocalType(int currentPC, int resolvedPosition) {
 
 	if (this.operandStack instanceof OperandStack.NullStack)
 		return null;
-
-	if ((this.generateAttributes & (ClassFileConstants.ATTR_VARS
-			| ClassFileConstants.ATTR_STACK_MAP_TABLE
-			| ClassFileConstants.ATTR_STACK_MAP)) == 0)
-		return null; // can't retrieve what we didn't record.
 
 	for (int i = this.allLocalsCounter  - 1 ; i >= 0; i--) {
 		LocalVariableBinding localVariable = this.locals[i];

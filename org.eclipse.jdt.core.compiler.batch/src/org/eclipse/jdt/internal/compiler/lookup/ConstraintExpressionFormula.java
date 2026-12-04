@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2013, 2022 GK Software AG.
+ * Copyright (c) 2013, 2025 GK Software AG.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -16,22 +16,13 @@
 package org.eclipse.jdt.internal.compiler.lookup;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
-
-import org.eclipse.jdt.internal.compiler.ast.Argument;
-import org.eclipse.jdt.internal.compiler.ast.ConditionalExpression;
-import org.eclipse.jdt.internal.compiler.ast.Expression;
-import org.eclipse.jdt.internal.compiler.ast.ExpressionContext;
-import org.eclipse.jdt.internal.compiler.ast.Invocation;
-import org.eclipse.jdt.internal.compiler.ast.LambdaExpression;
-import org.eclipse.jdt.internal.compiler.ast.MessageSend;
-import org.eclipse.jdt.internal.compiler.ast.ReferenceExpression;
-import org.eclipse.jdt.internal.compiler.ast.SwitchExpression;
-import org.eclipse.jdt.internal.compiler.ast.Wildcard;
+import org.eclipse.jdt.internal.compiler.ast.*;
 import org.eclipse.jdt.internal.compiler.lookup.InferenceContext18.SuspendedInferenceRecord;
 
 /**
@@ -46,6 +37,8 @@ class ConstraintExpressionFormula extends ConstraintFormula {
 	// this flag contributes to the workaround controlled by InferenceContext18.ARGUMENT_CONSTRAINTS_ARE_SOFT:
 	boolean isSoft;
 
+	boolean isInvocationArgument;
+
 	ConstraintExpressionFormula(Expression expression, TypeBinding type, int relation) {
 		this.left = expression;
 		this.right = type;
@@ -57,8 +50,18 @@ class ConstraintExpressionFormula extends ConstraintFormula {
 		this.isSoft = isSoft;
 	}
 
+	private ConstraintExpressionFormula resultFormula(Expression result) {
+		ConstraintExpressionFormula formula = new ConstraintExpressionFormula(result, this.right, this.relation, this.isSoft);
+		formula.isInvocationArgument = this.isInvocationArgument;
+		return formula;
+	}
+
 	@Override
 	public Object reduce(InferenceContext18 inferenceContext) throws InferenceFailureException {
+		if ((this.right.tagBits & TagBits.HasMissingType) != 0) {
+			inferenceContext.missingType = this.right;
+			return TRUE;
+		}
 
 		if (this.relation == POTENTIALLY_COMPATIBLE) {
 			/* 15.12.2.1: ... The definition of potential applicability goes beyond a basic arity check to also take into account the presence and "shape" of functional interface
@@ -78,6 +81,12 @@ class ConstraintExpressionFormula extends ConstraintFormula {
 				}
 				return TRUE;
 			}
+			// NON-JLS: see Expression.invocationArgumentType(), https://bugs.openjdk.org/browse/JDK-8016207
+			if (this.isInvocationArgument && !canBePolyExpression(this.left) && this.left.resolvedType != null) {
+				TypeBinding captured = this.left.invocationArgumentType(this.left.resolvedType, this.right, inferenceContext.scope);
+				if (TypeBinding.notEquals(captured, this.left.resolvedType) && captured.isCompatibleWith(this.right, inferenceContext.scope))
+					return TRUE;
+			}
 			return FALSE;
 		}
 		if (!canBePolyExpression(this.left)) {
@@ -87,7 +96,13 @@ class ConstraintExpressionFormula extends ConstraintFormula {
 					return null; // nothing valuable to infer from this
 				return FALSE;
 			}
-			return ConstraintTypeFormula.create(exprType, this.right, COMPATIBLE, this.isSoft);
+			// NON-JLS: see Expression.invocationArgumentType(), https://bugs.openjdk.org/browse/JDK-8016207
+			if (this.isInvocationArgument)
+				exprType = this.left.invocationArgumentType(exprType, this.right, inferenceContext.scope);
+			ConstraintTypeFormula formula = ConstraintTypeFormula.create(exprType, this.right, COMPATIBLE, this.isSoft);
+			if (this.isInvocationArgument && formula != FALSE && (exprType.tagBits & TagBits.HasDirectWildcard) == 0)
+				formula.fromInvocationArgument = true;
+			return formula;
 		} else {
 			// shapes of poly expressions (18.2.1)
 			// - parenthesized expression : these are transparent in our AST
@@ -138,9 +153,16 @@ class ConstraintExpressionFormula extends ConstraintFormula {
 						inferenceContext.inferenceKind = inferenceContext.getInferenceKind(previousMethod, argumentTypes);
 						boolean isDiamond = method.isConstructor() && this.left.isPolyExpression(method);
 						inferInvocationApplicability(inferenceContext, method, argumentTypes, isDiamond, inferenceContext.inferenceKind);
+						try {
+							CapturingContext.enter(invocation.sourceStart(), invocation.sourceEnd(), inferenceContext.scope);
+							if (!inferenceContext.reduce())
+								return FALSE;
+						} finally {
+							CapturingContext.leave();
+						}
 						// b2 has been lifted, inferring poly invocation type amounts to lifting b3.
 					}
-					if (!inferenceContext.computeB3(invocation, this.right, method))
+					if (!inferenceContext.computeB3(invocation, this.right, method, false))
 						return FALSE;
 					return null; // already incorporated
 				} finally {
@@ -149,15 +171,14 @@ class ConstraintExpressionFormula extends ConstraintFormula {
 			} else if (this.left instanceof ConditionalExpression) {
 				ConditionalExpression conditional = (ConditionalExpression) this.left;
 				return new ConstraintFormula[] {
-					new ConstraintExpressionFormula(conditional.valueIfTrue, this.right, this.relation, this.isSoft),
-					new ConstraintExpressionFormula(conditional.valueIfFalse, this.right, this.relation, this.isSoft)
+					resultFormula(conditional.valueIfTrue),
+					resultFormula(conditional.valueIfFalse)
 				};
-			}  else if (this.left instanceof SwitchExpression) {
-				SwitchExpression se = (SwitchExpression) this.left;
-				ConstraintFormula[] cfs = new ConstraintFormula[se.resultExpressions.size()];
+			}  else if (this.left instanceof SwitchExpression se) {
+				ConstraintFormula[] cfs = new ConstraintFormula[se.resultExpressions().size()];
 				int i = 0;
-				for (Expression re : se.resultExpressions) {
-					cfs[i++] = new ConstraintExpressionFormula(re, this.right, this.relation, this.isSoft);
+				for (Expression re : se.resultExpressions()) {
+					cfs[i++] = resultFormula(re);
 				}
 				return cfs;
 			} else if (this.left instanceof LambdaExpression) {
@@ -185,7 +206,7 @@ class ConstraintExpressionFormula extends ConstraintFormula {
 					for (TypeBinding parameter : parameters)
 						if (!parameter.isProperType(true))
 							return FALSE;
-				lambda = lambda.resolveExpressionExpecting(t, inferenceContext.scope, inferenceContext);
+				lambda = lambda.resolveExpressionExpecting(t, inferenceContext.scope);
 				if (lambda == null)
 					return FALSE; // not strictly unreduceable, but proceeding with TRUE would likely produce secondary errors
 				if (functionType.returnType == TypeBinding.VOID) {
@@ -268,7 +289,7 @@ class ConstraintExpressionFormula extends ConstraintFormula {
 		if (functionType == null)
 			return FALSE;
 		// potentially-applicable method for the method reference when targeting T (15.13.1),
-		reference = reference.resolveExpressionExpecting(t, inferenceContext.scope, inferenceContext);
+		reference = reference.resolveExpressionExpecting(t, inferenceContext.scope);
 		MethodBinding potentiallyApplicable = reference != null ? reference.binding : null;
 		if (potentiallyApplicable == null)
 			return FALSE;
@@ -318,6 +339,9 @@ class ConstraintExpressionFormula extends ConstraintFormula {
 				} else {
 					argumentTypes = functionType.parameters;
 				}
+				if (reference.receiverPrecedesParameters) {
+					argumentTypes = Arrays.copyOfRange(argumentTypes, 1, argumentTypes.length);
+				}
 				SuspendedInferenceRecord prevInvocation = inferenceContext.enterPolyInvocation(reference, reference.createPseudoExpressions(argumentTypes));
 
 				// Invocation Applicability Inference: 18.5.1 & Invocation Type Inference: 18.5.2
@@ -328,7 +352,7 @@ class ConstraintExpressionFormula extends ConstraintFormula {
 						innerContext.pushBoundsTo(inferenceContext);
 					int innerInferenceKind = determineInferenceKind(compileTimeDecl, argumentTypes, innerContext);
 					inferInvocationApplicability(inferenceContext, original, argumentTypes, original.isConstructor()/*mimic a diamond?*/, innerInferenceKind);
-					if (!inferenceContext.computeB3(reference, r, original))
+					if (!inferenceContext.computeB3(reference, r, original, false))
 						return FALSE;
 					return null; // already incorporated
 				} catch (InferenceFailureException e) {
@@ -428,6 +452,7 @@ class ConstraintExpressionFormula extends ConstraintFormula {
 				ParameterizedTypeBinding gbeta = inferenceContext.environment.createParameterizedType(
 						parameterizedType.genericType(), betas, parameterizedType.enclosingType(), parameterizedType.getTypeAnnotations());
 				inferenceContext.currentBounds.captures.put(gbeta, parameterizedType); // established: both types have nonnull arguments
+				inferenceContext.currentBounds.allCaptures.put(gbeta, parameterizedType); // established: both types have nonnull arguments
 				if (InferenceContext18.SHOULD_WORKAROUND_BUG_JDK_8054721) {
 					for (int i = 0, length = arguments.length; i < length; i++) {
 						if (arguments[i].isWildcard()) {
@@ -518,7 +543,7 @@ class ConstraintExpressionFormula extends ConstraintFormula {
 				if (sam.returnType != TypeBinding.VOID) {
 					// ii)
 					final TypeBinding r = sam.returnType;
-					LambdaExpression resolved = lambda.resolveExpressionExpecting(this.right, context.scope, context);
+					LambdaExpression resolved = lambda.resolveExpressionExpecting(this.right, context.scope);
 					Expression[] resultExpressions = resolved != null ? resolved.resultExpressions() : null;
 					for (int i = 0, length = resultExpressions == null ? 0 : resultExpressions.length; i < length; i++) {
 						variables.addAll(new ConstraintExpressionFormula(resultExpressions[i], r, COMPATIBLE).inputVariables(context));
@@ -545,10 +570,9 @@ class ConstraintExpressionFormula extends ConstraintFormula {
 			variables.addAll(new ConstraintExpressionFormula(expr.valueIfTrue, this.right, COMPATIBLE).inputVariables(context));
 			variables.addAll(new ConstraintExpressionFormula(expr.valueIfFalse, this.right, COMPATIBLE).inputVariables(context));
 			return variables;
-		} else if (this.left instanceof SwitchExpression && this.left.isPolyExpression()) {
-			SwitchExpression expr = (SwitchExpression) this.left;
+		} else if (this.left instanceof SwitchExpression se && se.isPolyExpression()) {
 			Set<InferenceVariable> variables = new LinkedHashSet<>();
-			for (Expression re : expr.resultExpressions) {
+			for (Expression re : se.resultExpressions()) {
 				variables.addAll(new ConstraintExpressionFormula(re, this.right, COMPATIBLE).inputVariables(context));
 			}
 			return variables;

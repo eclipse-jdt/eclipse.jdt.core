@@ -20,23 +20,7 @@ import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
-import org.eclipse.jdt.core.dom.AST;
-import org.eclipse.jdt.core.dom.ASTNode;
-import org.eclipse.jdt.core.dom.ASTParser;
-import org.eclipse.jdt.core.dom.AbstractTypeDeclaration;
-import org.eclipse.jdt.core.dom.Block;
-import org.eclipse.jdt.core.dom.BodyDeclaration;
-import org.eclipse.jdt.core.dom.CompilationUnit;
-import org.eclipse.jdt.core.dom.EitherOrMultiPattern;
-import org.eclipse.jdt.core.dom.Expression;
-import org.eclipse.jdt.core.dom.GuardedPattern;
-import org.eclipse.jdt.core.dom.IBinding;
-import org.eclipse.jdt.core.dom.IMethodBinding;
-import org.eclipse.jdt.core.dom.ITypeBinding;
-import org.eclipse.jdt.core.dom.MethodDeclaration;
-import org.eclipse.jdt.core.dom.Pattern;
-import org.eclipse.jdt.core.dom.SwitchCase;
-import org.eclipse.jdt.core.dom.SwitchStatement;
+import org.eclipse.jdt.core.dom.*;
 
 public class ASTConverterEitherOrMultiPatternTest extends ConverterTestSetup {
 	ICompilationUnit workingCopy;
@@ -45,13 +29,9 @@ public class ASTConverterEitherOrMultiPatternTest extends ConverterTestSetup {
 		super.setUpSuite();
 		this.ast = AST.newAST(getASTLatest(), true);
 		this.currentProject = getJavaProject("Converter_22");
-		if (this.ast.apiLevel() == AST.JLS22) {
-			this.currentProject.setOption(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_22);
-			this.currentProject.setOption(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_22);
-			this.currentProject.setOption(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, JavaCore.VERSION_22);
-			this.currentProject.setOption(JavaCore.COMPILER_PB_ENABLE_PREVIEW_FEATURES, JavaCore.ENABLED);
-			this.currentProject.setOption(JavaCore.COMPILER_PB_REPORT_PREVIEW_FEATURES, JavaCore.IGNORE);
-		}
+		this.currentProject.setOption(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_22);
+		this.currentProject.setOption(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_22);
+		this.currentProject.setOption(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, JavaCore.VERSION_22);
 	}
 
 	public ASTConverterEitherOrMultiPatternTest(String name) {
@@ -348,4 +328,214 @@ public class ASTConverterEitherOrMultiPatternTest extends ConverterTestSetup {
 		methodBinding= ((ITypeBinding) bindings[0]).getDeclaredMethods()[1];
 		assertEquals("method name", "main", methodBinding.getName());
 	}
+
+	//https://github.com/eclipse-jdt/eclipse.jdt.core/issues/2623
+	public void test005() throws JavaModelException {
+		if (!isJRE22) {
+			printJREError();
+			return;
+		}
+		String contents = """
+				public class X {
+				public static void main(String Args[]) {
+					Object object = null;
+					if (object instanceof Path(Pos(int x1, int y1), _)) {
+							System.out.println("object is a path starting at xa = " + x1 + ", ya = " + y1 + " %n");
+						}
+					}
+				}
+				record Pos(int x, int y) {}
+				record Path(Pos p1, Pos p2) {}
+				""";
+		this.workingCopy = getWorkingCopy("/Converter_22/src/X.java", true/*resolve*/);
+		ASTNode node = buildAST(contents, this.workingCopy);
+		assertEquals("Wrong type of statement", ASTNode.COMPILATION_UNIT, node.getNodeType());
+		CompilationUnit compilationUnit = (CompilationUnit) node;
+
+		BodyDeclaration bodyDeclaration = (BodyDeclaration) getASTNode(compilationUnit, 0, 0);
+		MethodDeclaration methodDeclaration = (MethodDeclaration) bodyDeclaration;
+		Block block = methodDeclaration.getBody();
+		assertEquals("statements size", block.statements().size(), 2);
+
+		IfStatement ifStatement = (IfStatement) block.statements().get(1);
+		PatternInstanceofExpression expression = (PatternInstanceofExpression) ifStatement.getExpression();
+		RecordPattern recordPattern = (RecordPattern) expression.getPattern();
+		TypePattern typePattern = (TypePattern) recordPattern.patterns().get(1);
+
+		assertEquals("pattern variable name", typePattern.getPatternVariable2().getName().getFullyQualifiedName(), "_");
+		assertEquals("VariableDeclarationFragment type", typePattern.getPatternVariable2().getNodeType(), ASTNode.VARIABLE_DECLARATION_FRAGMENT);
+	}
+
+	//https://github.com/eclipse-jdt/eclipse.jdt.core/issues/2623
+	public void test006() throws JavaModelException {
+		if (!isJRE22) {
+			printJREError();
+			return;
+		}
+		String contents = """
+				public class X {
+					public static void main(Object object) {
+						if (object instanceof Path(Pos(int x1, int y1),Pos _)) {
+								System.out.println("object is a path starting at xa = " + x1 + ", ya = " + y1 + " %n");
+						}
+					}
+				}
+			record Pos(int x, int y) {}
+			record Path(Pos p1, Pos p2) {}
+				""";
+		this.workingCopy = getWorkingCopy("/Converter_22/src/X.java", true/*resolve*/);
+		ASTNode node = buildAST(contents, this.workingCopy);
+		assertEquals("Wrong type of statement", ASTNode.COMPILATION_UNIT, node.getNodeType());
+		CompilationUnit compilationUnit = (CompilationUnit) node;
+
+		BodyDeclaration bodyDeclaration = (BodyDeclaration) getASTNode(compilationUnit, 0, 0);
+		MethodDeclaration methodDeclaration = (MethodDeclaration) bodyDeclaration;
+		Block block = methodDeclaration.getBody();
+		assertEquals("statements size", block.statements().size(), 1);
+
+		IfStatement ifStatement = (IfStatement) block.statements().get(0);
+		PatternInstanceofExpression expression = (PatternInstanceofExpression) ifStatement.getExpression();
+		RecordPattern recordPattern = (RecordPattern) expression.getPattern();
+		TypePattern typePattern = (TypePattern) recordPattern.patterns().get(1);
+
+		assertEquals("SingleVariableDeclaration type", typePattern.getPatternVariable2().getNodeType(), ASTNode.SINGLE_VARIABLE_DECLARATION);
+		assertEquals("pattern variable name", ((SingleVariableDeclaration) typePattern.getPatternVariable2()).getType().toString(), "Pos");
+	}
+
+	//https://github.com/eclipse-jdt/eclipse.jdt.core/issues/2741
+	public void test007() throws JavaModelException {
+		if (!isJRE22) {
+			printJREError();
+			return;
+		}
+		String contents = """
+				public class X {
+				    protected String getString(Number number) {
+				        if (number instanceof Long n) {
+				            return n.toString();
+				        }
+				        if (number instanceof Float n) {
+				            return n.toString();
+				        }
+				        if (number instanceof Double n) {
+				            return n.toString();
+				        }
+				        return null;
+				    }
+				}
+				""";
+
+		this.workingCopy = getWorkingCopy("/Converter_22/src/X.java", true/*resolve*/);
+		ASTNode node = buildAST(contents, this.workingCopy);
+		assertEquals("Wrong type of statement", ASTNode.COMPILATION_UNIT, node.getNodeType());
+		CompilationUnit compilationUnit = (CompilationUnit) node;
+
+		BodyDeclaration bodyDeclaration = (BodyDeclaration) getASTNode(compilationUnit, 0, 0);
+		MethodDeclaration methodDeclaration = (MethodDeclaration) bodyDeclaration;
+		Block block = methodDeclaration.getBody();
+		assertEquals("statements size", block.statements().size(), 4);
+		IfStatement ifStatement = (IfStatement) block.statements().get(0);
+		PatternInstanceofExpression expression = (PatternInstanceofExpression) ifStatement.getExpression();
+		TypePattern typePattern = (TypePattern) expression.getPattern();
+		assertEquals("SingleVariableDeclaration type", typePattern.getPatternVariable2().getNodeType(), ASTNode.SINGLE_VARIABLE_DECLARATION);
+		assertEquals("pattern variable name", ((SingleVariableDeclaration) typePattern.getPatternVariable2()).getType().toString(), "Long");
+	}
+
+	//SingleVariableDeclaration with name and type
+	public void testNaiveASTFlattnerSync_a() throws JavaModelException {
+		String contents = """
+					public class X {
+	                    public static void main(Object object) {
+	                        if (object instanceof Pos(int x1, int y1)) {
+	                            System.out.println("object is a path starting at x = "+x1 + " , y = "+ y1 +"%n");
+	                        }
+	                    }
+	                }
+	                record Pos(int x, int y) {}
+				""";
+		this.workingCopy = getWorkingCopy("/Converter_21/src/X.java", true/*resolve*/);
+		ASTNode node = buildAST(contents, this.workingCopy);
+		assertEquals("Wrong type of statement", ASTNode.COMPILATION_UNIT, node.getNodeType());
+		CompilationUnit cu = (CompilationUnit) node;
+
+		TypeDeclaration typedeclaration =  (TypeDeclaration) cu.types().get(0);
+		MethodDeclaration methodDeclaration = (MethodDeclaration) typedeclaration.bodyDeclarations().get(0);
+		Block block = methodDeclaration.getBody();
+		List<ASTNode> statements = block.statements();
+		IfStatement ifStatement = (IfStatement) statements.get(0);
+		PatternInstanceofExpression expression = (PatternInstanceofExpression) ifStatement.getExpression();
+		RecordPattern rp = (RecordPattern) expression.getPattern();
+		List<Pattern> patterns = rp.patterns();
+		TypePattern secondPattern = (TypePattern) patterns.get(1);
+		SingleVariableDeclaration svd = secondPattern.getPatternVariable();
+		assertEquals("SingleVariableDeclaration type", svd.getNodeType(), ASTNode.SINGLE_VARIABLE_DECLARATION);
+		assertEquals("SimpleType", svd.getType().getNodeType(), ASTNode.PRIMITIVE_TYPE);
+		assertEquals("SimpleName", svd.getName().getNodeType(), ASTNode.SIMPLE_NAME);
+	}
+
+	//SingleVariableDeclaration with Type and name as _
+	public void testNaiveASTFlattnerSync_b() throws JavaModelException {
+		String contents = """
+					public class X {
+	                    public static void main(Object object) {
+	                        if (object instanceof Pos(int x1, int _)) {
+	                            System.out.println("object is a path starting at x = "+x1);
+	                        }
+	                    }
+	                }
+	                record Pos(int x, int y) {}
+				""";
+		this.workingCopy = getWorkingCopy("/Converter_23/src/X.java", true/*resolve*/);
+		ASTNode node = buildAST(contents, this.workingCopy);
+		assertEquals("Wrong type of statement", ASTNode.COMPILATION_UNIT, node.getNodeType());
+		CompilationUnit cu = (CompilationUnit) node;
+
+		TypeDeclaration typedeclaration =  (TypeDeclaration) cu.types().get(0);
+		MethodDeclaration methodDeclaration = (MethodDeclaration) typedeclaration.bodyDeclarations().get(0);
+		Block block = methodDeclaration.getBody();
+		List<ASTNode> statements = block.statements();
+		IfStatement ifStatement = (IfStatement) statements.get(0);
+		PatternInstanceofExpression expression = (PatternInstanceofExpression) ifStatement.getExpression();
+		RecordPattern rp = (RecordPattern) expression.getPattern();
+		List<Pattern> patterns = rp.patterns();
+		TypePattern secondPattern = (TypePattern) patterns.get(1);
+		SingleVariableDeclaration svd = (SingleVariableDeclaration) secondPattern.getPatternVariable2();
+		assertEquals("SingleVariableDeclaration type", svd.getNodeType(), ASTNode.SINGLE_VARIABLE_DECLARATION);
+		assertEquals("SimpleType", svd.getType().getNodeType(), ASTNode.PRIMITIVE_TYPE);
+		assertEquals("SimpleName", svd.getName().getNodeType(), ASTNode.SIMPLE_NAME);
+	}
+
+	//VariableDeclarationFragment
+	public void testNaiveASTFlattnerSync_c() throws JavaModelException {
+		String contents = """
+					public class X {
+	                    public static void main(Object object) {
+	                        if (object instanceof Pos(int x1, _)) {
+	                            System.out.println("object is a path starting at x = "+x1);
+	                        }
+	                    }
+	                }
+	                record Pos(int x, int y) {}
+				""";
+		this.workingCopy = getWorkingCopy("/Converter_23/src/X.java", true/*resolve*/);
+		ASTNode node = buildAST(contents, this.workingCopy);
+		assertEquals("Wrong type of statement", ASTNode.COMPILATION_UNIT, node.getNodeType());
+		CompilationUnit cu = (CompilationUnit) node;
+
+		TypeDeclaration typedeclaration =  (TypeDeclaration) cu.types().get(0);
+		MethodDeclaration methodDeclaration = (MethodDeclaration) typedeclaration.bodyDeclarations().get(0);
+		Block block = methodDeclaration.getBody();
+		List<ASTNode> statements = block.statements();
+		IfStatement ifStatement = (IfStatement) statements.get(0);
+		PatternInstanceofExpression expression = (PatternInstanceofExpression) ifStatement.getExpression();
+		RecordPattern rp = (RecordPattern) expression.getPattern();
+		List<Pattern> patterns = rp.patterns();
+		TypePattern secondPattern = (TypePattern) patterns.get(1);
+		VariableDeclarationFragment vdf = (VariableDeclarationFragment) secondPattern.getPatternVariable2();
+
+		assertEquals("SingleVariableDeclaration type", vdf.getNodeType(), ASTNode.VARIABLE_DECLARATION_FRAGMENT);
+		assertEquals("SimpleName", vdf.getName().getNodeType(), ASTNode.SIMPLE_NAME);
+	}
+
+
 }

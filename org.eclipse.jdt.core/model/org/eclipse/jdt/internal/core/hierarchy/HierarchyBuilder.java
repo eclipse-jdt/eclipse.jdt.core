@@ -17,12 +17,12 @@ import static org.eclipse.jdt.internal.core.JavaModelManager.trace;
 
 import java.util.HashMap;
 import java.util.Map;
-
 import org.eclipse.core.resources.IFile;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.OperationCanceledException;
+import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.IOrdinaryClassFile;
 import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.JavaModelException;
@@ -46,7 +46,6 @@ import org.eclipse.jdt.internal.core.util.DeduplicationUtil;
 import org.eclipse.jdt.internal.core.util.ResourceCompilationUnit;
 import org.eclipse.jdt.internal.core.util.Util;
 
-@SuppressWarnings({"rawtypes", "unchecked"})
 public abstract class HierarchyBuilder {
 	/**
 	 * The hierarchy being built.
@@ -67,7 +66,7 @@ public abstract class HierarchyBuilder {
 	 * for the types in the region (in other words, it contains
 	 * no supertypes outside the region).
 	 */
-	protected Map infoToHandle;
+	protected Map<IGenericType, IJavaElement> infoToHandle;
 	/*
 	 * The dot-separated fully qualified name of the focus type, or null of none.
 	 */
@@ -95,7 +94,8 @@ public abstract class HierarchyBuilder {
 			unitsToLookInside = workingCopies;
 		}
 		if (project != null) {
-			SearchableEnvironment searchableEnvironment = project.newSearchableNameEnvironment(unitsToLookInside);
+			int release = JavaProject.getRelease(focusType);
+			SearchableEnvironment searchableEnvironment = project.newSearchableNameEnvironment(unitsToLookInside, false, release);
 			this.nameLookup = searchableEnvironment.nameLookup;
 			this.hierarchyResolver =
 				new HierarchyResolver(
@@ -104,7 +104,7 @@ public abstract class HierarchyBuilder {
 					this,
 					new DefaultProblemFactory());
 		}
-		this.infoToHandle = new HashMap(5);
+		this.infoToHandle = new HashMap<>(5);
 		this.focusQualifiedName = focusType == null ? null : focusType.getFullyQualifiedName();
 	}
 

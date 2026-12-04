@@ -33,9 +33,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.ZipException;
-
 import javax.tools.JavaFileObject;
-
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileReader;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFormatException;
 import org.eclipse.jdt.internal.compiler.tool.ModuleLocationHandler.ModuleLocationWrapper;
@@ -67,7 +65,7 @@ public class JrtFileSystem extends Archive {
 			@Override
 			public FileVisitResult visitModule(Path path, String name) throws IOException {
 				JrtFileSystem.this.modulePathMap.put(name, path);
-				return FileVisitResult.CONTINUE;
+				return FileVisitResult.SKIP_SUBTREE;
 			}
 		}, JRTUtil.NOTIFY_MODULES);
 	}

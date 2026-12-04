@@ -17,27 +17,23 @@ package org.eclipse.jdt.internal.core;
 import static org.eclipse.jdt.internal.core.JavaModelManager.trace;
 
 import java.io.File;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
-
-import org.eclipse.core.resources.*;
+import org.eclipse.core.resources.IResource;
+import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.IProgressMonitor;
-import org.eclipse.jdt.core.IClasspathEntry;
-import org.eclipse.jdt.core.ICompilationUnit;
-import org.eclipse.jdt.core.IField;
-import org.eclipse.jdt.core.IInitializer;
-import org.eclipse.jdt.core.IJavaElement;
-import org.eclipse.jdt.core.IJavaProject;
-import org.eclipse.jdt.core.IMethod;
-import org.eclipse.jdt.core.IModuleDescription;
-import org.eclipse.jdt.core.IOrdinaryClassFile;
-import org.eclipse.jdt.core.IPackageFragment;
-import org.eclipse.jdt.core.IPackageFragmentRoot;
-import org.eclipse.jdt.core.IType;
-import org.eclipse.jdt.core.JavaCore;
-import org.eclipse.jdt.core.JavaModelException;
+import org.eclipse.jdt.core.*;
 import org.eclipse.jdt.core.compiler.CharOperation;
+import org.eclipse.jdt.core.compiler.IProblem;
 import org.eclipse.jdt.internal.compiler.ast.ASTNode;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import org.eclipse.jdt.internal.compiler.env.AccessRestriction;
@@ -104,6 +100,14 @@ public class NameLookup implements SuffixConstants {
 			if (this.restriction == null) return true;
 			return otherAnswer.restriction != null
 				&& this.restriction.getProblemId() < otherAnswer.restriction.getProblemId();
+		}
+		/**
+		 * Returns whether the type in this answer is forbidden/non-accessible
+		 * according to access rules.
+		 * See: {@link IProblem#ForbiddenReference}, {@link org.eclipse.jdt.core.IAccessRule#K_NON_ACCESSIBLE}
+		 */
+		public boolean isNonAccessible() {
+			return this.restriction != null && this.restriction.getProblemId() == IProblem.ForbiddenReference;
 		}
 		@Override
 		public String toString() {
@@ -736,7 +740,7 @@ public class NameLookup implements SuffixConstants {
 	 * It means that secondary types may be not found under certain circumstances...
 	 * @see "https://bugs.eclipse.org/bugs/show_bug.cgi?id=118789"
 	 */
-	public Answer findType(String typeName, String packageName, boolean partialMatch, int acceptFlags, boolean checkRestrictions, IPackageFragmentRoot[] moduleContext) {
+	public Answer findType(String typeName, String packageName, boolean partialMatch, int acceptFlags, boolean checkRestrictions, IPackageFragmentRoot[] moduleContext, int release) {
 		return findType(typeName,
 			packageName,
 			partialMatch,
@@ -745,7 +749,8 @@ public class NameLookup implements SuffixConstants {
 			false/* do NOT wait for indexes */,
 			checkRestrictions,
 			null,
-			moduleContext);
+			moduleContext,
+			release);
 	}
 
 	/**
@@ -784,7 +789,8 @@ public class NameLookup implements SuffixConstants {
 				waitForIndexes,
 				checkRestrictions,
 				monitor,
-				null); // no module
+				null,// no module
+				JavaProject.NO_RELEASE);
 	}
 	/**
 	 * Find type. Considering secondary types and waiting for indexes depends on given corresponding parameters.
@@ -798,7 +804,8 @@ public class NameLookup implements SuffixConstants {
 			boolean waitForIndexes,
 			boolean checkRestrictions,
 			IProgressMonitor monitor,
-			IPackageFragmentRoot[] moduleContext) {
+			IPackageFragmentRoot[] moduleContext,
+			int release) {
 		if (packageName == null || packageName.length() == 0) {
 			packageName= IPackageFragment.DEFAULT_PACKAGE_NAME;
 		} else if (typeName.length() > 0 && ScannerHelper.isLowerCase(typeName.charAt(0))) {
@@ -810,6 +817,24 @@ public class NameLookup implements SuffixConstants {
 		JavaElementRequestor elementRequestor = new JavaElementRequestor();
 		seekPackageFragments(packageName, false, elementRequestor, moduleContext);
 		IPackageFragment[] packages= elementRequestor.getPackageFragments();
+		if (release > JavaProject.NO_RELEASE) {
+			// if a release is given, then type lookup must work like it does at runtime, that is:
+			// 1) ignore any types from a release-specific folder that is higher than the current release
+			// 2) look for a type in descending order by the versioned folders, so types in a folder with
+			//    higher release are preferred over types from a lower release
+			// 3) if the type is not found in any such versioned folder, look at the default project types
+			packages = Arrays.stream(packages).map(f -> {
+				IJavaElement parent = f.getParent();
+				int packageFragmentRelease = getRelease((IPackageFragmentRoot) parent);
+				if (packageFragmentRelease > release) {
+					return null;
+				}
+				return new PackageFragmentWithRelease(f, packageFragmentRelease);
+			}).filter(Objects::nonNull)
+					.sorted(Comparator.comparingInt(PackageFragmentWithRelease::release).reversed())
+					.map(PackageFragmentWithRelease::fragment)
+					.toArray(IPackageFragment[]::new);
+		}
 
 		// Try to find type in package fragments list
 		IType type = null;
@@ -829,7 +854,7 @@ public class NameLookup implements SuffixConstants {
 					}
 				}
 				Answer answer = new Answer(type, accessRestriction, entry,
-										getModuleDescription(this.rootProject, root, this.rootToModule, this.rootToResolvedEntries::get));
+										getModuleDescription(this.rootProject, root, this.rootToModule, this.rootToResolvedEntries::get, release));
 				if (!answer.ignoreIfBetter()) {
 					if (answer.isBetter(suggestedAnswer))
 						return answer;
@@ -888,6 +913,10 @@ public class NameLookup implements SuffixConstants {
 		return type == null ? null : new Answer(type, null, null);
 	}
 
+	private int getRelease(IPackageFragmentRoot root) {
+		return JavaProject.getRelease(this.rootToResolvedEntries.get(root));
+	}
+
 	public static IModule getModuleDescriptionInfo(IModuleDescription moduleDesc) {
 		if (moduleDesc != null) {
 			try {
@@ -906,7 +935,7 @@ public class NameLookup implements SuffixConstants {
 	}
 
 	/** Internal utility, which is able to answer explicit and automatic modules. */
-	static IModuleDescription getModuleDescription(JavaProject project, IPackageFragmentRoot root, Map<IPackageFragmentRoot,IModuleDescription> cache, Function<IPackageFragmentRoot,IClasspathEntry> rootToEntry) {
+	static IModuleDescription getModuleDescription(JavaProject project, IPackageFragmentRoot root, Map<IPackageFragmentRoot,IModuleDescription> cache, Function<IPackageFragmentRoot,IClasspathEntry> rootToEntry, int release) {
 		IModuleDescription module = cache.get(root);
 		if (module != null)
 			return module != NO_MODULE ? module : null;
@@ -922,7 +951,7 @@ public class NameLookup implements SuffixConstants {
 		}
 		try {
 			if (root.getKind() == IPackageFragmentRoot.K_SOURCE)
-				module = root.getJavaProject().getModuleDescription(); // from any root in this project
+				module = root.getJavaProject().getModuleDescription(release); // from any root in this project
 		} catch (JavaModelException e) {
 			cache.put(root, NO_MODULE);
 			return null;
@@ -947,7 +976,7 @@ public class NameLookup implements SuffixConstants {
 	}
 
 	public IModule getModuleDescriptionInfo(PackageFragmentRoot root) {
-		IModuleDescription desc = getModuleDescription(this.rootProject, root, this.rootToModule, this.rootToResolvedEntries::get);
+		IModuleDescription desc = getModuleDescription(this.rootProject, root, this.rootToModule, this.rootToResolvedEntries::get, JavaProject.NO_RELEASE);
 		if (desc != null) {
 			return getModuleDescriptionInfo(desc);
 		}
@@ -1071,9 +1100,10 @@ public class NameLookup implements SuffixConstants {
 		}
 		return findType(className, packageName, partialMatch, acceptFlags, considerSecondaryTypes, waitForIndexes, checkRestrictions, monitor);
 	}
-	public Answer findModule(char[] moduleName) {
+
+	public Answer findModule(char[] moduleName, int release) {
 		JavaElementRequestor requestor = new JavaElementRequestor();
-		seekModule(moduleName, false, requestor);
+		seekModule(moduleName, false, requestor, release);
 		IModuleDescription[] modules = requestor.getModules();
 		if (modules.length == 0) {
 			try {
@@ -1355,9 +1385,10 @@ public class NameLookup implements SuffixConstants {
 	}
 
 	public void seekModuleReferences(String name, IJavaElementRequestor requestor, IJavaProject javaProject) {
-		seekModule(name.toCharArray(), true /* prefix */, requestor);
+		seekModule(name.toCharArray(), true /* prefix */, requestor, JavaProject.NO_RELEASE);
 	}
-	public void seekModule(char[] name, boolean prefixMatch, IJavaElementRequestor requestor) {
+	@SuppressWarnings("unused")
+	public void seekModule(char[] name, boolean prefixMatch, IJavaElementRequestor requestor, int release) {
 		long start = -1;
 		if (VERBOSE)
 			start = System.currentTimeMillis();
@@ -1380,7 +1411,7 @@ public class NameLookup implements SuffixConstants {
 						continue;
 					}
 				}
-				module = getModuleDescription(this.rootProject, root, this.rootToModule, this.rootToResolvedEntries::get);
+				module = getModuleDescription(this.rootProject, root, this.rootToModule, this.rootToResolvedEntries::get, release);
 				if (module != null && prefixMatcher.matches(name, module.getElementName().toCharArray(), false)) {
 					requestor.acceptModule(module);
 				}
@@ -1783,5 +1814,9 @@ public class NameLookup implements SuffixConstants {
 		trace(" -> seekPackageFragments......................." + this.timeSpentInSeekPackageFragments + "ms");  //$NON-NLS-1$ //$NON-NLS-2$
 		trace(" -> seekPackageFragmentsWithModuleContext......" + this.timeSpentInSeekPackageFragmentsWithModuleContext + "ms");  //$NON-NLS-1$ //$NON-NLS-2$
 		trace(" -> isPackage(pkg,moduleCtx)..................." + this.timeSpentInIsPackageWithModuleContext + "ms");  //$NON-NLS-1$ //$NON-NLS-2$
+	}
+
+	private static final record PackageFragmentWithRelease(IPackageFragment fragment, int release) {
+
 	}
 }

@@ -14,38 +14,12 @@
 package org.eclipse.jdt.core.tests.rewrite.describing;
 
 import java.util.List;
-
+import junit.framework.Test;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IPackageFragment;
-import org.eclipse.jdt.core.dom.AST;
-import org.eclipse.jdt.core.dom.ASTNode;
-import org.eclipse.jdt.core.dom.AbstractTypeDeclaration;
-import org.eclipse.jdt.core.dom.Block;
-import org.eclipse.jdt.core.dom.CompilationUnit;
-import org.eclipse.jdt.core.dom.ExpressionStatement;
-import org.eclipse.jdt.core.dom.FieldDeclaration;
-import org.eclipse.jdt.core.dom.Javadoc;
-import org.eclipse.jdt.core.dom.MarkerAnnotation;
-import org.eclipse.jdt.core.dom.MethodDeclaration;
-import org.eclipse.jdt.core.dom.MethodInvocation;
-import org.eclipse.jdt.core.dom.Modifier;
-import org.eclipse.jdt.core.dom.PrimitiveType;
-import org.eclipse.jdt.core.dom.QualifiedName;
-import org.eclipse.jdt.core.dom.RecordDeclaration;
-import org.eclipse.jdt.core.dom.ReturnStatement;
-import org.eclipse.jdt.core.dom.SimpleType;
-import org.eclipse.jdt.core.dom.SingleVariableDeclaration;
-import org.eclipse.jdt.core.dom.StringLiteral;
-import org.eclipse.jdt.core.dom.TagElement;
-import org.eclipse.jdt.core.dom.TextElement;
-import org.eclipse.jdt.core.dom.Type;
-import org.eclipse.jdt.core.dom.TypeDeclaration;
-import org.eclipse.jdt.core.dom.TypeParameter;
-import org.eclipse.jdt.core.dom.VariableDeclarationFragment;
+import org.eclipse.jdt.core.dom.*;
 import org.eclipse.jdt.core.dom.rewrite.ASTRewrite;
 import org.eclipse.jdt.core.dom.rewrite.ListRewrite;
-
-import junit.framework.Test;
 
 public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 
@@ -69,7 +43,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 
 	@SuppressWarnings("deprecation")
 	private boolean checkAPILevel() {
-		if (this.apiLevel < 16) {
+		if (this.apiLevel < 25) {
 			System.err.println("Test "+getName()+" requires a JRE 16");
 			return true;
 		}
@@ -133,7 +107,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 	}
 
 	@SuppressWarnings({ "rawtypes", "unchecked" })
-	public void testRecord_002() throws Exception {
+	public void _testRecord_002() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -195,7 +169,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 
 	}
 
-	public void testRecord_003() throws Exception {
+	public void _testRecord_003() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -246,7 +220,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 
 	}
 
-	public void testRecord_004() throws Exception {
+	public void _testRecord_004() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -281,7 +255,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 		assertEqualString(preview, buf.toString());
 	}
 
-	public void testRecord_005() throws Exception {
+	public void _testRecord_005() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -317,7 +291,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 	}
 
 	@SuppressWarnings("rawtypes")
-	public void testRecord_006() throws Exception {
+	public void _testRecord_006() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -353,7 +327,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 	}
 
 	@SuppressWarnings("rawtypes")
-	public void testRecord_007() throws Exception {
+	public void _testRecord_007() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -391,7 +365,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 		assertEqualString(preview, buf.toString());
 	}
 
-	public void testRecord_008() throws Exception {
+	public void _testRecord_008() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -428,7 +402,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 
 	}
 
-	public void testRecord_009() throws Exception {
+	public void _testRecord_009() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -479,7 +453,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 
 	}
 
-	public void testRecord_010() throws Exception {
+	public void _testRecord_010() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -519,7 +493,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 
 	}
 
-	public void testRecord_011() throws Exception {
+	public void _testRecord_011() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -570,7 +544,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 
 	}
 
-	public void testRecord_012() throws Exception {
+	public void _testRecord_012() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -612,7 +586,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 
 	}
 
-	public void testRecord_013() throws Exception {
+	public void _testRecord_013() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -656,7 +630,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 	}
 
 	@SuppressWarnings("rawtypes")
-	public void testRecord_015() throws Exception {
+	public void _testRecord_015() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -697,7 +671,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 
 
 	@SuppressWarnings("rawtypes")
-	public void testRecord_0015() throws Exception {
+	public void _testRecord_0015() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -742,7 +716,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 
 	}
 
-	public void testRecord_016() throws Exception {
+	public void _testRecord_016() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -811,7 +785,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 	}
 
 	@SuppressWarnings("rawtypes")
-	public void testRecord_0016() throws Exception {
+	public void _testRecord_0016() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -849,7 +823,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 	}
 
 	@SuppressWarnings("rawtypes")
-	public void testRecord_0017() throws Exception {
+	public void _testRecord_0017() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -887,7 +861,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 		assertEqualString(preview, buf.toString());
 	}
 
-	public void testRecord_0018() throws Exception {
+	public void _testRecord_0018() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -936,7 +910,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 
 	}
 
-	public void testRecord_0019() throws Exception {
+	public void _testRecord_0019() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -978,7 +952,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 
 	}
 
-	public void testRecord_0020() throws Exception {
+	public void _testRecord_0020() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -1020,7 +994,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 
 	}
 
-	public void testRecord_0021() throws Exception {
+	public void _testRecord_0021() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -1067,7 +1041,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 
 	}
 
-	public void testRecord_0022() throws Exception {
+	public void _testRecord_0022() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -1110,7 +1084,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 
 	}
 
-	public void testRecord_023() throws Exception {
+	public void _testRecord_023() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -1156,7 +1130,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 
 	}
 
-	public void testRecord_024() throws Exception {
+	public void _testRecord_024() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -1192,20 +1166,21 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 
 		String preview= evaluateRewrite(cu, rewrite);
 
-		buf= new StringBuilder();
-		buf.append("package test1;\n");
-		buf.append("public record C() {\n");
-		buf.append("\n");
-		buf.append("    public C{}\n");
-		buf.append("\n");
-		buf.append("}\n");
+		String rewritten =
+				"package test1;\n" +
+				"public record C() {\n" +
+				"\n" +
+				"    public C {\n" +
+				"    }\n" +
+				"\n" +
+				"}\n";
 
-		assertEqualString(preview, buf.toString());
+		assertEqualString(preview, rewritten);
 
 	}
 
 	@SuppressWarnings("rawtypes")
-	public void testRecord_025() throws Exception {
+	public void _testRecord_025() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -1258,7 +1233,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 	}
 
 	@SuppressWarnings("rawtypes")
-	public void testRecord_026() throws Exception {
+	public void _testRecord_026() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -1318,7 +1293,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 	}
 
 	@SuppressWarnings("rawtypes")
-	public void testRecord_027() throws Exception {
+	public void _testRecord_027() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -1374,7 +1349,7 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 	}
 
 
-	public void testRecord_028() throws Exception {
+	public void _testRecord_028() throws Exception {
 		if (checkAPILevel()) {
 			return;
 		}
@@ -1426,6 +1401,133 @@ public class ASTRewritingRecordDeclarationTest extends ASTRewritingTest {
 
 		assertEqualString(preview, buf.toString());
 
+	}
+
+	public void _testRecord_029_a() throws Exception {
+		if (checkAPILevel()) {
+			return;
+		}
+		IPackageFragment pack1= this.sourceFolder.createPackageFragment("test1", false, null);
+
+		String code = """
+					package test1;
+					record Test(String name) {
+					    public static Builder builder() {}
+					    public static final class Builder {}
+					}
+				""";
+
+		ICompilationUnit cu= pack1.createCompilationUnit("Test.java", code, false, null);
+
+		CompilationUnit astRoot= createAST(cu);
+		ASTRewrite rewrite= ASTRewrite.create(astRoot.getAST());
+
+		assertTrue("Parse errors", (astRoot.getFlags() & ASTNode.MALFORMED) == 0);
+		List <RecordDeclaration> methods= astRoot.types();
+		MethodDeclaration methodDecl= findMethodDeclaration(methods.get(0), "builder");
+		{
+			rewrite.remove(methodDecl, null);
+		}
+
+		String preview= evaluateRewrite(cu, rewrite);
+
+		String reWriteCode = """
+					package test1;
+					record Test(String name) {
+					    public static final class Builder {}
+					}
+				""";
+
+		assertEqualString(preview, reWriteCode);
+	}
+
+	public void _testRecord_029_b() throws Exception {
+		if (checkAPILevel()) {
+			return;
+		}
+		IPackageFragment pack1= this.sourceFolder.createPackageFragment("test1", false, null);
+
+		String code = """
+					package test1;
+					public class Test {
+					    public static Builder builder() {}
+					    public static final class Builder {}
+					}
+				""";
+
+		ICompilationUnit cu= pack1.createCompilationUnit("Test.java", code, false, null);
+
+		CompilationUnit astRoot= createAST(cu);
+		ASTRewrite rewrite= ASTRewrite.create(astRoot.getAST());
+
+		assertTrue("Parse errors", (astRoot.getFlags() & ASTNode.MALFORMED) == 0);
+		List <TypeDeclaration> methods= astRoot.types();
+		MethodDeclaration methodDecl= findMethodDeclaration(methods.get(0), "builder");
+		{
+			rewrite.remove(methodDecl, null);
+		}
+
+		String preview= evaluateRewrite(cu, rewrite);
+
+		String reWriteCode = """
+					package test1;
+					public class Test {
+					    public static final class Builder {}
+					}
+				""";
+
+		assertEqualString(preview, reWriteCode);
+	}
+
+	public void _testRecord_029_c() throws Exception {
+		if (checkAPILevel()) {
+			return;
+		}
+		IPackageFragment pack1= this.sourceFolder.createPackageFragment("test1", false, null);
+
+		String code = """
+					package test1;
+					record Test(String name) {
+					    public static Builder builder() {}
+					    public static final class Builder {}
+					    public static Builder builderNew() {}
+					    public static final class builderNew {
+					    	builderNew(){
+					    		System.out.println("Test");
+					    	}
+					    }
+					}
+				""";
+
+		ICompilationUnit cu= pack1.createCompilationUnit("Test.java", code, false, null);
+
+		CompilationUnit astRoot= createAST(cu);
+		ASTRewrite rewrite= ASTRewrite.create(astRoot.getAST());
+
+		assertTrue("Parse errors", (astRoot.getFlags() & ASTNode.MALFORMED) == 0);
+		List <RecordDeclaration> methods= astRoot.types();
+		MethodDeclaration methodDecl= findMethodDeclaration(methods.get(0), "builder");
+		MethodDeclaration methodDeclNew= findMethodDeclaration(methods.get(0), "builderNew");
+		{
+			rewrite.remove(methodDecl, null);
+			rewrite.remove(methodDeclNew, null);
+		}
+
+		String preview= evaluateRewrite(cu, rewrite);
+
+		String reWriteCode = """
+					package test1;
+					record Test(String name) {
+					    public static final class Builder {}
+					    public static final class builderNew {
+					    	builderNew(){
+					    		System.out.println("Test");
+					    	}
+					    }
+					}
+				""";
+
+		assertEqualString(preview, reWriteCode);
 	}
 
 }

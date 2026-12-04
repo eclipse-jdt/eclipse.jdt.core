@@ -16,9 +16,8 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.tests.compiler.regression;
 
-import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
-
 import junit.framework.Test;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 
 @SuppressWarnings({ "rawtypes" })
 public class StaticImportTest extends AbstractComparableTest {
@@ -255,7 +254,7 @@ public class StaticImportTest extends AbstractComparableTest {
 		"1. ERROR in p\\X.java (at line 3)\n" +
 		"	import static p2.Z.Zint;\n" +
 		"	              ^^^^^^^^^\n" +
-		"The field Z.p2.Z.Zint is not visible\n" +
+		"The field Z.Zint is not visible\n" +
 		"----------\n" +
 		"2. ERROR in p\\X.java (at line 4)\n" +
 		"	import static p2.Z.ZMember;\n" +
@@ -827,19 +826,12 @@ public class StaticImportTest extends AbstractComparableTest {
 				"package p;\n" +
 				"public class B { public static int F = 2; }\n",
 			},
-			this.complianceLevel < ClassFileConstants.JDK1_8 ?
-					"----------\n" +
-					"1. ERROR in X.java (at line 2)\n" +
-					"	import static p.B.F;\n" +
-					"	              ^^^^^\n" +
-					"The import p.B.F collides with another import statement\n" +
-					"----------\n" :
-						"----------\n" +
-						"1. ERROR in X.java (at line 4)\n" +
-						"	int i = F;\n" +
-						"	        ^\n" +
-						"The field F is ambiguous\n" +
-						"----------\n"
+			"----------\n" +
+			"1. ERROR in X.java (at line 4)\n" +
+			"	int i = F;\n" +
+			"	        ^\n" +
+			"The field F is ambiguous\n" +
+			"----------\n"
 			// F is already defined in a single-type import
 		);
 	}
@@ -1376,7 +1368,7 @@ public class StaticImportTest extends AbstractComparableTest {
 			"1. ERROR in X.java (at line 2)\n" +
 			"	import static p.A.CONSTANT_B;\n" +
 			"	              ^^^^^^^^^^^^^^\n" +
-			"The field B.p.A.CONSTANT_B is not visible\n" +
+			"The field B.CONSTANT_B is not visible\n" +
 			"----------\n" +
 			"2. ERROR in X.java (at line 5)\n" +
 			"	static int j = p.A.CONSTANT_B;\n" +
@@ -2525,7 +2517,7 @@ public class StaticImportTest extends AbstractComparableTest {
 			"1. ERROR in test\\Outer.java (at line 2)\n" +
 			"	import static test.Outer.Inner.VALUE;\n" +
 			"	              ^^^^^^^^^^^^^^^^^^^^^^\n" +
-			"The field Outer.Inner.test.Outer.Inner.VALUE is not visible\n" +
+			"The field Outer.Inner.VALUE is not visible\n" +
 			"----------\n" +
 			"2. ERROR in test\\Outer.java (at line 4)\n" +
 			"	int i = VALUE;\n" +
@@ -2931,21 +2923,13 @@ public class StaticImportTest extends AbstractComparableTest {
 				"	}\n" +
 				"}\n"
 			},
-			this.complianceLevel < ClassFileConstants.JDK1_8 ?
-					"----------\n" +
-					"1. ERROR in Test.java (at line 2)\n" +
-					"	import static p3.Foo.B;\n" +
-					"	              ^^^^^^^^\n" +
-					"The import p3.Foo.B collides with another import statement\n" +
-					"----------\n" :
-						"----------\n" +
-						"1. ERROR in Test.java (at line 7)\n" +
-						"	System.out.println(B.class.getCanonicalName().toString());\n" +
-						"	                   ^\n" +
-						"The type B is ambiguous\n" +
-						"----------\n"
-
-				);
+			"----------\n" +
+			"1. ERROR in Test.java (at line 7)\n" +
+			"	System.out.println(B.class.getCanonicalName().toString());\n" +
+			"	                   ^\n" +
+			"The type B is ambiguous\n" +
+			"----------\n"
+			);
 	}
 	// https://bugs.eclipse.org/bugs/show_bug.cgi?id=361327
 	// To verify that all static members are imported with a single static import statement,
@@ -3158,39 +3142,22 @@ public class StaticImportTest extends AbstractComparableTest {
 				"    { I i = null; }\n" +
 				"}\n"
 			},
-			this.complianceLevel < ClassFileConstants.JDK1_8 ?
-					"----------\n" +
-					"1. ERROR in X.java (at line 2)\n" +
-					"	import static q.X.f;\n" +
-					"	              ^^^^^\n" +
-					"The import q.X.f collides with another import statement\n" +
-					"----------\n" +
-					"2. ERROR in X.java (at line 5)\n" +
-					"	import static q.X.C;\n" +
-					"	              ^^^^^\n" +
-					"The import q.X.C collides with another import statement\n" +
-					"----------\n" +
-					"3. ERROR in X.java (at line 6)\n" +
-					"	import static q.X.I;\n" +
-					"	              ^^^^^\n" +
-					"The import q.X.I collides with another import statement\n" +
-					"----------\n" :
-						"----------\n" +
-						"1. ERROR in X.java (at line 8)\n" +
-						"	{ f = 0; }\n" +
-						"	  ^\n" +
-						"The field f is ambiguous\n" +
-						"----------\n" +
-						"2. ERROR in X.java (at line 9)\n" +
-						"	{ C c = null; }\n" +
-						"	  ^\n" +
-						"The type C is ambiguous\n" +
-						"----------\n" +
-						"3. ERROR in X.java (at line 10)\n" +
-						"	{ I i = null; }\n" +
-						"	  ^\n" +
-						"The type I is ambiguous\n" +
-						"----------\n");
+			"----------\n" +
+			"1. ERROR in X.java (at line 8)\n" +
+			"	{ f = 0; }\n" +
+			"	  ^\n" +
+			"The field f is ambiguous\n" +
+			"----------\n" +
+			"2. ERROR in X.java (at line 9)\n" +
+			"	{ C c = null; }\n" +
+			"	  ^\n" +
+			"The type C is ambiguous\n" +
+			"----------\n" +
+			"3. ERROR in X.java (at line 10)\n" +
+			"	{ I i = null; }\n" +
+			"	  ^\n" +
+			"The type I is ambiguous\n" +
+			"----------\n");
 	}
 	// https://bugs.eclipse.org/bugs/show_bug.cgi?id=479287
 	// erroneous compile error using static imports and generics
@@ -3592,4 +3559,37 @@ public class StaticImportTest extends AbstractComparableTest {
 		runner.expectedOutputString = "1";
 		runner.runConformTest();
 	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4986
+	// Test that error message for inaccessible static import field is correctly formatted
+	public void testBug4986() {
+		this.runNegativeTest(
+			new String[] {
+				"p/C.java",
+				"""
+				package p;
+				
+				import static p.C.f;
+				
+				public class C {
+					private static int f;
+				}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in p\\C.java (at line 3)
+				import static p.C.f;
+				              ^^^^^
+			The field C.f is not visible
+			----------
+			2. WARNING in p\\C.java (at line 6)
+				private static int f;
+				                   ^
+			The value of the field C.f is not used
+			----------
+			"""
+		);
+	}
+
 }

@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2018 IBM Corporation and others.
+ * Copyright (c) 2000, 2024 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -26,31 +26,12 @@ package org.eclipse.jdt.internal.compiler.ast;
 
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.ASTVisitor;
-import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.codegen.CodeStream;
 import org.eclipse.jdt.internal.compiler.codegen.Opcodes;
 import org.eclipse.jdt.internal.compiler.flow.FlowContext;
 import org.eclipse.jdt.internal.compiler.flow.FlowInfo;
 import org.eclipse.jdt.internal.compiler.impl.Constant;
-import org.eclipse.jdt.internal.compiler.lookup.Binding;
-import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
-import org.eclipse.jdt.internal.compiler.lookup.FieldBinding;
-import org.eclipse.jdt.internal.compiler.lookup.InferenceContext18;
-import org.eclipse.jdt.internal.compiler.lookup.InvocationSite;
-import org.eclipse.jdt.internal.compiler.lookup.LocalVariableBinding;
-import org.eclipse.jdt.internal.compiler.lookup.MethodBinding;
-import org.eclipse.jdt.internal.compiler.lookup.MethodScope;
-import org.eclipse.jdt.internal.compiler.lookup.MissingTypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ProblemFieldBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ProblemReasons;
-import org.eclipse.jdt.internal.compiler.lookup.ProblemReferenceBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ReferenceBinding;
-import org.eclipse.jdt.internal.compiler.lookup.Scope;
-import org.eclipse.jdt.internal.compiler.lookup.SourceTypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.TagBits;
-import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.TypeIds;
-import org.eclipse.jdt.internal.compiler.lookup.VariableBinding;
+import org.eclipse.jdt.internal.compiler.lookup.*;
 
 public class FieldReference extends Reference implements InvocationSite {
 
@@ -81,6 +62,7 @@ public FlowInfo analyseAssignment(BlockScope currentScope, FlowContext flowConte
 	if (isCompound) { // check the variable part is initialized if blank final
 		if (this.binding.isBlankFinal()
 			&& this.receiver.isThis()
+			&& !(this.receiver instanceof QualifiedThisReference) // JLS 16 checks x, this.x and (this).x, not a qualified this (C.this.x)
 			&& currentScope.needBlankFinalFieldInitializationCheck(this.binding)) {
 			FlowInfo fieldInits = flowContext.getInitsForFinalBlankInitializationCheck(this.binding.declaringClass.original(), flowInfo);
 			if (!fieldInits.isDefinitelyAssigned(this.binding)) {
@@ -115,7 +97,7 @@ public FlowInfo analyseAssignment(BlockScope currentScope, FlowContext flowConte
 			&& !(this.receiver instanceof QualifiedThisReference)
 			&& ((this.receiver.bits & ASTNode.ParenthesizedMASK) == 0) // (this).x is forbidden
 			&& currentScope.allowBlankFinalFieldAssignment(this.binding)
-			&& !currentScope.methodScope().isCompactConstructorScope) {
+			&& (!(currentScope.methodScope().referenceContext instanceof ConstructorDeclaration cd) || !cd.isCompactConstructor())) {
 			if (flowInfo.isPotentiallyAssigned(this.binding)) {
 				currentScope.problemReporter().duplicateInitializationOfBlankFinalField(
 					this.binding,
@@ -125,8 +107,8 @@ public FlowInfo analyseAssignment(BlockScope currentScope, FlowContext flowConte
 			}
 			flowInfo.markAsDefinitelyAssigned(this.binding);
 		} else {
-			if (currentScope.methodScope().isCompactConstructorScope)
-				currentScope.problemReporter().recordIllegalExplicitFinalFieldAssignInCompactConstructor(this.binding, this);
+			if (currentScope.methodScope().referenceContext instanceof ConstructorDeclaration cd && cd.isCompactConstructor())
+				currentScope.problemReporter().illegalExplicitAssignmentInCompactConstructor(this.binding, this);
 			else
 			// assigning a final field outside an initializer or constructor or wrong reference
 				currentScope.problemReporter().cannotAssignToFinalField(this.binding, this);
@@ -157,16 +139,15 @@ public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext, Fl
 		this.receiver.checkNPE(currentScope, flowContext, flowInfo, 1);
 	}
 
-	if (valueRequired || currentScope.compilerOptions().complianceLevel >= ClassFileConstants.JDK1_4) {
-		manageSyntheticAccessIfNecessary(currentScope, flowInfo, true /*read-access*/);
-	}
-	if (currentScope.compilerOptions().complianceLevel >= ClassFileConstants.JDK1_7) {
-		FieldBinding fieldBinding = this.binding;
-		if (this.receiver.isThis() && fieldBinding.isBlankFinal() && currentScope.needBlankFinalFieldInitializationCheck(fieldBinding)) {
-			FlowInfo fieldInits = flowContext.getInitsForFinalBlankInitializationCheck(fieldBinding.declaringClass.original(), flowInfo);
-			if (!fieldInits.isDefinitelyAssigned(fieldBinding)) {
-				currentScope.problemReporter().uninitializedBlankFinalField(fieldBinding, this);
-			}
+	manageSyntheticAccessIfNecessary(currentScope, flowInfo, true /*read-access*/);
+	FieldBinding fieldBinding = this.binding;
+	if (this.receiver.isThis()
+			&& !(this.receiver instanceof QualifiedThisReference) // JLS 16 checks x, this.x and (this).x, not a qualified this (C.this.x)
+			&& fieldBinding.isBlankFinal()
+			&& currentScope.needBlankFinalFieldInitializationCheck(fieldBinding)) {
+		FlowInfo fieldInits = flowContext.getInitsForFinalBlankInitializationCheck(fieldBinding.declaringClass.original(), flowInfo);
+		if (!fieldInits.isDefinitelyAssigned(fieldBinding)) {
+			currentScope.problemReporter().uninitializedBlankFinalField(fieldBinding, this);
 		}
 	}
 	return flowInfo;
@@ -267,7 +248,7 @@ public void generateCode(BlockScope currentScope, CodeStream codeStream, boolean
 		return;
 	}
 	if (valueRequired
-			|| (!isThisReceiver && currentScope.compilerOptions().complianceLevel >= ClassFileConstants.JDK1_4)
+			|| (!isThisReceiver)
 			|| ((this.implicitConversion & TypeIds.UNBOXING) != 0)
 			|| (this.genericCast != null)) {
 		this.receiver.generateCode(currentScope, codeStream, !isStatic);
@@ -661,6 +642,10 @@ public TypeBinding resolveType(BlockScope scope) {
 		this.receiver.bits |= ASTNode.DisableUnnecessaryCastCheck; // will check later on
 		receiverCast = true;
 	}
+	if (this.receiver instanceof ThisReference) {
+		this.receiver.bits |= this.bits & ASTNode.IsStrictlyAssigned; // mark as assignment-lhs, where 'this.f' is legal even in early construction context
+		((ThisReference) this.receiver).inFieldReference = true;
+	}
 	this.actualReceiverType = this.receiver.resolveType(scope);
 	if (this.actualReceiverType == null) {
 		this.constant = Constant.NotAConstant;
@@ -674,6 +659,9 @@ public TypeBinding resolveType(BlockScope scope) {
 	}
 	// the case receiverType.isArrayType and token = 'length' is handled by the scope API
 	FieldBinding fieldBinding = this.binding = scope.getField(this.actualReceiverType, this.token, this);
+	if (this.receiver instanceof ThisReference ref && ref.isThis()) {
+		checkFieldAccessInEarlyConstructionContext(scope, fieldBinding.name, fieldBinding, this.actualReceiverType);
+	}
 	if (!fieldBinding.isValidBinding()) {
 		this.constant = Constant.NotAConstant;
 		if (this.receiver.resolvedType instanceof ProblemReferenceBinding) {
@@ -741,16 +729,6 @@ public TypeBinding resolveType(BlockScope scope) {
 					&& (TypeBinding.equalsEquals(sourceType, declaringClass) || TypeBinding.equalsEquals(sourceType.superclass, declaringClass)) // enum constant body
 					&& methodScope.isInsideInitializerOrConstructor()) {
 				scope.problemReporter().enumStaticFieldUsedDuringInitialization(this.binding, this);
-			}
-		}
-	} else {
-		if (this.inPreConstructorContext && this.actualReceiverType != null &&
- 				(this.receiver instanceof ThisReference thisReference
- 						&& thisReference.isImplicitThis())) { // explicit thisReference error flagging taken care in ThisReference
-			MethodScope ms = scope.methodScope();
-			MethodBinding method = ms != null ? ms.referenceMethodBinding() : null;
-			if (method != null && TypeBinding.equalsEquals(method.declaringClass, this.actualReceiverType)) {
-				scope.problemReporter().errorExpressionInPreConstructorContext(this);
 			}
 		}
 	}

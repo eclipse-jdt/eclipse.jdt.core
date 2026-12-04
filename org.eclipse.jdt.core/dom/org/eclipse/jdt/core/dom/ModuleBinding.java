@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2017 IBM Corporation and others.
+ * Copyright (c) 2017, 2025 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -19,6 +19,7 @@ import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.env.INameEnvironment;
 import org.eclipse.jdt.internal.compiler.util.Util;
+import org.eclipse.jdt.internal.core.JavaProject;
 import org.eclipse.jdt.internal.core.NameLookup;
 import org.eclipse.jdt.internal.core.NameLookup.Answer;
 import org.eclipse.jdt.internal.core.SearchableEnvironment;
@@ -39,6 +40,7 @@ class ModuleBinding implements IModuleBinding {
 
 	private IAnnotationBinding[] annotations;
 	private IModuleBinding[] requiredModules;
+	private IModuleBinding[] requiredTransitiveModules;
 	private IPackageBinding[] exports; // cached
 	private IPackageBinding[] opens; // cached
 	private ITypeBinding[] uses; // cached
@@ -123,7 +125,7 @@ class ModuleBinding implements IModuleBinding {
 		if (!(nameEnvironment instanceof SearchableEnvironment)) return null;
 		NameLookup nameLookup = ((SearchableEnvironment) nameEnvironment).nameLookup;
 		if (nameLookup == null) return null;
-		Answer answer = nameLookup.findModule(this.getName().toCharArray());
+		Answer answer = nameLookup.findModule(this.getName().toCharArray(), JavaProject.NO_RELEASE);
 		if (answer == null) return null;
 		return answer.module;
 	}
@@ -167,6 +169,20 @@ class ModuleBinding implements IModuleBinding {
 			result[i] = req != null ? this.resolver.getModuleBinding(req) : null;
 		}
 		return this.requiredModules = result;
+	}
+
+	@Override
+	public IModuleBinding[] getRequiredTransitiveModules() {
+		if (this.requiredTransitiveModules != null)
+			return this.requiredTransitiveModules;
+
+		org.eclipse.jdt.internal.compiler.lookup.ModuleBinding[] reqs = this.binding.getRequiresTransitive();
+		IModuleBinding[] result = new IModuleBinding[reqs != null ? reqs.length : 0];
+		for (int i = 0, l = result.length; i < l; ++i) {
+			org.eclipse.jdt.internal.compiler.lookup.ModuleBinding req = reqs[i];
+			result[i] = req != null ? this.resolver.getModuleBinding(req) : null;
+		}
+		return this.requiredTransitiveModules = result;
 	}
 
 	@Override
@@ -238,4 +254,5 @@ class ModuleBinding implements IModuleBinding {
 	public String toString() {
 		return this.binding.toString();
 	}
+
 }

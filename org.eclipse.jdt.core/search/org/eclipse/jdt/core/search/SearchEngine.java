@@ -14,13 +14,21 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.search;
 
-import org.eclipse.core.resources.*;
-import org.eclipse.core.runtime.*;
-
+import org.eclipse.core.resources.IResource;
+import org.eclipse.core.resources.IWorkspace;
+import org.eclipse.core.runtime.CoreException;
+import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jdt.core.*;
 import org.eclipse.jdt.internal.compiler.env.AccessRestriction;
-import org.eclipse.jdt.internal.core.search.*;
-import org.eclipse.jdt.internal.core.search.matching.*;
+import org.eclipse.jdt.internal.core.search.BasicSearchEngine;
+import org.eclipse.jdt.internal.core.search.IRestrictedAccessTypeRequestor;
+import org.eclipse.jdt.internal.core.search.MethodNameMatchRequestorWrapper;
+import org.eclipse.jdt.internal.core.search.MethodNameRequestorWrapper;
+import org.eclipse.jdt.internal.core.search.TypeNameMatchRequestorWrapper;
+import org.eclipse.jdt.internal.core.search.TypeNameRequestorWrapper;
+import org.eclipse.jdt.internal.core.search.matching.DeclarationOfAccessedFieldsPattern;
+import org.eclipse.jdt.internal.core.search.matching.DeclarationOfReferencedMethodsPattern;
+import org.eclipse.jdt.internal.core.search.matching.DeclarationOfReferencedTypesPattern;
 
 /**
  * A {@link SearchEngine} searches for Java elements following a search pattern.
@@ -535,6 +543,26 @@ public class SearchEngine {
 	 */
 	public static SearchParticipant getDefaultSearchParticipant() {
 		return BasicSearchEngine.getDefaultSearchParticipant();
+	}
+
+	/**
+	 * Returns an array of search participants that includes the default Java search
+	 * participant followed by any participants contributed via the
+	 * {@code org.eclipse.jdt.core.derivedSourceSearchParticipant} extension point.
+	 * <p>
+	 * If no extension point contributions exist, the returned array contains only
+	 * the default Java search participant (equivalent to wrapping
+	 * {@link #getDefaultSearchParticipant()} in a single-element array).
+	 * <p>
+	 * The default Java search participant is a new instance on each call (consistent
+	 * with {@link #getDefaultSearchParticipant()}). Contributed participants are
+	 * singleton instances shared across calls.
+	 *
+	 * @return array of search participants, never {@code null} or empty
+	 * @since 3.46
+	 */
+	public static SearchParticipant[] getSearchParticipants() {
+		return BasicSearchEngine.getSearchParticipants();
 	}
 
 	/**

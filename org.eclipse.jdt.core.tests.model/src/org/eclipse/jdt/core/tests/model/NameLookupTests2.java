@@ -16,21 +16,23 @@ package org.eclipse.jdt.core.tests.model;
 
 import java.io.IOException;
 import java.nio.file.Files;
-
+import junit.framework.Test;
+import org.eclipse.core.resources.IMarker;
+import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.IWorkspaceRunnable;
+import org.eclipse.core.resources.IncrementalProjectBuilder;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.Path;
 import org.eclipse.jdt.core.*;
 import org.eclipse.jdt.core.tests.util.Util;
+import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.core.ClasspathEntry;
 import org.eclipse.jdt.internal.core.DefaultWorkingCopyOwner;
 import org.eclipse.jdt.internal.core.JavaModelManager;
 import org.eclipse.jdt.internal.core.JavaProject;
 import org.eclipse.jdt.internal.core.NameLookup;
-
-import junit.framework.Test;
 
 /**
  * These test ensure that modifications in Java projects are correctly reported as
@@ -265,7 +267,7 @@ public void testFindPackageFragmentWithWorkingCopy() throws CoreException {
  */
 public void testFindPackageFragment2() throws CoreException {
 	try {
-		JavaProject project = (JavaProject)createJavaProject("P", new String[0], new String[] {"JCL_LIB"}, "bin");
+		JavaProject project = (JavaProject)createJavaProject("P", new String[0], new String[] {"JCL18_LIB"}, "bin");
 		NameLookup nameLookup =getNameLookup(project);
 		IPath pathToSearch = new Path(getExternalJCLPathString() + 'a');
 		IPackageFragment pkg = nameLookup.findPackageFragment(pathToSearch);
@@ -296,7 +298,7 @@ public void testFindBinaryTypeWithDollarName() throws CoreException, IOException
 				"  }\n" +
 				"}"
 			},
-			"1.4");
+			CompilerOptions.getFirstSupportedJavaVersion());
 		IType type = getNameLookup((JavaProject) project).findType("p.X$$1", false, NameLookup.ACCEPT_ALL);
 		assertTypesEqual(
 			"Unexpected type",
@@ -377,7 +379,7 @@ public void testTransitionFromInvalidToValidJar() throws CoreException, IOExcept
 					"Manifest-Version: 1.0\n"
 				},
 				transitioningJar,
-				JavaCore.VERSION_1_4);
+				CompilerOptions.getFirstSupportedJavaVersion());
 
 		// Set up the project with the invalid jar and allow all of the classpath validation
 		// and delta processing to complete.
@@ -416,6 +418,81 @@ public void testTransitionFromInvalidToValidJar() throws CoreException, IOExcept
 	} finally {
 		Files.deleteIfExists(transitioningJarPath);
 		deleteProject("P");
+	}
+}
+/**
+ * Test for: {@link org.eclipse.jdt.internal.core.NameLookup.Answer#isNonAccessible()}
+ */
+public void testNonAccessibleAccessAnswer() throws Exception {
+	try {
+		JavaProject project = (JavaProject)createJavaProject("P");
+		addLibrary(
+				project, "lib.jar", "libsrc.zip",
+				new String[] {
+					"p/A.java",
+					"""
+					package p;
+					public class A {}
+					""",
+				},
+				null,
+				null,
+				new String[] {"**/*"}, // all types in the jar should be inaccessible for this test
+				CompilerOptions.getFirstSupportedJavaVersion(),
+				null);
+		waitForAutoBuild();
+
+		NameLookup.Answer answer = getNameLookup(project).findType(
+				"p.A",
+				false /* no partial matches */,
+				NameLookup.ACCEPT_ALL,
+				false /* no secondary types */,
+				true /* wait for indexer */,
+				true /* check restrictions */,
+				null);
+		assertNotNull("Expected to find type", answer);
+		assertTrue("Expected type to be non-accessible", answer.isNonAccessible());
+	} finally {
+		deleteProject("P");
+	}
+}
+
+public void testMRJarIssue2495() throws Exception {
+	JavaProject project = (JavaProject) setUpJavaProject("MultiReleaseJar", "25");
+	try {
+		waitForAutoBuild();
+		NameLookup.Answer answer = getNameLookup(project).findType(
+				"a.A",
+				false /* no partial matches */,
+				NameLookup.ACCEPT_ALL,
+				false /* no secondary types */,
+				true /* wait for indexer */,
+				true /* check restrictions */,
+				null);
+		assertNotNull("Expected to find type", answer);
+		answer = getNameLookup(project).findType(
+				"a.B",
+				false /* no partial matches */,
+				NameLookup.ACCEPT_ALL,
+				false /* no secondary types */,
+				true /* wait for indexer */,
+				true /* check restrictions */,
+				null);
+		assertNotNull("Expected to find type", answer);
+
+		IMethod[] methods = answer.type.getMethods();
+		IMethod method = methods[1]; // [0] is the default constructor
+		assertEquals("foo", method.getElementName()); // available only at 25
+
+		// now that we know that lookup works, try a full build (should not find an error in t/T.java)
+
+		if (isJRE25) {
+			project.getProject().build(IncrementalProjectBuilder.FULL_BUILD, null);
+			IMarker[] markers = project.getProject().findMarkers(IJavaModelMarker.JAVA_MODEL_PROBLEM_MARKER, false, IResource.DEPTH_INFINITE);
+			assertMarkers("Unexpected markers", "", markers);
+		}
+	} finally {
+		deleteProject("MultiReleaseJar");
 	}
 }
 }

@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2023 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -31,33 +31,27 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.parser;
 
+import static org.eclipse.jdt.internal.compiler.parser.TerminalToken.*;
+
 import java.io.BufferedInputStream;
 import java.io.BufferedWriter;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.Runtime.Version;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedList;
 import java.util.List;
-import java.util.Map;
 import java.util.Properties;
-import java.util.Set;
-import java.util.Stack;
-import java.util.function.Consumer;
-import java.util.function.Predicate;
 import java.util.stream.Stream;
-
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.core.compiler.InvalidInputException;
 import org.eclipse.jdt.internal.compiler.ASTVisitor;
 import org.eclipse.jdt.internal.compiler.CompilationResult;
 import org.eclipse.jdt.internal.compiler.ast.*;
-import org.eclipse.jdt.internal.compiler.ast.StringTemplate;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.codegen.ConstantPool;
 import org.eclipse.jdt.internal.compiler.env.ICompilationUnit;
@@ -71,9 +65,6 @@ import org.eclipse.jdt.internal.compiler.lookup.ExtraCompilerModifiers;
 import org.eclipse.jdt.internal.compiler.lookup.MethodScope;
 import org.eclipse.jdt.internal.compiler.lookup.TypeConstants;
 import org.eclipse.jdt.internal.compiler.lookup.TypeIds;
-import org.eclipse.jdt.internal.compiler.parser.Scanner.EmbeddedExpression;
-import org.eclipse.jdt.internal.compiler.parser.Scanner.IStringTemplateComponent;
-import org.eclipse.jdt.internal.compiler.parser.Scanner.TextFragment;
 import org.eclipse.jdt.internal.compiler.parser.diagnose.DiagnoseParser;
 import org.eclipse.jdt.internal.compiler.problem.AbortCompilation;
 import org.eclipse.jdt.internal.compiler.problem.AbortCompilationUnit;
@@ -83,7 +74,7 @@ import org.eclipse.jdt.internal.compiler.util.Messages;
 import org.eclipse.jdt.internal.compiler.util.Util;
 
 @SuppressWarnings({"rawtypes", "unchecked"})
-public class Parser implements TerminalTokens, ParserBasicInformation, ConflictedParser, OperatorIds, TypeIds {
+public class Parser implements ParserBasicInformation, ConflictedParser, OperatorIds, TypeIds {
 
 	protected static final int THIS_CALL = ExplicitConstructorCall.This;
 	protected static final int SUPER_CALL = ExplicitConstructorCall.Super;
@@ -165,15 +156,20 @@ public class Parser implements TerminalTokens, ParserBasicInformation, Conflicte
 		CASE_DEFAULT,
 		CASE_PATTERN
 	}
+
+	protected enum SwitchRuleKind {
+		EXPRESSION,
+		BLOCK,
+		THROW,
+	}
+
 	// resumeOnSyntaxError codes:
 	protected static final int HALT = 0;     // halt and throw up hands.
 	protected static final int RESTART = 1;  // stacks adjusted, alternate goal from check point.
 	protected static final int RESUME = 2;   // stacks untouched, just continue from where left off.
-	private static final short TYPE_CLASS = 1;
-	private static final short TYPE_RECORD = 2;
 
 	public Scanner scanner;
-	public int currentToken;
+	public TerminalToken currentToken = TokenNameNotAToken;
 
 	static {
 		try{
@@ -212,15 +208,7 @@ public class Parser implements TerminalTokens, ParserBasicInformation, Conflicte
 					int index = Integer.parseInt(tokens[i + 1]);
 					String token = tokens[i + 2].trim();
 					long compliance = 0;
-					if("1.4".equals(token)) { //$NON-NLS-1$
-						compliance = ClassFileConstants.JDK1_4;
-					} else if("1.5".equals(token)) { //$NON-NLS-1$
-						compliance = ClassFileConstants.JDK1_5;
-					} else if("1.6".equals(token)) { //$NON-NLS-1$
-						compliance = ClassFileConstants.JDK1_6;
-					} else if("1.7".equals(token)) { //$NON-NLS-1$
-						compliance = ClassFileConstants.JDK1_7;
-					} else if("1.8".equals(token)) { //$NON-NLS-1$
+					if("1.8".equals(token)) { //$NON-NLS-1$
 						compliance = ClassFileConstants.JDK1_8;
 					}  else if("9".equals(token)) { //$NON-NLS-1$
 						compliance = ClassFileConstants.JDK9;
@@ -804,7 +792,7 @@ public class Parser implements TerminalTokens, ParserBasicInformation, Conflicte
 	}
 	/** Overridable hook, to allow CompletionParser to synthesize a few trailing tokens at (faked) EOF. */
 	protected int actFromTokenOrSynthetic(int previousAct) {
-		return tAction(previousAct, this.currentToken);
+		return tAction(previousAct, this.currentToken.tokenNumber());
 	}
 	protected int astLengthPtr;
 
@@ -825,7 +813,7 @@ public class Parser implements TerminalTokens, ParserBasicInformation, Conflicte
 	protected int expressionPtr;
 	protected Expression[] expressionStack = new Expression[ExpressionStackIncrement];
 	protected int rBracketPosition;
-	public int firstToken ; // handle for multiple parsing goals
+	public TerminalToken firstToken = TokenNameNotAToken; // handle for multiple parsing goals
 
 	/* jsr308 -- Type annotation management, we now maintain type annotations in a separate stack
 	   as otherwise they get interspersed with other expressions and some of the code is not prepared
@@ -870,7 +858,7 @@ public class Parser implements TerminalTokens, ParserBasicInformation, Conflicte
 	protected int lastCheckPoint;
 	protected int lastErrorEndPosition;
 	protected int lastErrorEndPositionBeforeRecovery = -1;
-	protected int lastIgnoredToken, nextIgnoredToken;
+	protected TerminalToken lastIgnoredToken = TokenNameNotAToken, nextIgnoredToken = TokenNameNotAToken;
 
 	protected int listLength; // for recovering some incomplete list (interfaces, throws or parameters)
 
@@ -884,9 +872,6 @@ public class Parser implements TerminalTokens, ParserBasicInformation, Conflicte
 	protected int forStartPosition = 0;
 
 	protected int nestedType, dimensions, switchNestingLevel;
-//	/* package */ int caseLevel;
-//	protected int casePtr;
-	protected Map<Integer, Integer> caseStartMap = new HashMap<>();
 	ASTNode [] noAstNodes = new ASTNode[AstStackIncrement];
 
 	Expression [] noExpressions = new Expression[ExpressionStackIncrement];
@@ -930,28 +915,14 @@ public JavadocParser javadocParser;
 // used for recovery
 protected int lastJavadocEnd;
 public org.eclipse.jdt.internal.compiler.ReadManager readManager;
-protected int valueLambdaNestDepth = -1;
-private int stateStackLengthStack[] = new int[0];
-protected boolean parsingJava8Plus;
-protected boolean parsingJava9Plus;
-protected boolean parsingJava14Plus;
-protected boolean parsingJava15Plus;
-protected boolean parsingJava17Plus;
-protected boolean parsingJava18Plus;
-protected boolean parsingJava21Plus;
-protected boolean parsingJava22Plus;
-protected boolean previewEnabled;
-protected boolean parsingJava11Plus;
 protected int unstackedAct = ERROR_ACTION;
 private boolean haltOnSyntaxError = false;
 private boolean tolerateDefaultClassMethods = false;
 private boolean processingLambdaParameterList = false;
 private boolean expectTypeAnnotation = false;
-private boolean reparsingLambdaExpression = false;
+private boolean reparsingFunctionalExpression = false;
 
-private Map<TypeDeclaration, Integer[]> recordNestedMethodLevels;
-private Map<Integer, Boolean> recordPatternSwitches;
-private Map<Integer, Boolean> recordNullSwitches;
+protected boolean parsingRecordComponents = false;
 
 public Parser () {
 	// Caveat Emptor: For inheritance purposes and then only in very special needs. Only minimal state is initialized !
@@ -962,16 +933,6 @@ public Parser(ProblemReporter problemReporter, boolean optimizeStringLiterals) {
 	this.options = problemReporter.options;
 	this.optimizeStringLiterals = optimizeStringLiterals;
 	initializeScanner();
-	this.parsingJava8Plus = this.options.sourceLevel >= ClassFileConstants.JDK1_8;
-	this.parsingJava9Plus = this.options.sourceLevel >= ClassFileConstants.JDK9;
-	this.parsingJava11Plus = this.options.sourceLevel >= ClassFileConstants.JDK11;
-	this.parsingJava14Plus = this.options.sourceLevel >= ClassFileConstants.JDK14;
-	this.parsingJava15Plus = this.options.sourceLevel >= ClassFileConstants.JDK15;
-	this.parsingJava17Plus = this.options.sourceLevel >= ClassFileConstants.JDK17;
-	this.parsingJava18Plus = this.options.sourceLevel >= ClassFileConstants.JDK18;
-	this.parsingJava21Plus = this.options.sourceLevel >= ClassFileConstants.JDK21;
-	this.parsingJava22Plus = this.options.sourceLevel >= ClassFileConstants.JDK22;
-	this.previewEnabled = this.options.sourceLevel == ClassFileConstants.getLatestJDKLevel() && this.options.enablePreviewFeatures;
 	this.astLengthStack = new int[50];
 	this.expressionLengthStack = new int[30];
 	this.typeAnnotationLengthStack = new int[30];
@@ -982,11 +943,6 @@ public Parser(ProblemReporter problemReporter, boolean optimizeStringLiterals) {
 	this.realBlockStack = new int[30];
 	this.identifierPositionStack = new long[30];
 	this.variablesCounter = new int[30];
-
-	this.recordNestedMethodLevels = new HashMap<>();
-	this.recordPatternSwitches = new HashMap<>();
-	this.recordNullSwitches = new HashMap<>();
-
 	// javadoc support
 	this.javadocParser = createJavadocParser();
 }
@@ -1037,8 +993,9 @@ public RecoveredElement buildInitialRecoveryState(){
 		this.compilationUnit.currentPackage = null;
 		this.compilationUnit.imports = null;
 		this.compilationUnit.types = null;
-		this.currentToken = 0;
+		this.currentToken = TokenNameNotAToken;
 		this.listLength = 0;
+		this.parsingRecordComponents = false;
 		this.listTypeParameterLength = 0;
 		this.endPosition = 0;
 		this.endStatementPosition = 0;
@@ -1176,11 +1133,11 @@ protected void checkAndSetModifiers(int flag){
 	of a list of several modifiers. The startPosition
 	is zeroed when a copy of modifiers-buffer is push
 	onto the this.astStack. */
-	if (flag == ClassFileConstants.AccStrictfp && this.parsingJava17Plus) {
+	if (flag == ClassFileConstants.AccStrictfp && isParsingJava17Plus()) {
 		problemReporter().StrictfpNotRequired(this.scanner.startPosition, this.scanner.currentPosition - 1);
 	}
 
-	if ((this.modifiers & flag) != 0){ // duplicate modifier
+	if ((this.modifiers & flag) != 0) { // duplicate modifier
 		this.modifiers |= ExtraCompilerModifiers.AccAlternateModifierProblem;
 	}
 	this.modifiers |= flag;
@@ -1189,10 +1146,6 @@ protected void checkAndSetModifiers(int flag){
 
 	if (this.currentElement != null) {
 		this.currentElement.addModifier(flag, this.modifiersSourceStart);
-	}
-	if (flag == ExtraCompilerModifiers.AccSealed || flag == ExtraCompilerModifiers.AccNonSealed) {
-		problemReporter().validateJavaFeatureSupport(JavaFeature.SEALED_CLASSES, this.scanner.startPosition,
-				this.scanner.currentPosition - 1);
 	}
 }
 public void checkComment() {
@@ -1309,22 +1262,12 @@ protected AllocationExpression newAllocationExpression(boolean isQualified) {
 protected void checkForDiamond(TypeReference allocType) {
 	if (allocType instanceof ParameterizedSingleTypeReference type) {
 		if (type.typeArguments == TypeReference.NO_TYPE_ARGUMENTS) {
-			if (this.options.sourceLevel < ClassFileConstants.JDK1_7) {
-				problemReporter().diamondNotBelow17(allocType);
-			}
-			if (this.options.sourceLevel > ClassFileConstants.JDK1_4) { // https://bugs.eclipse.org/bugs/show_bug.cgi?id=351965
-				type.bits |= ASTNode.IsDiamond;
-			} // else don't even bother to recognize this as <>
+			type.bits |= ASTNode.IsDiamond;
 		}
 	}
 	else if (allocType instanceof ParameterizedQualifiedTypeReference type) {
 		if (type.typeArguments[type.typeArguments.length - 1] == TypeReference.NO_TYPE_ARGUMENTS) { // Don't care for X<>.Y<> and X<>.Y<String>
-			if (this.options.sourceLevel < ClassFileConstants.JDK1_7) {
-				problemReporter().diamondNotBelow17(allocType, type.typeArguments.length - 1);
-			}
-			if (this.options.sourceLevel > ClassFileConstants.JDK1_4) { // https://bugs.eclipse.org/bugs/show_bug.cgi?id=351965
-				type.bits |= ASTNode.IsDiamond;
-			} // else don't even bother to recognize this as <>
+			type.bits |= ASTNode.IsDiamond;
 		}
 	}
 }
@@ -1483,11 +1426,11 @@ protected void consumeAllocationHeader() {
 		alloc.sourceEnd = anonymousType.sourceEnd ;
 		this.lastCheckPoint = anonymousType.bodyStart = this.scanner.currentPosition;
 		this.currentElement = this.currentElement.add(anonymousType, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		if (isIndirectlyInsideLambdaExpression())
 			this.ignoreNextOpeningBrace = true;
 		else
-			this.currentToken = 0; // opening brace already taken into account
+			this.currentToken = TokenNameNotAToken; // opening brace already taken into account
 		return;
 	}
 	this.lastCheckPoint = this.scanner.startPosition; // force to restart at this exact position
@@ -1612,17 +1555,12 @@ protected void consumeAnnotationTypeDeclarationHeaderName() {
 	annotationTypeDeclaration.javadoc = this.javadoc;
 	this.javadoc = null;
 	pushOnAstStack(annotationTypeDeclaration);
-	if(!this.statementRecoveryActivated &&
-			this.options.sourceLevel < ClassFileConstants.JDK1_5 &&
-			this.lastErrorEndPositionBeforeRecovery < this.scanner.currentPosition) {
-		problemReporter().invalidUsageOfAnnotationDeclarations(annotationTypeDeclaration);
-	}
 
 	// recovery
 	if (this.currentElement != null){
 		this.lastCheckPoint = annotationTypeDeclaration.bodyStart;
 		this.currentElement = this.currentElement.add(annotationTypeDeclaration, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	}
 }
 protected void consumeAnnotationTypeDeclarationHeaderNameWithTypeParameters() {
@@ -1698,17 +1636,12 @@ protected void consumeAnnotationTypeDeclarationHeaderNameWithTypeParameters() {
 	annotationTypeDeclaration.javadoc = this.javadoc;
 	this.javadoc = null;
 	pushOnAstStack(annotationTypeDeclaration);
-	if(!this.statementRecoveryActivated &&
-			this.options.sourceLevel < ClassFileConstants.JDK1_5 &&
-			this.lastErrorEndPositionBeforeRecovery < this.scanner.currentPosition) {
-		problemReporter().invalidUsageOfAnnotationDeclarations(annotationTypeDeclaration);
-	}
 
 	// recovery
 	if (this.currentElement != null){
 		this.lastCheckPoint = annotationTypeDeclaration.bodyStart;
 		this.currentElement = this.currentElement.add(annotationTypeDeclaration, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	}
 }
 protected void consumeAnnotationTypeMemberDeclaration() {
@@ -2209,38 +2142,6 @@ protected void consumeBlockStatements() {
 	// BlockStatements ::= BlockStatements BlockStatement
 	concatNodeLists();
 }
-protected void consumeCaseLabel() {
-	// SwitchLabel ::= SwitchLabelCaseLhs ':'  (where SwitchLabelCaseLhs ::= 'case' CaseLabelElements)
-	Expression[] labelExpressions = null;
-	int length = 0;
-	if ((length = this.expressionLengthStack[this.expressionLengthPtr--]) != 0) {
-		this.expressionPtr -= length;
-		System.arraycopy(
-			this.expressionStack,
-			this.expressionPtr + 1,
-			labelExpressions = new Expression[length],
-			0,
-			length);
-	}
-	CaseStatement caseStatement = new CaseStatement(labelExpressions, this.intStack[this.intPtr--], labelExpressions[length - 1].sourceEnd);
-	if (labelExpressions.length > 1) {
-		if (!this.parsingJava14Plus) {
-			problemReporter().multiConstantCaseLabelsNotSupported(caseStatement);
-		}
-	}
-	// Look for $fall-through$ tag in leading comment for case statement
-	if (hasLeadingTagComment(FALL_THROUGH_TAG, caseStatement.sourceStart)) {
-		caseStatement.bits |= ASTNode.DocumentedFallthrough;
-	}
-	this.scanner.caseStartPosition =  resetCaseStartAndPopPrev(this.switchNestingLevel);
-	pushOnAstStack(caseStatement);
-}
-private int resetCaseStartAndPopPrev(int nestingLevel) {
-	if (nestingLevel >= 0)
-		this.caseStartMap.put(nestingLevel, -1);
-
-	return this.caseStartMap.containsKey(nestingLevel - 1) ? this.caseStartMap.get(nestingLevel - 1): -1;
-}
 protected void consumeCastExpressionLL1() {
 	//CastExpression ::= '(' Name ')' InsideCastExpressionLL1 UnaryExpressionNotPlusMinus
 
@@ -2259,9 +2160,6 @@ protected void consumeCastExpressionLL1() {
 	cast.sourceEnd=exp.sourceEnd;
 }
 public IntersectionCastTypeReference createIntersectionCastTypeReference(TypeReference[] typeReferences) {
-	if (this.options.sourceLevel < ClassFileConstants.JDK1_8) {
-		problemReporter().intersectionCastNotBelow18(typeReferences);
-	}
 	return new IntersectionCastTypeReference(typeReferences);
 }
 protected void consumeCastExpressionLL1WithBounds() {
@@ -2472,7 +2370,7 @@ protected void consumeCatchHeader() {
 	this.currentElement = this.currentElement.add(localDeclaration, 0);
 	this.lastCheckPoint = this.scanner.startPosition; // force to restart at this exact position
 	this.restartRecovery = true; // request to restart from here on
-	this.lastIgnoredToken = -1;
+	this.lastIgnoredToken = TokenNameInvalid;
 }
 protected void consumeCatchType() {
 	// CatchType ::= UnionType
@@ -2487,9 +2385,6 @@ protected void consumeCatchType() {
 				length);
 		UnionTypeReference typeReference = new UnionTypeReference(typeReferences);
 		pushOnAstStack(typeReference);
-		if (this.options.sourceLevel < ClassFileConstants.JDK1_7) {
-			problemReporter().multiCatchNotBelow17(typeReference);
-		}
 	} else {
 		// push back the type reference
 		pushOnAstLengthStack(1);
@@ -2534,6 +2429,7 @@ protected void consumeClassBodyopt() {
 }
 protected void consumeClassDeclaration() {
 	// ClassDeclaration ::= ClassHeader ClassBody
+	// RecordDeclaration ::= RecordHeaderPart ClassBody
 
 	int length;
 	if ((length = this.astLengthStack[this.astLengthPtr--]) != 0) {
@@ -2544,11 +2440,13 @@ protected void consumeClassDeclaration() {
 
 	TypeDeclaration typeDecl = (TypeDeclaration) this.astStack[this.astPtr];
 
-	//convert constructor that do not have the type's name into methods
-	boolean hasConstructor = typeDecl.checkConstructors(this);
+	// convert constructors that do not have the type's name into methods
+	boolean needDefaultConstructor = !typeDecl.checkConstructors(this);
+	if (typeDecl.isRecord())
+		needDefaultConstructor = false; // records require canonical constructors, not default no-arg constructors
 
-	//add the default constructor when needed (interface don't have it)
-	if (!hasConstructor) {
+	// add the default constructor when needed (interface don't have it)
+	if (needDefaultConstructor) {
 		switch(TypeDeclaration.kind(typeDecl.modifiers)) {
 			case TypeDeclaration.CLASS_DECL :
 			case TypeDeclaration.ENUM_DECL :
@@ -2564,10 +2462,11 @@ protected void consumeClassDeclaration() {
 				typeDecl.createDefaultConstructor(!(this.diet && this.dietInt == 0) || insideFieldInitializer, true);
 		}
 	}
-	//always add <clinit> (will be remove at code gen time if empty)
+
 	if (this.scanner.containsAssertKeyword) {
 		typeDecl.bits |= ASTNode.ContainsAssertion;
 	}
+	//always add <clinit> (will be remove at code gen time if empty)
 	typeDecl.addClinit();
 	typeDecl.bodyEnd = this.endStatementPosition;
 	if (length == 0 && !containsComment(typeDecl.bodyStart, typeDecl.bodyEnd)) {
@@ -2597,7 +2496,6 @@ protected void consumeClassHeaderExtends() {
 	TypeDeclaration typeDecl = (TypeDeclaration) this.astStack[this.astPtr];
 	typeDecl.bits |= (superClass.bits & ASTNode.HasTypeAnnotations);
 	typeDecl.superclass = superClass;
-	superClass.bits |= ASTNode.IsSuperType;
 	typeDecl.bodyStart = typeDecl.superclass.sourceEnd + 1;
 	// recovery
 	if (this.currentElement != null){
@@ -2621,7 +2519,6 @@ protected void consumeClassHeaderImplements() {
 	for (TypeReference superinterface : superinterfaces) {
 		TypeReference typeReference = superinterface;
 		typeDecl.bits |= (typeReference.bits & ASTNode.HasTypeAnnotations);
-		typeReference.bits |= ASTNode.IsSuperType;
 	}
 	typeDecl.bodyStart = typeDecl.superInterfaces[length-1].sourceEnd + 1;
 	this.listLength = 0; // reset after having read super-interfaces
@@ -2694,7 +2591,7 @@ private void consumeClassOrRecordHeaderName1(boolean isRecord) {
 	if (this.currentElement != null){
 		this.lastCheckPoint = typeDecl.bodyStart;
 		this.currentElement = this.currentElement.add(typeDecl, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	}
 	// javadoc
 	typeDecl.javadoc = this.javadoc;
@@ -2703,9 +2600,6 @@ private void consumeClassOrRecordHeaderName1(boolean isRecord) {
 protected void consumeClassHeaderName1() {
 	// ClassHeaderName1 ::= Modifiersopt 'class' 'Identifier'
 	consumeClassOrRecordHeaderName1(false);
-}
-protected void consumeClassHeaderPermittedSubclasses() {
-populatePermittedTypes();
 }
 protected void consumeClassInstanceCreationExpression() {
 	// ClassInstanceCreationExpression ::= 'new' ClassType '(' ArgumentListopt ')' ClassBodyopt
@@ -2933,63 +2827,30 @@ protected void consumeConstructorDeclaration() {
 
 	//statements
 	this.realBlockPtr--;
-	ExplicitConstructorCall constructorCall = null;
-	Statement[] statements = null;
-	if ((length = this.astLengthStack[this.astLengthPtr--]) != 0) {
-		this.astPtr -= length;
-		if (!this.options.ignoreMethodBodies) {
-			if (this.astStack[this.astPtr + 1] instanceof ExplicitConstructorCall explicitCall) {
-				//avoid a isSomeThing that would only be used here BUT what is faster between two alternatives ?
-				System.arraycopy(
-					this.astStack,
-					this.astPtr + 2,
-					statements = new Statement[length - 1],
-					0,
-					length - 1);
-				constructorCall = explicitCall;
-			} else { //need to add explicitly the super();
-				System.arraycopy(
-					this.astStack,
-					this.astPtr + 1,
-					statements = new Statement[length],
-					0,
-					length);
-				constructorCall = SuperReference.implicitSuperConstructorCall();
-			}
-		}
-	} else {
-		boolean insideFieldInitializer = false;
-		if (this.diet) {
-			for (int i = this.nestedType; i > 0; i--){
-				if (this.variablesCounter[i] > 0) {
-					insideFieldInitializer = true;
-					break;
-				}
-			}
-		}
-
-		if (!this.options.ignoreMethodBodies) {
-			if (!this.diet || insideFieldInitializer){
-				// add it only in non-diet mode, if diet_bodies, then constructor call will be added elsewhere.
-				constructorCall = SuperReference.implicitSuperConstructorCall();
-			}
-		}
-	}
+	boolean insideFieldInitializer = false;
+	length = this.astLengthStack[this.astLengthPtr--];
+	this.astPtr -= length;
 
 	// now we know that the top of stack is a constructorDeclaration
 	ConstructorDeclaration cd = (ConstructorDeclaration) this.astStack[this.astPtr];
-	cd.constructorCall = constructorCall;
-	cd.statements = statements;
-
-	//highlight of the implicit call on the method name
-	if (constructorCall != null && cd.constructorCall.sourceEnd == 0) {
-		cd.constructorCall.sourceEnd = cd.sourceEnd;
-		cd.constructorCall.sourceStart = cd.sourceStart;
+	if (!this.options.ignoreMethodBodies) {
+		if (length == 0) {
+			if (this.diet) {
+				for (int i = this.nestedType; i > 0; i--){
+					if (this.variablesCounter[i] > 0) {
+						insideFieldInitializer = true;
+						break;
+					}
+				}
+			}
+		}
+		if (length > 0 || !this.diet || insideFieldInitializer) // if diet mode then constructor body will be added elsewhere.
+			cd.buildBody(this.astStack, this.astPtr + 1, length, this.options);
 	}
 
 	if (!(this.diet && this.dietInt == 0)
-			&& statements == null
-			&& (constructorCall == null || constructorCall.isImplicitSuper())
+			&& cd.statements != null
+			&& (cd.statements.length == 0 || (cd.statements.length == 1 && cd.statements[0].isImplicitSuper()))
 			&& !containsComment(cd.bodyStart, this.endPosition)) {
 		cd.bits |= ASTNode.UndocumentedEmptyBlock;
 	}
@@ -3002,6 +2863,7 @@ protected void consumeConstructorDeclaration() {
 }
 protected void consumeConstructorHeader() {
 	// ConstructorHeader ::= ConstructorHeaderName MethodHeaderParameters MethodHeaderThrowsClauseopt
+    // CompactConstructorHeader ::= CompactConstructorHeaderName MethodHeaderThrowsClauseopt
 
 	AbstractMethodDeclaration method = (AbstractMethodDeclaration)this.astStack[this.astPtr];
 
@@ -3021,7 +2883,7 @@ protected void consumeConstructorHeader() {
 		this.restartRecovery = true; // used to avoid branching back into the regular automaton
 	}
 }
-protected void consumeConstructorHeaderName() {
+protected void consumeConstructorHeaderName(boolean isCompact) {
 
 	/* recovering - might be an empty message send */
 	if (this.currentElement != null){
@@ -3033,6 +2895,7 @@ protected void consumeConstructorHeaderName() {
 	}
 
 	// ConstructorHeaderName ::=  Modifiersopt 'Identifier' '('
+	// CompactConstructorHeaderName ::= Modifiersopt 'Identifier'
 	ConstructorDeclaration cd = new ConstructorDeclaration(this.compilationUnit.compilationResult);
 
 	//name -- this is not really revelant but we do .....
@@ -3043,6 +2906,7 @@ protected void consumeConstructorHeaderName() {
 	//modifiers
 	cd.declarationSourceStart = this.intStack[this.intPtr--];
 	cd.modifiers = this.intStack[this.intPtr--];
+
 	// consume annotations
 	int length;
 	if ((length = this.expressionLengthStack[this.expressionLengthPtr--]) != 0) {
@@ -3060,9 +2924,27 @@ protected void consumeConstructorHeaderName() {
 	//highlight starts at the selector starts
 	cd.sourceStart = (int) (selectorSource >>> 32);
 	pushOnAstStack(cd);
-	cd.sourceEnd = this.lParenPos;
-	cd.bodyStart = this.lParenPos+1;
+
+	cd.sourceEnd = isCompact ? cd.sourceStart + cd.selector.length - 1 : this.lParenPos;
+	cd.bodyStart = isCompact ? cd.sourceStart + cd.selector.length : this.lParenPos+1;
+
 	this.listLength = 0; // initialize this.listLength before reading parameters/throws
+
+	if (isCompact) {
+		cd.modifiers |= ExtraCompilerModifiers.AccCompactConstructor;
+		cd.bits |= ASTNode.IsCanonicalConstructor;
+		for (int i = this.astPtr; i >=0; i--) {
+			if (this.astStack[i] instanceof TypeDeclaration declaringClass) {
+				if (declaringClass.declarationSourceEnd > 0)
+					continue; // skip preceding member types
+				if (declaringClass.isRecord())
+					cd.protoArguments = declaringClass.recordComponents;
+				else
+					problemReporter().compactConstructorsOnlyInRecords(cd);
+				break;
+			}
+		}
+	}
 
 	// recovery
 	if (this.currentElement != null){
@@ -3070,49 +2952,7 @@ protected void consumeConstructorHeaderName() {
 		if ((this.currentElement instanceof RecoveredType && this.lastIgnoredToken != TokenNameDOT)
 			|| cd.modifiers != 0){
 			this.currentElement = this.currentElement.add(cd, 0);
-			this.lastIgnoredToken = -1;
-		}
-	}
-}
-// TODO: Refactor code for constructor and compact one once records are standardized.
-private void populateCompactConstructor(CompactConstructorDeclaration ccd) {
-	//name -- this is not really revelant but we do .....
-	ccd.selector = this.identifierStack[this.identifierPtr];
-	long selectorSource = this.identifierPositionStack[this.identifierPtr--];
-	this.identifierLengthPtr--;
-
-	//modifiers
-	ccd.declarationSourceStart = this.intStack[this.intPtr--];
-	ccd.modifiers = this.intStack[this.intPtr--];
-	ccd.modifiers |=  ExtraCompilerModifiers.AccCompactConstructor;
-	// consume annotations
-	int length;
-	if ((length = this.expressionLengthStack[this.expressionLengthPtr--]) != 0) {
-		System.arraycopy(
-			this.expressionStack,
-			(this.expressionPtr -= length) + 1,
-			ccd.annotations = new Annotation[length],
-			0,
-			length);
-	}
-	// javadoc
-	ccd.javadoc = this.javadoc;
-	this.javadoc = null;
-
-	//highlight starts at the selector starts
-	ccd.sourceStart = (int) (selectorSource >>> 32);
-	pushOnAstStack(ccd);
-	ccd.sourceEnd = ccd.sourceStart + ccd.selector.length - 1; // no lParen for compact constructor
-	ccd.bodyStart = ccd.sourceStart + ccd.selector.length;
-	this.listLength = 0; // initialize this.listLength before reading parameters/throws
-
-	// recovery
-	if (this.currentElement != null){
-		this.lastCheckPoint = ccd.bodyStart;
-		if ((this.currentElement instanceof RecoveredType && this.lastIgnoredToken != TokenNameDOT)
-			|| ccd.modifiers != 0){
-			this.currentElement = this.currentElement.add(ccd, 0);
-			this.lastIgnoredToken = -1;
+			this.lastIgnoredToken = TokenNameInvalid;
 		}
 	}
 }
@@ -3172,7 +3012,7 @@ private void helperConstructorHeaderNameWithTypeParameters(ConstructorDeclaratio
 		if ((this.currentElement instanceof RecoveredType && this.lastIgnoredToken != TokenNameDOT)
 			|| cd.modifiers != 0){
 			this.currentElement = this.currentElement.add(cd, 0);
-			this.lastIgnoredToken = -1;
+			this.lastIgnoredToken = TokenNameInvalid;
 		}
 	}
 }
@@ -3180,19 +3020,7 @@ protected void consumeCreateInitializer() {
 	pushOnAstStack(new Initializer(null, 0));
 }
 protected void consumeDefaultLabel() {
-	// SwitchLabel ::= 'default' ':'
-	int sourceEnd = this.intStack[this.intPtr--];
-	int sourceStart = this.intStack[this.intPtr--];
-
-	CaseStatement defaultStatement = new CaseStatement(Expression.NO_EXPRESSIONS, sourceStart, sourceEnd);
-	// Look for $fall-through$ and $CASES-OMITTED$ tags in leading comment for case statement
-	if (hasLeadingTagComment(FALL_THROUGH_TAG, defaultStatement.sourceStart)) {
-		defaultStatement.bits |= ASTNode.DocumentedFallthrough;
-	}
-	if (hasLeadingTagComment(CASES_OMITTED_TAG, defaultStatement.sourceStart)) {
-		defaultStatement.bits |= ASTNode.DocumentedCasesOmitted;
-	}
-	pushOnAstStack(defaultStatement);
+	pushOnExpressionStackLengthStack(0);
 }
 protected void consumeDefaultModifiers() {
 	checkComment(); // might update modifiers with AccDeprecated
@@ -3355,10 +3183,6 @@ protected void consumeEmptyStatement() {
 		pushOnAstStack(new EmptyStatement(this.endPosition + 1, this.endStatementPosition));
 	}
 }
-protected void consumeEmptySwitchBlock() {
-	// SwitchBlock ::= '{' '}'
-	pushOnAstLengthStack(0);
-}
 protected void consumeEmptyTypeDeclaration() {
 	// ClassMemberDeclaration ::= ';'
 	// InterfaceMemberDeclaration ::= ';'
@@ -3395,12 +3219,6 @@ protected void consumeEnhancedForStatementHeader(){
 	statement.elementVariable.declarationSourceEnd = collection.sourceEnd;
 	statement.elementVariable.declarationEnd = collection.sourceEnd;
 	statement.sourceEnd = this.rParenPos;
-
-	if(!this.statementRecoveryActivated &&
-			this.options.sourceLevel < ClassFileConstants.JDK1_5 &&
-			this.lastErrorEndPositionBeforeRecovery < this.scanner.currentPosition) {
-		problemReporter().invalidUsageOfForeachStatements(statement.elementVariable, collection);
-	}
 }
 protected void consumeEnhancedForStatementHeaderInit(boolean hasModifiers) {
 	TypeReference type;
@@ -3511,12 +3329,12 @@ protected void consumeEnterAnonymousClassBody(boolean qualified) {
 			if (isIndirectlyInsideLambdaExpression())
 				this.ignoreNextOpeningBrace = true;
 			else
-				this.currentToken = 0; // opening brace already taken into account
+				this.currentToken = TokenNameNotAToken; // opening brace already taken into account
 		} else {
 			this.ignoreNextOpeningBrace = true;
 			this.currentElement.bracketBalance++;
 		}
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	}
 	checkForDiamond(typeReference);
 }
@@ -3537,42 +3355,6 @@ protected void consumeEnterMemberValueArrayInitializer() {
 		this.currentElement.bracketBalance++;
 	}
 }
-private boolean isAFieldDeclarationInRecord() {
-	if (this.options.sourceLevel < ClassFileConstants.JDK16)
-		return false;
-	int recordIndex = -1;
-	Integer[] nestingTypeAndMethod = null;
-	for (int i = this.astPtr; i >= 0; --i) {
-		if (this.astStack[i] instanceof TypeDeclaration node) {
-			if (!node.isRecord())
-				continue;
-			nestingTypeAndMethod = this.recordNestedMethodLevels.get(node);
-			if (nestingTypeAndMethod != null) { // record declaration is done yet
-				recordIndex = i;
-				break;
-			}
-		}
-	}
-	if (recordIndex < 0)
-		return false;
-	for (int i = recordIndex + 1; i <= this.astPtr; ++i) {
-		ASTNode node = this.astStack[i];
-		if (node instanceof TypeDeclaration) {
-			if (node.sourceEnd < 0) {
-				return false;
-			}
-		} else if (node instanceof AbstractMethodDeclaration) {
-			if (this.nestedType != nestingTypeAndMethod[0] ||
-					this.nestedMethod[this.nestedType] != nestingTypeAndMethod[1])
-				return false;
-		} else if (node instanceof FieldDeclaration) {
-			continue;
-		} else {
-			return false;
-		}
-	}
-	return true;
-}
 protected void consumeEnterVariable() {
 	// EnterVariable ::= $empty
 	// do nothing by default
@@ -3584,8 +3366,7 @@ protected void consumeEnterVariable() {
 	Annotation [][] annotationsOnExtendedDimensions = extendedDimensions == 0 ? null : getAnnotationsOnDimensions(extendedDimensions);
 	AbstractVariableDeclaration declaration;
 	// create the ast node
-	boolean isLocalDeclaration = this.nestedMethod[this.nestedType] != 0 &&
-									!isAFieldDeclarationInRecord();
+	boolean isLocalDeclaration = this.nestedMethod[this.nestedType] != 0;
 	if (isLocalDeclaration) {
 		// create the local variable declarations
 		declaration =
@@ -3680,7 +3461,7 @@ protected void consumeEnterVariable() {
 			this.lastCheckPoint = fieldDecl.sourceEnd + 1;
 			this.currentElement = this.currentElement.add(fieldDecl, 0);
 		}
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	}
 }
 protected void consumeEnumBodyNoConstants() {
@@ -3749,11 +3530,11 @@ protected void consumeEnumConstantHeader() {
 	  	TypeDeclaration anonymousType = (TypeDeclaration) this.astStack[this.astPtr];
 	  	this.currentElement = this.currentElement.add(anonymousType, 0);
       	this.lastCheckPoint = anonymousType.bodyStart;
-        this.lastIgnoredToken = -1;
+        this.lastIgnoredToken = TokenNameInvalid;
         if (isIndirectlyInsideLambdaExpression())
 			this.ignoreNextOpeningBrace = true;
 		else
-			this.currentToken = 0; // opening brace already taken into account
+			this.currentToken = TokenNameNotAToken; // opening brace already taken into account
 	  } else {
 	  	  if(this.currentToken == TokenNameSEMICOLON) {
 		  	RecoveredType currentType = currentRecoveryType();
@@ -3762,7 +3543,7 @@ protected void consumeEnumConstantHeader() {
 			}
 		  }
 		  this.lastCheckPoint = this.scanner.startPosition; // force to restart at this exact position
-	      this.lastIgnoredToken = -1;
+	      this.lastIgnoredToken = TokenNameInvalid;
 	      this.restartRecovery = true;
 	  }
    }
@@ -3813,12 +3594,25 @@ protected void consumeEnumConstantNoClassBody() {
 	final FieldDeclaration fieldDeclaration = (FieldDeclaration) this.astStack[this.astPtr];
 	fieldDeclaration.declarationEnd = endOfEnumConstant;
 	fieldDeclaration.declarationSourceEnd = endOfEnumConstant;
+
 	// initialize the starting position of the allocation expression
 	ASTNode initialization = fieldDeclaration.initialization;
 	if (initialization != null) {
 		initialization.sourceEnd = endOfEnumConstant;
 	}
+
+	// flush comments that start inside the enum constant or after it, before the following ',' ';' or '}':
+	// they belong to this constant and must not become the javadoc of the next one
+	if (this.scanner.commentPtr >= 0) {
+		int startOfEnumConstant = fieldDeclaration.sourceStart;
+
+		int lastCommentStart = Math.abs(this.scanner.commentStarts[this.scanner.commentPtr]);
+		if (lastCommentStart >= startOfEnumConstant) {
+			this.scanner.commentPtr = -1;
+		}
+	}
 }
+
 protected void consumeEnumConstants() {
 	concatNodeLists();
 }
@@ -3954,18 +3748,11 @@ protected void consumeEnumHeaderName() {
 
 	this.listLength = 0; // will be updated when reading super-interfaces
 
-	if(!this.statementRecoveryActivated &&
-			this.options.sourceLevel < ClassFileConstants.JDK1_5 &&
-			this.lastErrorEndPositionBeforeRecovery < this.scanner.currentPosition) {
-		//TODO this code will be never run while 'enum' is an identifier in 1.3 scanner
-		problemReporter().invalidUsageOfEnumDeclarations(enumDeclaration);
-	}
-
 	// recovery
 	if (this.currentElement != null){
 		this.lastCheckPoint = enumDeclaration.bodyStart;
 		this.currentElement = this.currentElement.add(enumDeclaration, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	}
 	// javadoc
 	enumDeclaration.javadoc = this.javadoc;
@@ -4040,18 +3827,11 @@ protected void consumeEnumHeaderNameWithTypeParameters() {
 
 	this.listLength = 0; // will be updated when reading super-interfaces
 
-	if(!this.statementRecoveryActivated &&
-			this.options.sourceLevel < ClassFileConstants.JDK1_5 &&
-			this.lastErrorEndPositionBeforeRecovery < this.scanner.currentPosition) {
-		//TODO this code will be never run while 'enum' is an identifier in 1.3 scanner
-		problemReporter().invalidUsageOfEnumDeclarations(enumDeclaration);
-	}
-
 	// recovery
 	if (this.currentElement != null){
 		this.lastCheckPoint = enumDeclaration.bodyStart;
 		this.currentElement = this.currentElement.add(enumDeclaration, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	}
 	// javadoc
 	enumDeclaration.javadoc = this.javadoc;
@@ -4294,18 +4074,21 @@ protected void consumeForInit() {
 	pushOnAstLengthStack(-1);
 	this.forStartPosition = 0;
 }
-protected void consumeFormalParameter(boolean isVarArgs) {
-	// FormalParameter ::= Modifiersopt Type VariableDeclaratorIdOrThis
-	// FormalParameter ::= Modifiersopt Type PushZeroTypeAnnotations '...' VariableDeclaratorIdOrThis
-	// FormalParameter ::= Modifiersopt Type @308... TypeAnnotations '...' VariableDeclaratorIdOrThis
+// Common consumer for formal parameters and record components both of which use single variable declarator syntax (as opposed to say fields)
+protected void consumeSingleVariableDeclarator(boolean isVarArgs) {
+	// SingleVariableDeclarator ::= Modifiersopt Type VariableDeclaratorIdOrThis
+	// SingleVariableDeclarator ::= Modifiersopt Type PushZeroTypeAnnotations '...' VariableDeclaratorIdOrThis
+	// SingleVariableDeclarator ::= Modifiersopt Type @308... TypeAnnotations '...' VariableDeclaratorIdOrThis
 	/*
 	this.astStack :
 	this.identifierStack : type identifier
 	this.intStack : dim dim 1||0  // 1 => normal parameter, 0 => this parameter
+	this.parsingRecordComponents : true or false;
 	 ==>
-	this.astStack : Argument
+	this.astStack : Single variable (Argument or RecordComponent)
 	this.identifierStack :
 	this.intStack :
+	this.parsingRecordComponents: unchanged
 	*/
 	NameReference qualifyingNameReference = null;
     boolean isReceiver = this.intStack[this.intPtr--] == 0;  // flag pushed in consumeExplicitThisParameter -> 0, consumeVariableDeclaratorIdParameter -> 1
@@ -4350,51 +4133,49 @@ protected void consumeFormalParameter(boolean isVarArgs) {
 		type.bits |= ASTNode.IsVarArgs; // set isVarArgs
 	}
 	int modifierPositions = this.intStack[this.intPtr--];
-	Argument arg;
-	if (isReceiver) {
-		arg = new Receiver(
-				identifierName,
-				namePositions,
-				type,
-				qualifyingNameReference,
-				this.intStack[this.intPtr--] & ~ClassFileConstants.AccDeprecated);
+	AbstractVariableDeclaration singleVariable;
+	if (this.parsingRecordComponents) {
+		singleVariable = createComponent(identifierName, namePositions, type,
+				this.intStack[this.intPtr--] & ~ClassFileConstants.AccDeprecated, // modifiers
+				modifierPositions);
 	} else {
-		arg = new Argument(
-			identifierName,
-			namePositions,
-			type,
-			this.intStack[this.intPtr--] & ~ClassFileConstants.AccDeprecated); // modifiers
+		if (isReceiver) {
+			singleVariable = new Receiver(identifierName, namePositions, type, qualifyingNameReference,
+					this.intStack[this.intPtr--] & ~ClassFileConstants.AccDeprecated);
+		} else {
+			singleVariable = new Argument(identifierName, namePositions, type,
+					this.intStack[this.intPtr--] & ~ClassFileConstants.AccDeprecated); // modifiers
+		}
 	}
-	arg.declarationSourceStart = modifierPositions;
-	arg.bits |= (type.bits & ASTNode.HasTypeAnnotations);
+	singleVariable.declarationSourceStart = modifierPositions;
+	singleVariable.bits |= (type.bits & ASTNode.HasTypeAnnotations);
 	// consume annotations
 	if ((length = this.expressionLengthStack[this.expressionLengthPtr--]) != 0) {
 		System.arraycopy(
 			this.expressionStack,
 			(this.expressionPtr -= length) + 1,
-			arg.annotations = new Annotation[length],
+			singleVariable.annotations = new Annotation[length],
 			0,
 			length);
-		arg.bits |= ASTNode.HasTypeAnnotations;
+		singleVariable.bits |= ASTNode.HasTypeAnnotations;
 		RecoveredType currentRecoveryType = this.currentRecoveryType();
 		if (currentRecoveryType != null)
-			currentRecoveryType.annotationsConsumed(arg.annotations);
+			currentRecoveryType.annotationsConsumed(singleVariable.annotations);
 	}
-	pushOnAstStack(arg);
+	pushOnAstStack(singleVariable);
 
 	/* if incomplete method header, this.listLength counter will not have been reset,
 		indicating that some arguments are available on the stack */
 	this.listLength++;
 
-	if(isVarArgs) {
+	if (isVarArgs) {
 		if (!this.statementRecoveryActivated &&
-				this.options.sourceLevel < ClassFileConstants.JDK1_5 &&
-				this.lastErrorEndPositionBeforeRecovery < this.scanner.currentPosition) {
-				problemReporter().invalidUsageOfVarargs(arg);
-		} else if (!this.statementRecoveryActivated &&
 				extendedDimensions > 0) {
-			problemReporter().illegalExtendedDimensions(arg);
+			problemReporter().illegalExtendedDimensions(singleVariable);
 		}
+	} else if (this.parsingRecordComponents) {
+		if (!this.statementRecoveryActivated && extendedDimensions > 0)
+			problemReporter().illegalExtendedDimensionsForRecordComponent(singleVariable);
 	}
 }
 protected Annotation[][] getAnnotationsOnDimensions(int dimensionsCount) {
@@ -4419,8 +4200,8 @@ protected Annotation[][] getAnnotationsOnDimensions(int dimensionsCount) {
 	}
 	return dimensionsAnnotations;
 }
-protected void consumeFormalParameterList() {
-	// FormalParameterList ::= FormalParameterList ',' FormalParameter
+protected void consumeSingleVariableDeclaratorList() {
+	// SingleVariableDeclaratorList ::= SingleVariableDeclaratorList ',' SingleVariableDeclarator
 	// TypeElidedFormalParameterList ::= TypeElidedFormalParameterList ',' TypeElidedFormalParameter
 	optimizedConcatNodeLists();
 }
@@ -4460,7 +4241,7 @@ protected void consumeImportDeclaration() {
 	if (this.currentElement != null) {
 		this.lastCheckPoint = impt.declarationSourceEnd + 1;
 		this.currentElement = this.currentElement.add(impt, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		this.restartRecovery = true;
 		// used to avoid branching back into the regular automaton
 	}
@@ -4497,36 +4278,6 @@ protected void consumeInsideCastExpressionLL1WithBounds() {
 }
 protected void consumeInsideCastExpressionWithQualifiedGenerics() {
 	// InsideCastExpressionWithQualifiedGenerics ::= $empty
-}
-private void consumeTemplateExpression(Expression expression, Expression processor) {
-	StringTemplate template;
-	if (expression instanceof StringLiteral) {
-		boolean multiLine = expression instanceof TextBlock;
-		template = new StringTemplate(new StringLiteral[] {(StringLiteral) expression},
-									new Expression[0], expression.sourceStart, expression.sourceEnd, multiLine);
-	} else {
-		template = (StringTemplate) expression;
-	}
-	TemplateExpression exp = new TemplateExpression(
-								processor,
-								template);
-	exp.sourceStart = processor.sourceStart;
-	exp.sourceEnd = expression.sourceEnd;
-	pushOnExpressionStack(exp);
-	problemReporter().validateJavaFeatureSupport(JavaFeature.STRING_TEMPLATES, exp.sourceStart, exp.sourceEnd);
-}
-protected void consumeTemplateExpressionWithPrimary() {
-	Expression template = this.expressionStack[this.expressionPtr--];
-	this.expressionLengthPtr--;
-	Expression processor = this.expressionStack[this.expressionPtr--];
-	this.expressionLengthPtr--;
-	consumeTemplateExpression(template, processor);
-}
-protected void consumeTemplateExpressionWithName() {
-	NameReference processor = getUnspecifiedReference(true);
-	Expression template = this.expressionStack[this.expressionPtr--];
-	this.expressionLengthPtr--;
-	consumeTemplateExpression(template, processor);
 }
 protected void consumeInstanceOfExpression() {
 	int length = this.astLengthStack[this.astLengthPtr--];
@@ -4695,7 +4446,6 @@ protected void consumeInterfaceHeaderExtends() {
 	for (TypeReference superinterface : superinterfaces) {
 		TypeReference typeReference = superinterface;
 		typeDecl.bits |= (typeReference.bits & ASTNode.HasTypeAnnotations);
-		typeReference.bits |= ASTNode.IsSuperType;
 	}
 	typeDecl.bodyStart = typeDecl.superInterfaces[length-1].sourceEnd + 1;
 	this.listLength = 0; // reset after having read super-interfaces
@@ -4762,35 +4512,28 @@ protected void consumeInterfaceHeaderName1() {
 	if (this.currentElement != null){ // is recovering
 		this.lastCheckPoint = typeDecl.bodyStart;
 		this.currentElement = this.currentElement.add(typeDecl, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	}
 	// javadoc
 	typeDecl.javadoc = this.javadoc;
 	this.javadoc = null;
 }
-protected void consumeInterfaceHeaderPermittedSubClassesAndSubInterfaces() {
-	// InterfaceHeaderPermittedSubClassesAndSubInterfaces ::= RestrictedIdentifierpermits ClassTypeList
-	populatePermittedTypes();
-}
-private void populatePermittedTypes() {
+protected void consumePermittedTypes() {
 	int length = this.astLengthStack[this.astLengthPtr--];
-	//permitted types
 	this.astPtr -= length;
 	TypeDeclaration typeDecl = (TypeDeclaration) this.astStack[this.astPtr];
-	typeDecl.restrictedIdentifierStart= this.intStack[this.intPtr--];
+	typeDecl.restrictedIdentifierStart = this.intStack[this.intPtr--];
 	System.arraycopy(
 		this.astStack,
 		this.astPtr + 1,
 		typeDecl.permittedTypes = new TypeReference[length],
 		0,
 		length);
-	TypeReference[] permittedTypes = typeDecl.permittedTypes;
-	for (TypeReference typeReference : permittedTypes) {
-		typeDecl.bits |= (typeReference.bits & ASTNode.HasTypeAnnotations); // TODO: Confirm with spec
-//		typeReference.bits |= ASTNode.IsSuperType; // TODO: Check equivalent required
+	for (TypeReference typeReference : typeDecl.permittedTypes) {
+		rejectIllegalTypeAnnotations(typeReference);
 	}
 	typeDecl.bodyStart = typeDecl.permittedTypes[length-1].sourceEnd + 1;
-	this.listLength = 0; // reset after having read super-interfaces
+	this.listLength = 0; // reset after having read permitted types.
 	// recovery
 	if (this.currentElement != null) {
 		this.lastCheckPoint = typeDecl.bodyStart;
@@ -4857,7 +4600,7 @@ protected void consumeInternalCompilationUnitWithPotentialImplicitlyDeclaredClas
 			}
 		}
 		if (!methods.isEmpty() || !fields.isEmpty()) {
-			problemReporter().validateJavaFeatureSupport(JavaFeature.IMPLICIT_CLASSES_AND_INSTANCE_MAIN_METHODS, 0, 0);
+			problemReporter().validateJavaFeatureSupport(JavaFeature.COMPACT_SOURCE_AND_INSTANCE_MAIN_METHODS, 0, 0);
 			ImplicitTypeDeclaration implicitClass = new ImplicitTypeDeclaration(this.compilationUnit.compilationResult);
 			implicitClass.methods = methods.toArray(AbstractMethodDeclaration[]::new);
 			implicitClass.createDefaultConstructor(false, true);
@@ -5029,14 +4772,9 @@ protected void consumeInterfaceMethodDeclaration(boolean hasSemicolonBody) {
 	boolean isDefault = (md.modifiers & ExtraCompilerModifiers.AccDefaultMethod) != 0;
 	boolean isStatic = (md.modifiers & ClassFileConstants.AccStatic) != 0;
 	boolean isPrivate = (md.modifiers & ClassFileConstants.AccPrivate) != 0;
-	boolean bodyAllowed = (this.parsingJava9Plus && isPrivate) || isDefault || isStatic;
-	if (this.parsingJava8Plus) {
-		if (bodyAllowed && hasSemicolonBody) {
-			md.modifiers |= ExtraCompilerModifiers.AccSemicolonBody; // avoid complaints regarding undocumented empty body
-		}
-	} else {
-		if (isDefault) problemReporter().defaultMethodsNotBelow18(md);
-		if (isStatic) problemReporter().staticInterfaceMethodsNotBelow18(md);
+	boolean bodyAllowed = (isParsingJava9Plus() && isPrivate) || isDefault || isStatic;
+	if (bodyAllowed && hasSemicolonBody) {
+		md.modifiers |= ExtraCompilerModifiers.AccSemicolonBody; // avoid complaints regarding undocumented empty body
 	}
 	if (!bodyAllowed && !this.statementRecoveryActivated && !hasSemicolonBody) {
 		problemReporter().abstractMethodNeedingNoBody(md);
@@ -5116,7 +4854,7 @@ protected void consumeLocalVariableDeclarationStatement() {
 					position--;
 				}
 				if (position >= 0)
-					this.recoveryScanner.insertTokenAhead(TerminalTokens.TokenNameEQUAL, position);
+					this.recoveryScanner.insertTokenAhead(TerminalToken.TokenNameEQUAL, position);
 			}
 
 			if (this.currentElement != null) {
@@ -5153,11 +4891,6 @@ protected void consumeMarkerAnnotation(boolean isTypeAnnotation) {
 		pushOnTypeAnnotationStack(markerAnnotation);
 	} else {
 		pushOnExpressionStack(markerAnnotation);
-	}
-	if(!this.statementRecoveryActivated &&
-			this.options.sourceLevel < ClassFileConstants.JDK1_5 &&
-			this.lastErrorEndPositionBeforeRecovery < this.scanner.currentPosition) {
-		problemReporter().invalidUsageOfAnnotation(markerAnnotation);
 	}
 	this.recordStringLiterals = true;
 
@@ -5258,11 +4991,7 @@ protected void consumeMethodDeclaration(boolean isNotAbstract, boolean isDefault
 	md.bodyEnd = this.endPosition;
 	md.declarationSourceEnd = flushCommentsDefinedPriorTo(this.endStatementPosition);
 	if (isDefaultMethod && !this.tolerateDefaultClassMethods) {
-		if (this.options.sourceLevel >= ClassFileConstants.JDK1_8) {
-			problemReporter().defaultModifierIllegallySpecified(md.sourceStart, md.sourceEnd);
-		} else {
-			problemReporter().illegalModifierForMethod(md);
-		}
+		problemReporter().defaultModifierIllegallySpecified(md.sourceStart, md.sourceEnd);
 	}
 }
 protected void consumeMethodHeader() {
@@ -5397,7 +5126,7 @@ protected void consumeMethodHeaderName(boolean isAnnotationMethod) {
 					== Util.getLineNumber(md.sourceStart, this.scanner.lineEnds, 0, this.scanner.linePtr))){
 			this.lastCheckPoint = md.bodyStart;
 			this.currentElement = this.currentElement.add(md, 0);
-			this.lastIgnoredToken = -1;
+			this.lastIgnoredToken = TokenNameInvalid;
 		} else {
 			this.lastCheckPoint = md.sourceStart;
 			this.restartRecovery = true;
@@ -5467,7 +5196,7 @@ protected void consumeMethodHeaderNameWithTypeParameters(boolean isAnnotationMet
 			}
 			this.lastCheckPoint = md.bodyStart;
 			this.currentElement = this.currentElement.add(md, 0);
-			this.lastIgnoredToken = -1;
+			this.lastIgnoredToken = TokenNameInvalid;
 		} else {
 			this.lastCheckPoint = md.sourceStart;
 			this.restartRecovery = true;
@@ -5481,7 +5210,9 @@ protected void consumeMethodHeaderRightParen() {
 	AbstractMethodDeclaration md = (AbstractMethodDeclaration) this.astStack[this.astPtr];
 	md.sourceEnd = 	this.rParenPos;
 	//arguments
-	if (length != 0) {
+	//issue 3278: we must explicitly check for instance type, to avoid ClassCastException.
+	//in very specific cases, preventing the proposal list to be correctly completed.
+	if (length != 0 && (this.astStack[this.astPtr + 1]) instanceof Argument) {
 		Argument arg = (Argument) this.astStack[this.astPtr + 1];
 		if (arg.isReceiver()) {
 			md.receiver = (Receiver) arg;
@@ -5538,7 +5269,7 @@ protected void consumeMethodHeaderRightParen() {
 				|| (this.currentToken == TokenNameLBRACE)
 				|| (this.currentToken == TokenNamethrows)){
 				this.currentElement = this.currentElement.add(md, 0);
-				this.lastIgnoredToken = -1;
+				this.lastIgnoredToken = TokenNameInvalid;
 			}
 		}
 	}
@@ -5711,13 +5442,6 @@ protected void consumeTypeAnnotation() {
 	// TypeAnnotation ::= NormalTypeAnnotation
 	// TypeAnnotation ::= MarkerTypeAnnotation
 	// TypeAnnotation ::= SingleMemberTypeAnnotation
-
-	if (!this.statementRecoveryActivated &&
-			this.options.sourceLevel < ClassFileConstants.JDK1_8 &&
-			this.lastErrorEndPositionBeforeRecovery < this.scanner.currentPosition) {
-		Annotation annotation = this.typeAnnotationStack[this.typeAnnotationPtr];
-		problemReporter().invalidUsageOfTypeAnnotations(annotation);
-	}
 	this.dimensions = this.intStack[this.intPtr--]; // https://bugs.eclipse.org/bugs/show_bug.cgi?id=417660
 }
 protected void consumeOneMoreTypeAnnotation() {
@@ -5786,11 +5510,6 @@ protected void consumeNormalAnnotation(boolean isTypeAnnotation) {
 		}
 	}
 
-	if(!this.statementRecoveryActivated &&
-			this.options.sourceLevel < ClassFileConstants.JDK1_5 &&
-			this.lastErrorEndPositionBeforeRecovery < this.scanner.currentPosition) {
-		problemReporter().invalidUsageOfAnnotation(normalAnnotation);
-	}
 	this.recordStringLiterals = true;
 }
 protected void consumeOneDimLoop(boolean isAnnotated) {
@@ -5808,14 +5527,7 @@ protected void consumeOnlySynchronized() {
 	this.expressionLengthPtr--;
 }
 protected void consumeOnlyTypeArguments() {
-	if(!this.statementRecoveryActivated &&
-			this.options.sourceLevel < ClassFileConstants.JDK1_5 &&
-			this.lastErrorEndPositionBeforeRecovery < this.scanner.currentPosition) {
-		int length = this.genericsLengthStack[this.genericsLengthPtr];
-		problemReporter().invalidUsageOfTypeArguments(
-			(TypeReference)this.genericsStack[this.genericsPtr - length + 1],
-			(TypeReference)this.genericsStack[this.genericsPtr]);
-	}
+// noop on 1.8+
 }
 protected void consumeOnlyTypeArgumentsForCastExpression() {
 	// OnlyTypeArgumentsForCastExpression ::= OnlyTypeArguments
@@ -5835,10 +5547,8 @@ protected void consumeOpenBlock() {
 }
 protected void consumePackageComment() {
 	// get possible comment for syntax since 1.5
-	if(this.options.sourceLevel >= ClassFileConstants.JDK1_5) {
-		checkComment();
-		resetModifiers();
-	}
+	checkComment();
+	resetModifiers();
 }
 protected void consumeInternalCompilationUnitWithModuleDeclaration() {
 	this.compilationUnit.moduleDeclaration = (ModuleDeclaration)this.astStack[this.astPtr--];
@@ -5851,7 +5561,7 @@ protected void consumeRequiresStatement() {
 	if (this.currentElement instanceof RecoveredModule) {
 		this.lastCheckPoint = req.declarationSourceEnd + 1;
 		this.currentElement = this.currentElement.add(req, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		this.restartRecovery = true; // used to avoid branching back into the regular automaton
 	}
 }
@@ -5888,7 +5598,7 @@ protected void consumeExportsStatement() {
 	if (this.currentElement instanceof RecoveredPackageVisibilityStatement) {
 		this.lastCheckPoint = expt.declarationSourceEnd + 1;
 		this.currentElement = this.currentElement.parent;
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		this.restartRecovery = true;
 		// used to avoid branching back into the regular automaton
 	}
@@ -5942,7 +5652,7 @@ protected void consumeOpensStatement() {
 	if (this.currentElement instanceof RecoveredPackageVisibilityStatement) {
 		this.lastCheckPoint = expt.declarationSourceEnd + 1;
 		this.currentElement = this.currentElement.parent;
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		this.restartRecovery = true;
 		// used to avoid branching back into the regular automaton
 	}
@@ -6013,7 +5723,7 @@ protected void consumeUsesStatement() {
 	// recovery
 	if (this.currentElement instanceof RecoveredModule){
 		this.lastCheckPoint = stmt.declarationSourceEnd;
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		this.restartRecovery = true;
 	}
 }
@@ -6070,7 +5780,7 @@ protected void consumeProvidesInterface() {
 	if (this.currentElement instanceof RecoveredModule) {
 		this.lastCheckPoint = siName.sourceEnd + 1;
 		this.currentElement = this.currentElement.add(ref, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	}
 }
 protected void consumeSingleServiceImplName() {
@@ -6102,7 +5812,7 @@ protected void consumeProvidesStatement() {
 	ref.declarationEnd = ref.declarationSourceEnd = this.endStatementPosition;
 	//recovery
 	if (this.currentElement instanceof RecoveredProvidesStatement) {
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		this.currentElement = this.currentElement.parent;
 		this.restartRecovery = true; // used to avoid branching back into the regular automaton
 	}
@@ -6193,7 +5903,7 @@ protected void consumeModuleHeader() {
 	if (this.currentElement != null){
 		this.lastCheckPoint = typeDecl.bodyStart;
 		this.currentElement = this.currentElement.add(typeDecl, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	}
 		// javadoc
 //		typeDecl.javadoc = this.javadoc;
@@ -6483,9 +6193,9 @@ private void rejectIllegalTypeAnnotations(TypeReference typeReference) {
 				problemReporter().misplacedTypeAnnotations(misplacedAnnotations[0], misplacedAnnotations[misplacedAnnotations.length - 1]);
 		}
 	}
-typeReference.annotations = null;
-typeReference.setAnnotationsOnDimensions(null);
-typeReference.bits &= ~ASTNode.HasTypeAnnotations;
+	typeReference.annotations = null;
+	typeReference.setAnnotationsOnDimensions(null);
+	typeReference.bits &= ~ASTNode.HasTypeAnnotations;
 }
 protected void consumeQualifiedSuperReceiver() {
 	// QualifiedSuperReceiver ::= Name '.' 'super'
@@ -6729,1734 +6439,1722 @@ protected void consumeZeroTypeAnnotations() {
 	// Name ::= SimpleName
 	// TypeAnnotationsopt ::= $empty
 	pushOnTypeAnnotationLengthStack(0); // signal absence of @308 annotations.
+	if (this.currentElement instanceof RecoveredAnnotation ann) {
+		if (ann.parent instanceof RecoveredMethod meth
+				&& !meth.foundOpeningBrace
+				&& this.currentToken == TokenNameRPAREN) {
+			// take note of an incomplete annotation "@Ann(v=)":
+			meth.incompleteParameterAnnotationSeen = true;
+		}
+		if (this.identifierPtr > ann.identifierPtr) {
+			ann.hasPendingMemberValueName = true;
+			ann.errorToken = this.currentToken;
+		}
+	}
 }
 // BEGIN_AUTOGENERATED_REGION_CONSUME_RULE
 // This method is part of an automatic generation : do NOT edit-modify
 protected void consumeRule(int act) {
   switch ( act ) {
-    case 43 : if (DEBUG) { System.out.println("Type ::= PrimitiveType"); }  //$NON-NLS-1$
+    case 40 : if (DEBUG) { System.out.println("Type ::= PrimitiveType"); }  //$NON-NLS-1$
 		    consumePrimitiveType(); 			break;
 
-    case 57 : if (DEBUG) { System.out.println("ReferenceType ::= ClassOrInterfaceType"); }  //$NON-NLS-1$
+    case 54 : if (DEBUG) { System.out.println("ReferenceType ::= ClassOrInterfaceType"); }  //$NON-NLS-1$
 		    consumeReferenceType(); 			break;
 
-    case 61 : if (DEBUG) { System.out.println("ClassOrInterface ::= Name"); }  //$NON-NLS-1$
+    case 58 : if (DEBUG) { System.out.println("ClassOrInterface ::= Name"); }  //$NON-NLS-1$
 		    consumeClassOrInterfaceName(); 			break;
 
-    case 62 : if (DEBUG) { System.out.println("ClassOrInterface ::= GenericType DOT Name"); }  //$NON-NLS-1$
+    case 59 : if (DEBUG) { System.out.println("ClassOrInterface ::= GenericType DOT Name"); }  //$NON-NLS-1$
 		    consumeClassOrInterface(); 			break;
 
-    case 63 : if (DEBUG) { System.out.println("GenericType ::= ClassOrInterface TypeArguments"); }  //$NON-NLS-1$
+    case 60 : if (DEBUG) { System.out.println("GenericType ::= ClassOrInterface TypeArguments"); }  //$NON-NLS-1$
 		    consumeGenericType(); 			break;
 
-    case 64 : if (DEBUG) { System.out.println("GenericType ::= ClassOrInterface LESS GREATER"); }  //$NON-NLS-1$
+    case 61 : if (DEBUG) { System.out.println("GenericType ::= ClassOrInterface LESS GREATER"); }  //$NON-NLS-1$
 		    consumeGenericTypeWithDiamond(); 			break;
 
-    case 65 : if (DEBUG) { System.out.println("ArrayTypeWithTypeArgumentsName ::= GenericType DOT Name"); }  //$NON-NLS-1$
+    case 62 : if (DEBUG) { System.out.println("ArrayTypeWithTypeArgumentsName ::= GenericType DOT Name"); }  //$NON-NLS-1$
 		    consumeArrayTypeWithTypeArgumentsName(); 			break;
 
-    case 66 : if (DEBUG) { System.out.println("ArrayType ::= PrimitiveType Dims"); }  //$NON-NLS-1$
+    case 63 : if (DEBUG) { System.out.println("ArrayType ::= PrimitiveType Dims"); }  //$NON-NLS-1$
 		    consumePrimitiveArrayType(); 			break;
 
-    case 67 : if (DEBUG) { System.out.println("ArrayType ::= Name Dims"); }  //$NON-NLS-1$
+    case 64 : if (DEBUG) { System.out.println("ArrayType ::= Name Dims"); }  //$NON-NLS-1$
 		    consumeNameArrayType(); 			break;
 
-    case 68 : if (DEBUG) { System.out.println("ArrayType ::= ArrayTypeWithTypeArgumentsName Dims"); }  //$NON-NLS-1$
+    case 65 : if (DEBUG) { System.out.println("ArrayType ::= ArrayTypeWithTypeArgumentsName Dims"); }  //$NON-NLS-1$
 		    consumeGenericTypeNameArrayType(); 			break;
 
-    case 69 : if (DEBUG) { System.out.println("ArrayType ::= GenericType Dims"); }  //$NON-NLS-1$
+    case 66 : if (DEBUG) { System.out.println("ArrayType ::= GenericType Dims"); }  //$NON-NLS-1$
 		    consumeGenericTypeArrayType(); 			break;
 
-    case 71 : if (DEBUG) { System.out.println("Name ::= SimpleName"); }  //$NON-NLS-1$
+    case 68 : if (DEBUG) { System.out.println("Name ::= SimpleName"); }  //$NON-NLS-1$
 		    consumeZeroTypeAnnotations(); 			break;
 
-    case 76 : if (DEBUG) { System.out.println("UnannotatableName ::= UnannotatableName DOT SimpleName"); }  //$NON-NLS-1$
+    case 73 : if (DEBUG) { System.out.println("UnannotatableName ::= UnannotatableName DOT SimpleName"); }  //$NON-NLS-1$
 		    consumeUnannotatableQualifiedName(); 			break;
 
-    case 77 : if (DEBUG) { System.out.println("QualifiedName ::= Name DOT SimpleName"); }  //$NON-NLS-1$
+    case 74 : if (DEBUG) { System.out.println("QualifiedName ::= Name DOT SimpleName"); }  //$NON-NLS-1$
 		    consumeQualifiedName(false); 			break;
 
-    case 78 : if (DEBUG) { System.out.println("QualifiedName ::= Name DOT TypeAnnotations SimpleName"); }  //$NON-NLS-1$
+    case 75 : if (DEBUG) { System.out.println("QualifiedName ::= Name DOT TypeAnnotations SimpleName"); }  //$NON-NLS-1$
 		    consumeQualifiedName(true); 			break;
 
-    case 79 : if (DEBUG) { System.out.println("TypeAnnotationsopt ::="); }  //$NON-NLS-1$
+    case 76 : if (DEBUG) { System.out.println("TypeAnnotationsopt ::="); }  //$NON-NLS-1$
 		    consumeZeroTypeAnnotations(); 			break;
 
-     case 83 : if (DEBUG) { System.out.println("TypeAnnotations0 ::= TypeAnnotations0 TypeAnnotation"); }  //$NON-NLS-1$
+     case 80 : if (DEBUG) { System.out.println("TypeAnnotations0 ::= TypeAnnotations0 TypeAnnotation"); }  //$NON-NLS-1$
 		    consumeOneMoreTypeAnnotation(); 			break;
 
-     case 84 : if (DEBUG) { System.out.println("TypeAnnotation ::= NormalTypeAnnotation"); }  //$NON-NLS-1$
+     case 81 : if (DEBUG) { System.out.println("TypeAnnotation ::= NormalTypeAnnotation"); }  //$NON-NLS-1$
 		    consumeTypeAnnotation(); 			break;
 
-     case 85 : if (DEBUG) { System.out.println("TypeAnnotation ::= MarkerTypeAnnotation"); }  //$NON-NLS-1$
+     case 82 : if (DEBUG) { System.out.println("TypeAnnotation ::= MarkerTypeAnnotation"); }  //$NON-NLS-1$
 		    consumeTypeAnnotation(); 			break;
 
-     case 86 : if (DEBUG) { System.out.println("TypeAnnotation ::= SingleMemberTypeAnnotation"); }  //$NON-NLS-1$
+     case 83 : if (DEBUG) { System.out.println("TypeAnnotation ::= SingleMemberTypeAnnotation"); }  //$NON-NLS-1$
 		    consumeTypeAnnotation(); 			break;
 
-    case 87 : if (DEBUG) { System.out.println("TypeAnnotationName ::= AT308 UnannotatableName"); }  //$NON-NLS-1$
+    case 84 : if (DEBUG) { System.out.println("TypeAnnotationName ::= AT308 UnannotatableName"); }  //$NON-NLS-1$
 		    consumeAnnotationName() ; 			break;
 
-    case 88 : if (DEBUG) { System.out.println("NormalTypeAnnotation ::= TypeAnnotationName LPAREN..."); }  //$NON-NLS-1$
+    case 85 : if (DEBUG) { System.out.println("NormalTypeAnnotation ::= TypeAnnotationName LPAREN..."); }  //$NON-NLS-1$
 		    consumeNormalAnnotation(true) ; 			break;
 
-    case 89 : if (DEBUG) { System.out.println("MarkerTypeAnnotation ::= TypeAnnotationName"); }  //$NON-NLS-1$
+    case 86 : if (DEBUG) { System.out.println("MarkerTypeAnnotation ::= TypeAnnotationName"); }  //$NON-NLS-1$
 		    consumeMarkerAnnotation(true) ; 			break;
 
-    case 90 : if (DEBUG) { System.out.println("SingleMemberTypeAnnotation ::= TypeAnnotationName LPAREN"); }  //$NON-NLS-1$
+    case 87 : if (DEBUG) { System.out.println("SingleMemberTypeAnnotation ::= TypeAnnotationName LPAREN"); }  //$NON-NLS-1$
 		    consumeSingleMemberAnnotation(true) ; 			break;
 
-    case 91 : if (DEBUG) { System.out.println("RejectTypeAnnotations ::="); }  //$NON-NLS-1$
+    case 88 : if (DEBUG) { System.out.println("RejectTypeAnnotations ::="); }  //$NON-NLS-1$
 		    consumeNonTypeUseName(); 			break;
 
-    case 92 : if (DEBUG) { System.out.println("PushZeroTypeAnnotations ::="); }  //$NON-NLS-1$
+    case 89 : if (DEBUG) { System.out.println("PushZeroTypeAnnotations ::="); }  //$NON-NLS-1$
 		    consumeZeroTypeAnnotations(); 			break;
 
-    case 93 : if (DEBUG) { System.out.println("VariableDeclaratorIdOrThis ::= this"); }  //$NON-NLS-1$
+    case 90 : if (DEBUG) { System.out.println("VariableDeclaratorIdOrThis ::= this"); }  //$NON-NLS-1$
 		    consumeExplicitThisParameter(false); 			break;
 
-    case 94 : if (DEBUG) { System.out.println("VariableDeclaratorIdOrThis ::= UnannotatableName DOT this"); }  //$NON-NLS-1$
+    case 91 : if (DEBUG) { System.out.println("VariableDeclaratorIdOrThis ::= UnannotatableName DOT this"); }  //$NON-NLS-1$
 		    consumeExplicitThisParameter(true); 			break;
 
-    case 95 : if (DEBUG) { System.out.println("VariableDeclaratorIdOrThis ::= VariableDeclaratorId"); }  //$NON-NLS-1$
+    case 92 : if (DEBUG) { System.out.println("VariableDeclaratorIdOrThis ::= VariableDeclaratorId"); }  //$NON-NLS-1$
 		    consumeVariableDeclaratorIdParameter(); 			break;
 
-    case 96 : if (DEBUG) { System.out.println("CompilationUnit ::= EnterCompilationUnit..."); }  //$NON-NLS-1$
+    case 93 : if (DEBUG) { System.out.println("CompilationUnit ::= EnterCompilationUnit..."); }  //$NON-NLS-1$
 		    consumeCompilationUnit(); 			break;
 
-    case 97 : if (DEBUG) { System.out.println("InternalCompilationUnit ::= PackageDeclaration"); }  //$NON-NLS-1$
+    case 94 : if (DEBUG) { System.out.println("InternalCompilationUnit ::= PackageDeclaration"); }  //$NON-NLS-1$
 		    consumeInternalCompilationUnit(); 			break;
 
-    case 98 : if (DEBUG) { System.out.println("InternalCompilationUnit ::= PackageDeclaration..."); }  //$NON-NLS-1$
+    case 95 : if (DEBUG) { System.out.println("InternalCompilationUnit ::= PackageDeclaration..."); }  //$NON-NLS-1$
 		    consumeInternalCompilationUnit(); 			break;
 
-    case 99 : if (DEBUG) { System.out.println("InternalCompilationUnit ::= PackageDeclaration..."); }  //$NON-NLS-1$
+    case 96 : if (DEBUG) { System.out.println("InternalCompilationUnit ::= PackageDeclaration..."); }  //$NON-NLS-1$
 		    consumeInternalCompilationUnitWithTypes(); 			break;
 
-    case 100 : if (DEBUG) { System.out.println("InternalCompilationUnit ::= PackageDeclaration..."); }  //$NON-NLS-1$
+    case 97 : if (DEBUG) { System.out.println("InternalCompilationUnit ::= PackageDeclaration..."); }  //$NON-NLS-1$
 		    consumeInternalCompilationUnitWithTypes(); 			break;
 
-    case 101 : if (DEBUG) { System.out.println("InternalCompilationUnit ::= ImportDeclarations..."); }  //$NON-NLS-1$
+    case 98 : if (DEBUG) { System.out.println("InternalCompilationUnit ::= ImportDeclarations..."); }  //$NON-NLS-1$
 		    consumeInternalCompilationUnit(); 			break;
 
-    case 102 : if (DEBUG) { System.out.println("InternalCompilationUnit ::="); }  //$NON-NLS-1$
+    case 99 : if (DEBUG) { System.out.println("InternalCompilationUnit ::="); }  //$NON-NLS-1$
 		    consumeEmptyInternalCompilationUnit(); 			break;
 
-    case 103 : if (DEBUG) { System.out.println("InternalCompilationUnit ::= ImportDeclarations..."); }  //$NON-NLS-1$
+    case 100 : if (DEBUG) { System.out.println("InternalCompilationUnit ::= ImportDeclarations..."); }  //$NON-NLS-1$
 		    consumeInternalCompilationUnitWithModuleDeclaration(); 			break;
 
-    case 104 : if (DEBUG) { System.out.println("InternalCompilationUnit ::= ModuleDeclaration"); }  //$NON-NLS-1$
+    case 101 : if (DEBUG) { System.out.println("InternalCompilationUnit ::= ModuleDeclaration"); }  //$NON-NLS-1$
 		    consumeInternalCompilationUnitWithModuleDeclaration(); 			break;
 
-    case 105 : if (DEBUG) { System.out.println("ModuleDeclaration ::= ModuleHeader ModuleBody"); }  //$NON-NLS-1$
+    case 102 : if (DEBUG) { System.out.println("ModuleDeclaration ::= ModuleHeader ModuleBody"); }  //$NON-NLS-1$
 		    consumeModuleDeclaration(); 			break;
 
-    case 106 : if (DEBUG) { System.out.println("InternalCompilationUnit ::=..."); }  //$NON-NLS-1$
+    case 103 : if (DEBUG) { System.out.println("InternalCompilationUnit ::=..."); }  //$NON-NLS-1$
 		    consumeInternalCompilationUnitWithPotentialImplicitlyDeclaredClass(); 			break;
 
-    case 107 : if (DEBUG) { System.out.println("InternalCompilationUnit ::= ImportDeclarations..."); }  //$NON-NLS-1$
+    case 104 : if (DEBUG) { System.out.println("InternalCompilationUnit ::= ImportDeclarations..."); }  //$NON-NLS-1$
 		    consumeInternalCompilationUnitWithPotentialImplicitlyDeclaredClass(); 			break;
 
-    case 108 : if (DEBUG) { System.out.println("ModuleHeader ::= Modifiersopt ModuleModifieropt module"); }  //$NON-NLS-1$
+    case 105 : if (DEBUG) { System.out.println("ModuleHeader ::= Modifiersopt ModuleModifieropt module"); }  //$NON-NLS-1$
 		    consumeModuleHeader(); 			break;
 
-    case 110 : if (DEBUG) { System.out.println("ModuleModifieropt ::= ModuleModifier"); }  //$NON-NLS-1$
+    case 107 : if (DEBUG) { System.out.println("ModuleModifieropt ::= ModuleModifier"); }  //$NON-NLS-1$
 		    consumeModuleModifiers(); 			break;
 
-    case 113 : if (DEBUG) { System.out.println("ModuleStatementsOpt ::="); }  //$NON-NLS-1$
+    case 110 : if (DEBUG) { System.out.println("ModuleStatementsOpt ::="); }  //$NON-NLS-1$
 		    consumeEmptyModuleStatementsOpt(); 			break;
 
-    case 116 : if (DEBUG) { System.out.println("ModuleStatements ::= ModuleStatements ModuleStatement"); }  //$NON-NLS-1$
+    case 113 : if (DEBUG) { System.out.println("ModuleStatements ::= ModuleStatements ModuleStatement"); }  //$NON-NLS-1$
 		    consumeModuleStatements(); 			break;
 
-    case 122 : if (DEBUG) { System.out.println("RequiresStatement ::= SingleRequiresModuleName SEMICOLON"); }  //$NON-NLS-1$
+    case 119 : if (DEBUG) { System.out.println("RequiresStatement ::= SingleRequiresModuleName SEMICOLON"); }  //$NON-NLS-1$
 		    consumeRequiresStatement(); 			break;
 
-    case 123 : if (DEBUG) { System.out.println("SingleRequiresModuleName ::= requires..."); }  //$NON-NLS-1$
+    case 120 : if (DEBUG) { System.out.println("SingleRequiresModuleName ::= requires..."); }  //$NON-NLS-1$
 		    consumeSingleRequiresModuleName(); 			break;
 
-    case 124 : if (DEBUG) { System.out.println("RequiresModifiersopt ::= RequiresModifiers"); }  //$NON-NLS-1$
+    case 121 : if (DEBUG) { System.out.println("RequiresModifiersopt ::= RequiresModifiers"); }  //$NON-NLS-1$
 		    consumeModifiers(); 			break;
 
-    case 125 : if (DEBUG) { System.out.println("RequiresModifiersopt ::="); }  //$NON-NLS-1$
+    case 122 : if (DEBUG) { System.out.println("RequiresModifiersopt ::="); }  //$NON-NLS-1$
 		    consumeDefaultModifiers(); 			break;
 
-    case 127 : if (DEBUG) { System.out.println("RequiresModifiers ::= RequiresModifiers RequiresModifier"); }  //$NON-NLS-1$
+    case 124 : if (DEBUG) { System.out.println("RequiresModifiers ::= RequiresModifiers RequiresModifier"); }  //$NON-NLS-1$
 		    consumeModifiers2(); 			break;
 
-    case 130 : if (DEBUG) { System.out.println("ExportsStatement ::= ExportsHeader TargetModuleListopt"); }  //$NON-NLS-1$
+    case 127 : if (DEBUG) { System.out.println("ExportsStatement ::= ExportsHeader TargetModuleListopt"); }  //$NON-NLS-1$
 		    consumeExportsStatement(); 			break;
 
-    case 131 : if (DEBUG) { System.out.println("ExportsHeader ::= exports SinglePkgName"); }  //$NON-NLS-1$
+    case 128 : if (DEBUG) { System.out.println("ExportsHeader ::= exports SinglePkgName"); }  //$NON-NLS-1$
 		    consumeExportsHeader(); 			break;
 
-    case 133 : if (DEBUG) { System.out.println("TargetModuleListopt ::= to TargetModuleNameList"); }  //$NON-NLS-1$
+    case 130 : if (DEBUG) { System.out.println("TargetModuleListopt ::= to TargetModuleNameList"); }  //$NON-NLS-1$
 		    consumeTargetModuleList(); 			break;
 
-    case 134 : if (DEBUG) { System.out.println("TargetModuleName ::= UnannotatableName"); }  //$NON-NLS-1$
+    case 131 : if (DEBUG) { System.out.println("TargetModuleName ::= UnannotatableName"); }  //$NON-NLS-1$
 		    consumeSingleTargetModuleName(); 			break;
 
-    case 136 : if (DEBUG) { System.out.println("TargetModuleNameList ::= TargetModuleNameList COMMA..."); }  //$NON-NLS-1$
+    case 133 : if (DEBUG) { System.out.println("TargetModuleNameList ::= TargetModuleNameList COMMA..."); }  //$NON-NLS-1$
 		    consumeTargetModuleNameList(); 			break;
 
-    case 137 : if (DEBUG) { System.out.println("SinglePkgName ::= UnannotatableName"); }  //$NON-NLS-1$
+    case 134 : if (DEBUG) { System.out.println("SinglePkgName ::= UnannotatableName"); }  //$NON-NLS-1$
 		    consumeSinglePkgName(); 			break;
 
-    case 138 : if (DEBUG) { System.out.println("OpensStatement ::= OpensHeader TargetModuleListopt..."); }  //$NON-NLS-1$
+    case 135 : if (DEBUG) { System.out.println("OpensStatement ::= OpensHeader TargetModuleListopt..."); }  //$NON-NLS-1$
 		    consumeOpensStatement(); 			break;
 
-    case 139 : if (DEBUG) { System.out.println("OpensHeader ::= opens SinglePkgName"); }  //$NON-NLS-1$
+    case 136 : if (DEBUG) { System.out.println("OpensHeader ::= opens SinglePkgName"); }  //$NON-NLS-1$
 		    consumeOpensHeader(); 			break;
 
-    case 140 : if (DEBUG) { System.out.println("UsesStatement ::= UsesHeader SEMICOLON"); }  //$NON-NLS-1$
+    case 137 : if (DEBUG) { System.out.println("UsesStatement ::= UsesHeader SEMICOLON"); }  //$NON-NLS-1$
 		    consumeUsesStatement(); 			break;
 
-    case 141 : if (DEBUG) { System.out.println("UsesHeader ::= uses Name"); }  //$NON-NLS-1$
+    case 138 : if (DEBUG) { System.out.println("UsesHeader ::= uses Name"); }  //$NON-NLS-1$
 		    consumeUsesHeader(); 			break;
 
-    case 142 : if (DEBUG) { System.out.println("ProvidesStatement ::= ProvidesInterface WithClause..."); }  //$NON-NLS-1$
+    case 139 : if (DEBUG) { System.out.println("ProvidesStatement ::= ProvidesInterface WithClause..."); }  //$NON-NLS-1$
 		    consumeProvidesStatement(); 			break;
 
-    case 143 : if (DEBUG) { System.out.println("ProvidesInterface ::= provides Name"); }  //$NON-NLS-1$
+    case 140 : if (DEBUG) { System.out.println("ProvidesInterface ::= provides Name"); }  //$NON-NLS-1$
 		    consumeProvidesInterface(); 			break;
 
-    case 144 : if (DEBUG) { System.out.println("ServiceImplName ::= Name"); }  //$NON-NLS-1$
+    case 141 : if (DEBUG) { System.out.println("ServiceImplName ::= Name"); }  //$NON-NLS-1$
 		    consumeSingleServiceImplName(); 			break;
 
-    case 146 : if (DEBUG) { System.out.println("ServiceImplNameList ::= ServiceImplNameList COMMA..."); }  //$NON-NLS-1$
+    case 143 : if (DEBUG) { System.out.println("ServiceImplNameList ::= ServiceImplNameList COMMA..."); }  //$NON-NLS-1$
 		    consumeServiceImplNameList(); 			break;
 
-    case 147 : if (DEBUG) { System.out.println("WithClause ::= with ServiceImplNameList"); }  //$NON-NLS-1$
+    case 144 : if (DEBUG) { System.out.println("WithClause ::= with ServiceImplNameList"); }  //$NON-NLS-1$
 		    consumeWithClause(); 			break;
 
-    case 148 : if (DEBUG) { System.out.println("ReduceImports ::="); }  //$NON-NLS-1$
+    case 145 : if (DEBUG) { System.out.println("ReduceImports ::="); }  //$NON-NLS-1$
 		    consumeReduceImports(); 			break;
 
-    case 149 : if (DEBUG) { System.out.println("EnterCompilationUnit ::="); }  //$NON-NLS-1$
+    case 146 : if (DEBUG) { System.out.println("EnterCompilationUnit ::="); }  //$NON-NLS-1$
 		    consumeEnterCompilationUnit(); 			break;
 
-    case 172 : if (DEBUG) { System.out.println("CatchHeader ::= catch LPAREN CatchFormalParameter RPAREN"); }  //$NON-NLS-1$
+    case 169 : if (DEBUG) { System.out.println("CatchHeader ::= catch LPAREN CatchFormalParameter RPAREN"); }  //$NON-NLS-1$
 		    consumeCatchHeader(); 			break;
 
-    case 174 : if (DEBUG) { System.out.println("ImportDeclarations ::= ImportDeclarations..."); }  //$NON-NLS-1$
+    case 171 : if (DEBUG) { System.out.println("ImportDeclarations ::= ImportDeclarations..."); }  //$NON-NLS-1$
 		    consumeImportDeclarations(); 			break;
 
-    case 176 : if (DEBUG) { System.out.println("TypeDeclarations ::= TypeDeclarations TypeDeclaration"); }  //$NON-NLS-1$
+    case 173 : if (DEBUG) { System.out.println("TypeDeclarations ::= TypeDeclarations TypeDeclaration"); }  //$NON-NLS-1$
 		    consumeTypeDeclarations(); 			break;
 
-    case 177 : if (DEBUG) { System.out.println("PackageDeclaration ::= PackageDeclarationName SEMICOLON"); }  //$NON-NLS-1$
+    case 174 : if (DEBUG) { System.out.println("PackageDeclaration ::= PackageDeclarationName SEMICOLON"); }  //$NON-NLS-1$
 		    consumePackageDeclaration(); 			break;
 
-    case 178 : if (DEBUG) { System.out.println("PackageDeclarationName ::= Modifiers package..."); }  //$NON-NLS-1$
+    case 175 : if (DEBUG) { System.out.println("PackageDeclarationName ::= Modifiers package..."); }  //$NON-NLS-1$
 		    consumePackageDeclarationNameWithModifiers(); 			break;
 
-    case 179 : if (DEBUG) { System.out.println("PackageDeclarationName ::= PackageComment package Name"); }  //$NON-NLS-1$
+    case 176 : if (DEBUG) { System.out.println("PackageDeclarationName ::= PackageComment package Name"); }  //$NON-NLS-1$
 		    consumePackageDeclarationName(); 			break;
 
-    case 180 : if (DEBUG) { System.out.println("PackageComment ::="); }  //$NON-NLS-1$
+    case 177 : if (DEBUG) { System.out.println("PackageComment ::="); }  //$NON-NLS-1$
 		    consumePackageComment(); 			break;
 
-    case 185 : if (DEBUG) { System.out.println("SingleTypeImportDeclaration ::=..."); }  //$NON-NLS-1$
+    case 182 : if (DEBUG) { System.out.println("SingleTypeImportDeclaration ::=..."); }  //$NON-NLS-1$
 		    consumeImportDeclaration(); 			break;
 
-    case 186 : if (DEBUG) { System.out.println("SingleTypeImportDeclarationName ::= import Name..."); }  //$NON-NLS-1$
+    case 183 : if (DEBUG) { System.out.println("SingleTypeImportDeclarationName ::= import Name..."); }  //$NON-NLS-1$
 		    consumeSingleTypeImportDeclarationName(); 			break;
 
-    case 187 : if (DEBUG) { System.out.println("TypeImportOnDemandDeclaration ::=..."); }  //$NON-NLS-1$
+    case 184 : if (DEBUG) { System.out.println("TypeImportOnDemandDeclaration ::=..."); }  //$NON-NLS-1$
 		    consumeImportDeclaration(); 			break;
 
-    case 188 : if (DEBUG) { System.out.println("TypeImportOnDemandDeclarationName ::= import Name DOT..."); }  //$NON-NLS-1$
+    case 185 : if (DEBUG) { System.out.println("TypeImportOnDemandDeclarationName ::= import Name DOT..."); }  //$NON-NLS-1$
 		    consumeTypeImportOnDemandDeclarationName(); 			break;
 
-     case 191 : if (DEBUG) { System.out.println("TypeDeclaration ::= SEMICOLON"); }  //$NON-NLS-1$
+     case 188 : if (DEBUG) { System.out.println("TypeDeclaration ::= SEMICOLON"); }  //$NON-NLS-1$
 		    consumeEmptyTypeDeclaration(); 			break;
 
-    case 196 : if (DEBUG) { System.out.println("Modifiers ::= Modifiers Modifier"); }  //$NON-NLS-1$
+    case 193 : if (DEBUG) { System.out.println("Modifiers ::= Modifiers Modifier"); }  //$NON-NLS-1$
 		    consumeModifiers2(); 			break;
 
-    case 210 : if (DEBUG) { System.out.println("Modifier ::= Annotation"); }  //$NON-NLS-1$
+    case 207 : if (DEBUG) { System.out.println("Modifier ::= Annotation"); }  //$NON-NLS-1$
 		    consumeAnnotationAsModifier(); 			break;
 
-    case 211 : if (DEBUG) { System.out.println("ClassDeclaration ::= ClassHeader ClassBody"); }  //$NON-NLS-1$
+    case 208 : if (DEBUG) { System.out.println("ClassDeclaration ::= ClassHeader ClassBody"); }  //$NON-NLS-1$
 		    consumeClassDeclaration(); 			break;
 
-    case 212 : if (DEBUG) { System.out.println("ClassHeader ::= ClassHeaderName ClassHeaderExtendsopt..."); }  //$NON-NLS-1$
+    case 209 : if (DEBUG) { System.out.println("ClassHeader ::= ClassHeaderName ClassHeaderExtendsopt..."); }  //$NON-NLS-1$
 		    consumeClassHeader(); 			break;
 
-    case 213 : if (DEBUG) { System.out.println("ClassHeaderName ::= ClassHeaderName1 TypeParameters"); }  //$NON-NLS-1$
+    case 210 : if (DEBUG) { System.out.println("ClassHeaderName ::= ClassHeaderName1 TypeParameters"); }  //$NON-NLS-1$
 		    consumeTypeHeaderNameWithTypeParameters(); 			break;
 
-    case 215 : if (DEBUG) { System.out.println("ClassHeaderName1 ::= Modifiersopt class Identifier"); }  //$NON-NLS-1$
+    case 212 : if (DEBUG) { System.out.println("ClassHeaderName1 ::= Modifiersopt class Identifier"); }  //$NON-NLS-1$
 		    consumeClassHeaderName1(); 			break;
 
-    case 216 : if (DEBUG) { System.out.println("ClassHeaderExtends ::= extends ClassType"); }  //$NON-NLS-1$
+    case 213 : if (DEBUG) { System.out.println("ClassHeaderExtends ::= extends ClassType"); }  //$NON-NLS-1$
 		    consumeClassHeaderExtends(); 			break;
 
-    case 217 : if (DEBUG) { System.out.println("ClassHeaderImplements ::= implements InterfaceTypeList"); }  //$NON-NLS-1$
+    case 214 : if (DEBUG) { System.out.println("ClassHeaderImplements ::= implements InterfaceTypeList"); }  //$NON-NLS-1$
 		    consumeClassHeaderImplements(); 			break;
 
-    case 219 : if (DEBUG) { System.out.println("InterfaceTypeList ::= InterfaceTypeList COMMA..."); }  //$NON-NLS-1$
+    case 216 : if (DEBUG) { System.out.println("InterfaceTypeList ::= InterfaceTypeList COMMA..."); }  //$NON-NLS-1$
 		    consumeInterfaceTypeList(); 			break;
 
-    case 220 : if (DEBUG) { System.out.println("InterfaceType ::= ClassOrInterfaceType"); }  //$NON-NLS-1$
+    case 217 : if (DEBUG) { System.out.println("InterfaceType ::= ClassOrInterfaceType"); }  //$NON-NLS-1$
 		    consumeInterfaceType(); 			break;
 
-    case 223 : if (DEBUG) { System.out.println("ClassBodyDeclarations ::= ClassBodyDeclarations..."); }  //$NON-NLS-1$
+    case 220 : if (DEBUG) { System.out.println("ClassBodyDeclarations ::= ClassBodyDeclarations..."); }  //$NON-NLS-1$
 		    consumeClassBodyDeclarations(); 			break;
 
-    case 228 : if (DEBUG) { System.out.println("ImplicitlyDeclaredClassBodyDeclarations ::=..."); }  //$NON-NLS-1$
+    case 226 : if (DEBUG) { System.out.println("ImplicitlyDeclaredClassBodyDeclarations ::=..."); }  //$NON-NLS-1$
 		    consumeImplicitlyDeclaredClassBodyDeclarations(); 			break;
 
-    case 229 : if (DEBUG) { System.out.println("ClassBodyDeclaration ::= Diet NestedMethod..."); }  //$NON-NLS-1$
+    case 227 : if (DEBUG) { System.out.println("ClassBodyDeclaration ::= Diet NestedMethod..."); }  //$NON-NLS-1$
 		    consumeClassBodyDeclaration(); 			break;
 
-    case 230 : if (DEBUG) { System.out.println("Diet ::="); }  //$NON-NLS-1$
+    case 228 : if (DEBUG) { System.out.println("Diet ::="); }  //$NON-NLS-1$
 		    consumeDiet(); 			break;
 
-    case 231 : if (DEBUG) { System.out.println("Initializer ::= Diet NestedMethod CreateInitializer..."); }  //$NON-NLS-1$
+    case 229 : if (DEBUG) { System.out.println("Initializer ::= Diet NestedMethod CreateInitializer..."); }  //$NON-NLS-1$
 		    consumeClassBodyDeclaration(); 			break;
 
-    case 232 : if (DEBUG) { System.out.println("CreateInitializer ::="); }  //$NON-NLS-1$
+    case 230 : if (DEBUG) { System.out.println("CreateInitializer ::="); }  //$NON-NLS-1$
 		    consumeCreateInitializer(); 			break;
 
-    case 240 : if (DEBUG) { System.out.println("ClassMemberDeclaration ::= SEMICOLON"); }  //$NON-NLS-1$
+    case 238 : if (DEBUG) { System.out.println("ClassMemberDeclaration ::= SEMICOLON"); }  //$NON-NLS-1$
 		    consumeEmptyTypeDeclaration(); 			break;
 
-    case 243 : if (DEBUG) { System.out.println("FieldDeclaration ::= Modifiersopt Type..."); }  //$NON-NLS-1$
+    case 241 : if (DEBUG) { System.out.println("FieldDeclaration ::= Modifiersopt Type..."); }  //$NON-NLS-1$
 		    consumeFieldDeclaration(); 			break;
 
-    case 245 : if (DEBUG) { System.out.println("VariableDeclarators ::= VariableDeclarators COMMA..."); }  //$NON-NLS-1$
+    case 243 : if (DEBUG) { System.out.println("VariableDeclarators ::= VariableDeclarators COMMA..."); }  //$NON-NLS-1$
 		    consumeVariableDeclarators(); 			break;
 
-    case 248 : if (DEBUG) { System.out.println("EnterVariable ::="); }  //$NON-NLS-1$
+    case 246 : if (DEBUG) { System.out.println("EnterVariable ::="); }  //$NON-NLS-1$
 		    consumeEnterVariable(); 			break;
 
-    case 249 : if (DEBUG) { System.out.println("ExitVariableWithInitialization ::="); }  //$NON-NLS-1$
+    case 247 : if (DEBUG) { System.out.println("ExitVariableWithInitialization ::="); }  //$NON-NLS-1$
 		    consumeExitVariableWithInitialization(); 			break;
 
-    case 250 : if (DEBUG) { System.out.println("ExitVariableWithoutInitialization ::="); }  //$NON-NLS-1$
+    case 248 : if (DEBUG) { System.out.println("ExitVariableWithoutInitialization ::="); }  //$NON-NLS-1$
 		    consumeExitVariableWithoutInitialization(); 			break;
 
-    case 251 : if (DEBUG) { System.out.println("ForceNoDiet ::="); }  //$NON-NLS-1$
+    case 249 : if (DEBUG) { System.out.println("ForceNoDiet ::="); }  //$NON-NLS-1$
 		    consumeForceNoDiet(); 			break;
 
-    case 252 : if (DEBUG) { System.out.println("RestoreDiet ::="); }  //$NON-NLS-1$
+    case 250 : if (DEBUG) { System.out.println("RestoreDiet ::="); }  //$NON-NLS-1$
 		    consumeRestoreDiet(); 			break;
 
-    case 254 : if (DEBUG) { System.out.println("VariableDeclaratorId ::= UNDERSCORE"); }  //$NON-NLS-1$
+    case 252 : if (DEBUG) { System.out.println("VariableDeclaratorId ::= UNDERSCORE"); }  //$NON-NLS-1$
 		    consumeUnnamedVariable(); 			break;
 
-    case 258 : if (DEBUG) { System.out.println("MethodDeclaration ::= MethodHeader MethodBody"); }  //$NON-NLS-1$
+    case 256 : if (DEBUG) { System.out.println("MethodDeclaration ::= MethodHeader MethodBody"); }  //$NON-NLS-1$
 		    // set to true to consume a method with a body
  consumeMethodDeclaration(true, false); 			break;
 
-    case 259 : if (DEBUG) { System.out.println("MethodDeclaration ::= DefaultMethodHeader MethodBody"); }  //$NON-NLS-1$
+    case 257 : if (DEBUG) { System.out.println("MethodDeclaration ::= DefaultMethodHeader MethodBody"); }  //$NON-NLS-1$
 		    // set to true to consume a method with a body
  consumeMethodDeclaration(true, true); 			break;
 
-    case 260 : if (DEBUG) { System.out.println("AbstractMethodDeclaration ::= MethodHeader SEMICOLON"); }  //$NON-NLS-1$
+    case 258 : if (DEBUG) { System.out.println("AbstractMethodDeclaration ::= MethodHeader SEMICOLON"); }  //$NON-NLS-1$
 		    // set to false to consume a method without body
  consumeMethodDeclaration(false, false); 			break;
 
-    case 261 : if (DEBUG) { System.out.println("MethodHeader ::= MethodHeaderName FormalParameterListopt"); }  //$NON-NLS-1$
+    case 259 : if (DEBUG) { System.out.println("MethodHeader ::= MethodHeaderName FormalParameterListopt"); }  //$NON-NLS-1$
 		    consumeMethodHeader(); 			break;
 
-    case 262 : if (DEBUG) { System.out.println("DefaultMethodHeader ::= DefaultMethodHeaderName..."); }  //$NON-NLS-1$
+    case 260 : if (DEBUG) { System.out.println("DefaultMethodHeader ::= DefaultMethodHeaderName..."); }  //$NON-NLS-1$
 		    consumeMethodHeader(); 			break;
 
-    case 263 : if (DEBUG) { System.out.println("MethodHeaderName ::= Modifiersopt TypeParameters Type..."); }  //$NON-NLS-1$
+    case 261 : if (DEBUG) { System.out.println("MethodHeaderName ::= Modifiersopt TypeParameters Type..."); }  //$NON-NLS-1$
 		    consumeMethodHeaderNameWithTypeParameters(false); 			break;
 
-    case 264 : if (DEBUG) { System.out.println("MethodHeaderName ::= Modifiersopt Type Identifier LPAREN"); }  //$NON-NLS-1$
+    case 262 : if (DEBUG) { System.out.println("MethodHeaderName ::= Modifiersopt Type Identifier LPAREN"); }  //$NON-NLS-1$
 		    consumeMethodHeaderName(false); 			break;
 
-    case 265 : if (DEBUG) { System.out.println("DefaultMethodHeaderName ::= ModifiersWithDefault..."); }  //$NON-NLS-1$
+    case 263 : if (DEBUG) { System.out.println("DefaultMethodHeaderName ::= ModifiersWithDefault..."); }  //$NON-NLS-1$
 		    consumeMethodHeaderNameWithTypeParameters(false); 			break;
 
-    case 266 : if (DEBUG) { System.out.println("DefaultMethodHeaderName ::= ModifiersWithDefault Type..."); }  //$NON-NLS-1$
+    case 264 : if (DEBUG) { System.out.println("DefaultMethodHeaderName ::= ModifiersWithDefault Type..."); }  //$NON-NLS-1$
 		    consumeMethodHeaderName(false); 			break;
 
-    case 267 : if (DEBUG) { System.out.println("ModifiersWithDefault ::= Modifiersopt default..."); }  //$NON-NLS-1$
+    case 265 : if (DEBUG) { System.out.println("ModifiersWithDefault ::= Modifiersopt default..."); }  //$NON-NLS-1$
 		    consumePushCombineModifiers(); 			break;
 
-    case 268 : if (DEBUG) { System.out.println("MethodHeaderRightParen ::= RPAREN"); }  //$NON-NLS-1$
+    case 266 : if (DEBUG) { System.out.println("MethodHeaderRightParen ::= RPAREN"); }  //$NON-NLS-1$
 		    consumeMethodHeaderRightParen(); 			break;
 
-    case 269 : if (DEBUG) { System.out.println("MethodHeaderExtendedDims ::= Dimsopt"); }  //$NON-NLS-1$
+    case 267 : if (DEBUG) { System.out.println("MethodHeaderExtendedDims ::= Dimsopt"); }  //$NON-NLS-1$
 		    consumeMethodHeaderExtendedDims(); 			break;
 
-    case 270 : if (DEBUG) { System.out.println("MethodHeaderThrowsClause ::= throws ClassTypeList"); }  //$NON-NLS-1$
+    case 268 : if (DEBUG) { System.out.println("MethodHeaderThrowsClause ::= throws ClassTypeList"); }  //$NON-NLS-1$
 		    consumeMethodHeaderThrowsClause(); 			break;
 
-    case 271 : if (DEBUG) { System.out.println("ConstructorHeader ::= ConstructorHeaderName..."); }  //$NON-NLS-1$
+    case 269 : if (DEBUG) { System.out.println("ConstructorHeader ::= ConstructorHeaderName..."); }  //$NON-NLS-1$
 		    consumeConstructorHeader(); 			break;
 
-    case 272 : if (DEBUG) { System.out.println("ConstructorHeaderName ::= Modifiersopt TypeParameters..."); }  //$NON-NLS-1$
+    case 270 : if (DEBUG) { System.out.println("ConstructorHeaderName ::= Modifiersopt TypeParameters..."); }  //$NON-NLS-1$
 		    consumeConstructorHeaderNameWithTypeParameters(); 			break;
 
-    case 273 : if (DEBUG) { System.out.println("ConstructorHeaderName ::= Modifiersopt Identifier LPAREN"); }  //$NON-NLS-1$
-		    consumeConstructorHeaderName(); 			break;
+    case 271 : if (DEBUG) { System.out.println("ConstructorHeaderName ::= Modifiersopt Identifier LPAREN"); }  //$NON-NLS-1$
+		    consumeConstructorHeaderName(false); 			break;
 
-    case 275 : if (DEBUG) { System.out.println("FormalParameterList ::= FormalParameterList COMMA..."); }  //$NON-NLS-1$
-		    consumeFormalParameterList(); 			break;
+    case 272 : if (DEBUG) { System.out.println("CompactConstructorDeclaration ::=..."); }  //$NON-NLS-1$
+		    consumeConstructorDeclaration(); 			break;
 
-    case 276 : if (DEBUG) { System.out.println("FormalParameter ::= Modifiersopt Type..."); }  //$NON-NLS-1$
-		    consumeFormalParameter(false); 			break;
+    case 273 : if (DEBUG) { System.out.println("CompactConstructorHeader ::=..."); }  //$NON-NLS-1$
+		    consumeConstructorHeader(); 			break;
 
-    case 277 : if (DEBUG) { System.out.println("FormalParameter ::= Modifiersopt Type..."); }  //$NON-NLS-1$
-		    consumeFormalParameter(true); 			break;
+    case 274 : if (DEBUG) { System.out.println("CompactConstructorHeaderName ::= Modifiersopt Identifier"); }  //$NON-NLS-1$
+		    consumeConstructorHeaderName(true); 			break;
 
-    case 278 : if (DEBUG) { System.out.println("FormalParameter ::= Modifiersopt Type AT308DOTDOTDOT..."); }  //$NON-NLS-1$
-		    consumeFormalParameter(true); 			break;
+    case 276 : if (DEBUG) { System.out.println("SingleVariableDeclaratorList ::=..."); }  //$NON-NLS-1$
+		    consumeSingleVariableDeclaratorList(); 			break;
 
-    case 279 : if (DEBUG) { System.out.println("CatchFormalParameter ::= Modifiersopt CatchType..."); }  //$NON-NLS-1$
+    case 277 : if (DEBUG) { System.out.println("SingleVariableDeclarator ::= Modifiersopt Type..."); }  //$NON-NLS-1$
+		    consumeSingleVariableDeclarator(false); 			break;
+
+    case 278 : if (DEBUG) { System.out.println("SingleVariableDeclarator ::= Modifiersopt Type..."); }  //$NON-NLS-1$
+		    consumeSingleVariableDeclarator(true); 			break;
+
+    case 279 : if (DEBUG) { System.out.println("SingleVariableDeclarator ::= Modifiersopt Type..."); }  //$NON-NLS-1$
+		    consumeSingleVariableDeclarator(true); 			break;
+
+    case 280 : if (DEBUG) { System.out.println("CatchFormalParameter ::= Modifiersopt CatchType..."); }  //$NON-NLS-1$
 		    consumeCatchFormalParameter(); 			break;
 
-    case 280 : if (DEBUG) { System.out.println("CatchType ::= UnionType"); }  //$NON-NLS-1$
+    case 281 : if (DEBUG) { System.out.println("CatchType ::= UnionType"); }  //$NON-NLS-1$
 		    consumeCatchType(); 			break;
 
-    case 281 : if (DEBUG) { System.out.println("UnionType ::= Type"); }  //$NON-NLS-1$
+    case 282 : if (DEBUG) { System.out.println("UnionType ::= Type"); }  //$NON-NLS-1$
 		    consumeUnionTypeAsClassType(); 			break;
 
-    case 282 : if (DEBUG) { System.out.println("UnionType ::= UnionType OR Type"); }  //$NON-NLS-1$
+    case 283 : if (DEBUG) { System.out.println("UnionType ::= UnionType OR Type"); }  //$NON-NLS-1$
 		    consumeUnionType(); 			break;
 
-    case 284 : if (DEBUG) { System.out.println("ClassTypeList ::= ClassTypeList COMMA ClassTypeElt"); }  //$NON-NLS-1$
+    case 285 : if (DEBUG) { System.out.println("ClassTypeList ::= ClassTypeList COMMA ClassTypeElt"); }  //$NON-NLS-1$
 		    consumeClassTypeList(); 			break;
 
-    case 285 : if (DEBUG) { System.out.println("ClassTypeElt ::= ClassType"); }  //$NON-NLS-1$
+    case 286 : if (DEBUG) { System.out.println("ClassTypeElt ::= ClassType"); }  //$NON-NLS-1$
 		    consumeClassTypeElt(); 			break;
 
-    case 286 : if (DEBUG) { System.out.println("MethodBody ::= NestedMethod LBRACE BlockStatementsopt..."); }  //$NON-NLS-1$
+    case 287 : if (DEBUG) { System.out.println("MethodBody ::= NestedMethod LBRACE BlockStatementsopt..."); }  //$NON-NLS-1$
 		    consumeMethodBody(); 			break;
 
-    case 287 : if (DEBUG) { System.out.println("NestedMethod ::="); }  //$NON-NLS-1$
+    case 288 : if (DEBUG) { System.out.println("NestedMethod ::="); }  //$NON-NLS-1$
 		    consumeNestedMethod(); 			break;
 
-    case 288 : if (DEBUG) { System.out.println("StaticInitializer ::= StaticOnly Block"); }  //$NON-NLS-1$
+    case 289 : if (DEBUG) { System.out.println("StaticInitializer ::= StaticOnly Block"); }  //$NON-NLS-1$
 		    consumeStaticInitializer(); 			break;
 
-    case 289 : if (DEBUG) { System.out.println("StaticOnly ::= static"); }  //$NON-NLS-1$
+    case 290 : if (DEBUG) { System.out.println("StaticOnly ::= static"); }  //$NON-NLS-1$
 		    consumeStaticOnly(); 			break;
 
-    case 290 : if (DEBUG) { System.out.println("ConstructorDeclaration ::= ConstructorHeader MethodBody"); }  //$NON-NLS-1$
+    case 291 : if (DEBUG) { System.out.println("ConstructorDeclaration ::= ConstructorHeader MethodBody"); }  //$NON-NLS-1$
 		    consumeConstructorDeclaration() ; 			break;
 
-    case 291 : if (DEBUG) { System.out.println("ConstructorDeclaration ::= ConstructorHeader SEMICOLON"); }  //$NON-NLS-1$
+    case 292 : if (DEBUG) { System.out.println("ConstructorDeclaration ::= ConstructorHeader SEMICOLON"); }  //$NON-NLS-1$
 		    consumeInvalidConstructorDeclaration() ; 			break;
 
-    case 292 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= this LPAREN..."); }  //$NON-NLS-1$
+    case 293 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= this LPAREN..."); }  //$NON-NLS-1$
 		    consumeExplicitConstructorInvocation(0, THIS_CALL); 			break;
 
-    case 293 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= OnlyTypeArguments this"); }  //$NON-NLS-1$
+    case 294 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= OnlyTypeArguments this"); }  //$NON-NLS-1$
 		    consumeExplicitConstructorInvocationWithTypeArguments(0,THIS_CALL); 			break;
 
-    case 294 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= super LPAREN..."); }  //$NON-NLS-1$
+    case 295 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= super LPAREN..."); }  //$NON-NLS-1$
 		    consumeExplicitConstructorInvocation(0,SUPER_CALL); 			break;
 
-    case 295 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= OnlyTypeArguments..."); }  //$NON-NLS-1$
+    case 296 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= OnlyTypeArguments..."); }  //$NON-NLS-1$
 		    consumeExplicitConstructorInvocationWithTypeArguments(0,SUPER_CALL); 			break;
 
-    case 296 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= Primary DOT super..."); }  //$NON-NLS-1$
+    case 297 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= Primary DOT super..."); }  //$NON-NLS-1$
 		    consumeExplicitConstructorInvocation(1, SUPER_CALL); 			break;
 
-    case 297 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= Primary DOT..."); }  //$NON-NLS-1$
+    case 298 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= Primary DOT..."); }  //$NON-NLS-1$
 		    consumeExplicitConstructorInvocationWithTypeArguments(1, SUPER_CALL); 			break;
 
-    case 298 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= Name DOT super LPAREN"); }  //$NON-NLS-1$
+    case 299 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= Name DOT super LPAREN"); }  //$NON-NLS-1$
 		    consumeExplicitConstructorInvocation(2, SUPER_CALL); 			break;
 
-    case 299 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= Name DOT..."); }  //$NON-NLS-1$
+    case 300 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= Name DOT..."); }  //$NON-NLS-1$
 		    consumeExplicitConstructorInvocationWithTypeArguments(2, SUPER_CALL); 			break;
 
-    case 300 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= Primary DOT this..."); }  //$NON-NLS-1$
+    case 301 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= Primary DOT this..."); }  //$NON-NLS-1$
 		    consumeExplicitConstructorInvocation(1, THIS_CALL); 			break;
 
-    case 301 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= Primary DOT..."); }  //$NON-NLS-1$
+    case 302 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= Primary DOT..."); }  //$NON-NLS-1$
 		    consumeExplicitConstructorInvocationWithTypeArguments(1, THIS_CALL); 			break;
 
-    case 302 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= Name DOT this LPAREN"); }  //$NON-NLS-1$
+    case 303 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= Name DOT this LPAREN"); }  //$NON-NLS-1$
 		    consumeExplicitConstructorInvocation(2, THIS_CALL); 			break;
 
-    case 303 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= Name DOT..."); }  //$NON-NLS-1$
+    case 304 : if (DEBUG) { System.out.println("ExplicitConstructorInvocation ::= Name DOT..."); }  //$NON-NLS-1$
 		    consumeExplicitConstructorInvocationWithTypeArguments(2, THIS_CALL); 			break;
 
-    case 304 : if (DEBUG) { System.out.println("InterfaceDeclaration ::= InterfaceHeader InterfaceBody"); }  //$NON-NLS-1$
+    case 305 : if (DEBUG) { System.out.println("InterfaceDeclaration ::= InterfaceHeader InterfaceBody"); }  //$NON-NLS-1$
 		    consumeInterfaceDeclaration(); 			break;
 
-    case 305 : if (DEBUG) { System.out.println("InterfaceHeader ::= InterfaceHeaderName..."); }  //$NON-NLS-1$
+    case 306 : if (DEBUG) { System.out.println("InterfaceHeader ::= InterfaceHeaderName..."); }  //$NON-NLS-1$
 		    consumeInterfaceHeader(); 			break;
 
-    case 306 : if (DEBUG) { System.out.println("InterfaceHeaderName ::= InterfaceHeaderName1..."); }  //$NON-NLS-1$
+    case 307 : if (DEBUG) { System.out.println("InterfaceHeaderName ::= InterfaceHeaderName1..."); }  //$NON-NLS-1$
 		    consumeTypeHeaderNameWithTypeParameters(); 			break;
 
-    case 308 : if (DEBUG) { System.out.println("InterfaceHeaderName1 ::= Modifiersopt interface..."); }  //$NON-NLS-1$
+    case 309 : if (DEBUG) { System.out.println("InterfaceHeaderName1 ::= Modifiersopt interface..."); }  //$NON-NLS-1$
 		    consumeInterfaceHeaderName1(); 			break;
 
-    case 309 : if (DEBUG) { System.out.println("InterfaceHeaderExtends ::= extends InterfaceTypeList"); }  //$NON-NLS-1$
+    case 310 : if (DEBUG) { System.out.println("InterfaceHeaderExtends ::= extends InterfaceTypeList"); }  //$NON-NLS-1$
 		    consumeInterfaceHeaderExtends(); 			break;
 
-    case 312 : if (DEBUG) { System.out.println("InterfaceMemberDeclarations ::=..."); }  //$NON-NLS-1$
+    case 313 : if (DEBUG) { System.out.println("InterfaceMemberDeclarations ::=..."); }  //$NON-NLS-1$
 		    consumeInterfaceMemberDeclarations(); 			break;
 
-    case 313 : if (DEBUG) { System.out.println("InterfaceMemberDeclaration ::= SEMICOLON"); }  //$NON-NLS-1$
+    case 314 : if (DEBUG) { System.out.println("InterfaceMemberDeclaration ::= SEMICOLON"); }  //$NON-NLS-1$
 		    consumeEmptyTypeDeclaration(); 			break;
 
-    case 315 : if (DEBUG) { System.out.println("InterfaceMemberDeclaration ::= DefaultMethodHeader..."); }  //$NON-NLS-1$
+    case 316 : if (DEBUG) { System.out.println("InterfaceMemberDeclaration ::= DefaultMethodHeader..."); }  //$NON-NLS-1$
 		    consumeInterfaceMethodDeclaration(false); 			break;
 
-    case 316 : if (DEBUG) { System.out.println("InterfaceMemberDeclaration ::= MethodHeader MethodBody"); }  //$NON-NLS-1$
+    case 317 : if (DEBUG) { System.out.println("InterfaceMemberDeclaration ::= MethodHeader MethodBody"); }  //$NON-NLS-1$
 		    consumeInterfaceMethodDeclaration(false); 			break;
 
-    case 317 : if (DEBUG) { System.out.println("InterfaceMemberDeclaration ::= DefaultMethodHeader..."); }  //$NON-NLS-1$
+    case 318 : if (DEBUG) { System.out.println("InterfaceMemberDeclaration ::= DefaultMethodHeader..."); }  //$NON-NLS-1$
 		    consumeInterfaceMethodDeclaration(true); 			break;
 
-    case 318 : if (DEBUG) { System.out.println("InvalidConstructorDeclaration ::= ConstructorHeader..."); }  //$NON-NLS-1$
+    case 319 : if (DEBUG) { System.out.println("InvalidConstructorDeclaration ::= ConstructorHeader..."); }  //$NON-NLS-1$
 		    consumeInvalidConstructorDeclaration(true); 			break;
 
-    case 319 : if (DEBUG) { System.out.println("InvalidConstructorDeclaration ::= ConstructorHeader..."); }  //$NON-NLS-1$
+    case 320 : if (DEBUG) { System.out.println("InvalidConstructorDeclaration ::= ConstructorHeader..."); }  //$NON-NLS-1$
 		    consumeInvalidConstructorDeclaration(false); 			break;
 
-    case 330 : if (DEBUG) { System.out.println("RecordDeclaration ::= RecordHeaderPart RecordBody"); }  //$NON-NLS-1$
-		    consumeRecordDeclaration(); 			break;
+    case 331 : if (DEBUG) { System.out.println("RecordDeclaration ::= RecordHeaderPart ClassBody"); }  //$NON-NLS-1$
+		    consumeClassDeclaration(); 			break;
 
-    case 331 : if (DEBUG) { System.out.println("RecordHeaderPart ::= RecordHeaderName RecordHeader..."); }  //$NON-NLS-1$
+    case 332 : if (DEBUG) { System.out.println("RecordHeaderPart ::= RecordHeaderName RecordHeader..."); }  //$NON-NLS-1$
 		    consumeRecordHeaderPart(); 			break;
 
-    case 332 : if (DEBUG) { System.out.println("RecordHeaderName ::= RecordHeaderName1 TypeParameters"); }  //$NON-NLS-1$
+    case 333 : if (DEBUG) { System.out.println("RecordHeaderName ::= RecordHeaderName1 TypeParameters"); }  //$NON-NLS-1$
 		    consumeRecordHeaderNameWithTypeParameters(); 			break;
 
-    case 334 : if (DEBUG) { System.out.println("RecordHeaderName1 ::= Modifiersopt..."); }  //$NON-NLS-1$
+    case 334 : if (DEBUG) { System.out.println("RecordHeaderName ::= RecordHeaderName1"); }  //$NON-NLS-1$
+		    consumeRecordHeaderName(); 			break;
+
+    case 335 : if (DEBUG) { System.out.println("RecordHeaderName1 ::= Modifiersopt..."); }  //$NON-NLS-1$
 		    consumeRecordHeaderName1(); 			break;
 
-    case 335 : if (DEBUG) { System.out.println("RecordComponentHeaderRightParen ::= RPAREN"); }  //$NON-NLS-1$
+    case 336 : if (DEBUG) { System.out.println("RecordComponentHeaderRightParen ::= RPAREN"); }  //$NON-NLS-1$
 		    consumeRecordComponentHeaderRightParen(); 			break;
 
-    case 336 : if (DEBUG) { System.out.println("RecordHeader ::= LPAREN RecordComponentsopt..."); }  //$NON-NLS-1$
-		    consumeRecordHeader(); 			break;
-
-    case 337 : if (DEBUG) { System.out.println("RecordComponentsopt ::="); }  //$NON-NLS-1$
+    case 338 : if (DEBUG) { System.out.println("RecordComponentListOpt ::="); }  //$NON-NLS-1$
 		    consumeRecordComponentsopt(); 			break;
 
-    case 340 : if (DEBUG) { System.out.println("RecordComponents ::= RecordComponents COMMA..."); }  //$NON-NLS-1$
-		    consumeRecordComponents(); 			break;
-
-    case 342 : if (DEBUG) { System.out.println("RecordComponent ::= Modifiersopt Type..."); }  //$NON-NLS-1$
-		    consumeRecordComponent(false); 			break;
-
-    case 343 : if (DEBUG) { System.out.println("VariableArityRecordComponent ::= Modifiersopt Type..."); }  //$NON-NLS-1$
-		    consumeRecordComponent(true); 			break;
-
-    case 344 : if (DEBUG) { System.out.println("VariableArityRecordComponent ::= Modifiersopt Type..."); }  //$NON-NLS-1$
-		    consumeRecordComponent(true); 			break;
-
-    case 345 : if (DEBUG) { System.out.println("RecordBody ::= LBRACE RecordBodyDeclarationopt RBRACE"); }  //$NON-NLS-1$
-		    consumeRecordBody(); 			break;
-
-    case 346 : if (DEBUG) { System.out.println("RecordBodyDeclarationopt ::="); }  //$NON-NLS-1$
-		    consumeEmptyRecordBodyDeclaration(); 			break;
-
-    case 349 : if (DEBUG) { System.out.println("RecordBodyDeclarations ::= RecordBodyDeclarations..."); }  //$NON-NLS-1$
-		    consumeRecordBodyDeclarations(); 			break;
-
-    case 350 : if (DEBUG) { System.out.println("RecordBodyDeclaration ::= ClassBodyDeclaration"); }  //$NON-NLS-1$
-		    consumeRecordBodyDeclaration(); 			break;
-
-    case 351 : if (DEBUG) { System.out.println("RecordBodyDeclaration ::= CompactConstructorDeclaration"); }  //$NON-NLS-1$
-		    consumeRecordBodyDeclaration(); 			break;
-
-    case 352 : if (DEBUG) { System.out.println("CompactConstructorDeclaration ::=..."); }  //$NON-NLS-1$
-		    consumeCompactConstructorDeclaration(); 			break;
-
-    case 353 : if (DEBUG) { System.out.println("CompactConstructorHeader ::=..."); }  //$NON-NLS-1$
-		    consumeCompactConstructorHeader(); 			break;
-
-    case 354 : if (DEBUG) { System.out.println("CompactConstructorHeaderName ::= Modifiersopt Identifier"); }  //$NON-NLS-1$
-		    consumeCompactConstructorHeaderName(); 			break;
-
-    case 355 : if (DEBUG) { System.out.println("CompactConstructorHeaderName ::= Modifiersopt..."); }  //$NON-NLS-1$
-		    consumeCompactConstructorHeaderNameWithTypeParameters(); 			break;
-
-    case 357 : if (DEBUG) { System.out.println("InstanceofExpression ::= InstanceofExpression..."); }  //$NON-NLS-1$
+    case 341 : if (DEBUG) { System.out.println("InstanceofExpression ::= InstanceofExpression..."); }  //$NON-NLS-1$
 		    consumeInstanceOfExpression(); 			break;
 
-    case 360 : if (DEBUG) { System.out.println("InstanceofClassic ::= instanceof Modifiersopt Type"); }  //$NON-NLS-1$
+    case 344 : if (DEBUG) { System.out.println("InstanceofClassic ::= instanceof Modifiersopt Type"); }  //$NON-NLS-1$
 		    consumeInstanceOfClassic(); 			break;
 
-    case 361 : if (DEBUG) { System.out.println("InstanceofPattern ::= instanceof Pattern"); }  //$NON-NLS-1$
+    case 345 : if (DEBUG) { System.out.println("InstanceofPattern ::= instanceof Pattern"); }  //$NON-NLS-1$
 		    consumeInstanceofPattern(); 			break;
 
-    case 364 : if (DEBUG) { System.out.println("TypePattern ::= Modifiersopt Type Identifier"); }  //$NON-NLS-1$
+    case 348 : if (DEBUG) { System.out.println("TypePattern ::= Modifiersopt Type Identifier"); }  //$NON-NLS-1$
 		    consumeTypePattern(); 			break;
 
-    case 365 : if (DEBUG) { System.out.println("TypePattern ::= Modifiersopt Type UNDERSCORE"); }  //$NON-NLS-1$
+    case 349 : if (DEBUG) { System.out.println("TypePattern ::= Modifiersopt Type UNDERSCORE"); }  //$NON-NLS-1$
 		    consumeTypePattern(); 			break;
 
-    case 366 : if (DEBUG) { System.out.println("RecordPattern ::= Modifiersopt ReferenceType PushLPAREN"); }  //$NON-NLS-1$
+    case 350 : if (DEBUG) { System.out.println("RecordPattern ::= Modifiersopt ReferenceType PushLPAREN"); }  //$NON-NLS-1$
 		    consumeRecordPattern(); 			break;
 
-    case 367 : if (DEBUG) { System.out.println("ComponentPatternListopt ::="); }  //$NON-NLS-1$
+    case 351 : if (DEBUG) { System.out.println("ComponentPatternListopt ::="); }  //$NON-NLS-1$
 		    consumePatternListopt(); 			break;
 
-    case 370 : if (DEBUG) { System.out.println("ComponentPatternList ::= ComponentPatternList COMMA..."); }  //$NON-NLS-1$
+    case 354 : if (DEBUG) { System.out.println("ComponentPatternList ::= ComponentPatternList COMMA..."); }  //$NON-NLS-1$
 		    consumePatternList();  			break;
 
-    case 378 : if (DEBUG) { System.out.println("StringTemplateExpression ::= Name DOT TemplateArgument"); }  //$NON-NLS-1$
-		    consumeTemplateExpressionWithName(); 			break;
-
-    case 379 : if (DEBUG) { System.out.println("StringTemplateExpression ::= Primary DOT..."); }  //$NON-NLS-1$
-		    consumeTemplateExpressionWithPrimary(); 			break;
-
-    case 380 : if (DEBUG) { System.out.println("UnnamedPattern ::= UNDERSCORE"); }  //$NON-NLS-1$
+    case 357 : if (DEBUG) { System.out.println("UnnamedPattern ::= UNDERSCORE"); }  //$NON-NLS-1$
 		    consumeUnnamedPattern(); 			break;
 
-    case 382 : if (DEBUG) { System.out.println("PushLeftBrace ::="); }  //$NON-NLS-1$
+    case 359 : if (DEBUG) { System.out.println("PushLeftBrace ::="); }  //$NON-NLS-1$
 		    consumePushLeftBrace(); 			break;
 
-    case 383 : if (DEBUG) { System.out.println("ArrayInitializer ::= LBRACE PushLeftBrace ,opt RBRACE"); }  //$NON-NLS-1$
+    case 360 : if (DEBUG) { System.out.println("ArrayInitializer ::= LBRACE PushLeftBrace ,opt RBRACE"); }  //$NON-NLS-1$
 		    consumeEmptyArrayInitializer(); 			break;
 
-    case 384 : if (DEBUG) { System.out.println("ArrayInitializer ::= LBRACE PushLeftBrace..."); }  //$NON-NLS-1$
+    case 361 : if (DEBUG) { System.out.println("ArrayInitializer ::= LBRACE PushLeftBrace..."); }  //$NON-NLS-1$
 		    consumeArrayInitializer(); 			break;
 
-    case 385 : if (DEBUG) { System.out.println("ArrayInitializer ::= LBRACE PushLeftBrace..."); }  //$NON-NLS-1$
+    case 362 : if (DEBUG) { System.out.println("ArrayInitializer ::= LBRACE PushLeftBrace..."); }  //$NON-NLS-1$
 		    consumeArrayInitializer(); 			break;
 
-    case 387 : if (DEBUG) { System.out.println("VariableInitializers ::= VariableInitializers COMMA..."); }  //$NON-NLS-1$
+    case 364 : if (DEBUG) { System.out.println("VariableInitializers ::= VariableInitializers COMMA..."); }  //$NON-NLS-1$
 		    consumeVariableInitializers(); 			break;
 
-    case 388 : if (DEBUG) { System.out.println("Block ::= OpenBlock LBRACE BlockStatementsopt RBRACE"); }  //$NON-NLS-1$
+    case 365 : if (DEBUG) { System.out.println("Block ::= OpenBlock LBRACE BlockStatementsopt RBRACE"); }  //$NON-NLS-1$
 		    consumeBlock(); 			break;
 
-    case 389 : if (DEBUG) { System.out.println("OpenBlock ::="); }  //$NON-NLS-1$
+    case 366 : if (DEBUG) { System.out.println("OpenBlock ::="); }  //$NON-NLS-1$
 		    consumeOpenBlock() ; 			break;
 
-    case 390 : if (DEBUG) { System.out.println("BlockStatements ::= BlockStatement"); }  //$NON-NLS-1$
+    case 367 : if (DEBUG) { System.out.println("BlockStatements ::= BlockStatement"); }  //$NON-NLS-1$
 		    consumeBlockStatement() ; 			break;
 
-    case 391 : if (DEBUG) { System.out.println("BlockStatements ::= BlockStatements BlockStatement"); }  //$NON-NLS-1$
+    case 368 : if (DEBUG) { System.out.println("BlockStatements ::= BlockStatements BlockStatement"); }  //$NON-NLS-1$
 		    consumeBlockStatements() ; 			break;
 
-    case 399 : if (DEBUG) { System.out.println("BlockStatement ::= InterfaceDeclaration"); }  //$NON-NLS-1$
+    case 376 : if (DEBUG) { System.out.println("BlockStatement ::= InterfaceDeclaration"); }  //$NON-NLS-1$
 		    consumeInvalidInterfaceDeclaration(); 			break;
 
-    case 400 : if (DEBUG) { System.out.println("BlockStatement ::= AnnotationTypeDeclaration"); }  //$NON-NLS-1$
+    case 377 : if (DEBUG) { System.out.println("BlockStatement ::= AnnotationTypeDeclaration"); }  //$NON-NLS-1$
 		    consumeInvalidAnnotationTypeDeclaration(); 			break;
 
-    case 401 : if (DEBUG) { System.out.println("BlockStatement ::= EnumDeclaration"); }  //$NON-NLS-1$
+    case 378 : if (DEBUG) { System.out.println("BlockStatement ::= EnumDeclaration"); }  //$NON-NLS-1$
 		    consumeInvalidEnumDeclaration(); 			break;
 
-    case 402 : if (DEBUG) { System.out.println("LocalVariableDeclarationStatement ::=..."); }  //$NON-NLS-1$
+    case 379 : if (DEBUG) { System.out.println("LocalVariableDeclarationStatement ::=..."); }  //$NON-NLS-1$
 		    consumeLocalVariableDeclarationStatement(); 			break;
 
-    case 403 : if (DEBUG) { System.out.println("LocalVariableDeclaration ::= Type PushModifiers..."); }  //$NON-NLS-1$
+    case 380 : if (DEBUG) { System.out.println("LocalVariableDeclaration ::= Type PushModifiers..."); }  //$NON-NLS-1$
 		    consumeLocalVariableDeclaration(); 			break;
 
-    case 404 : if (DEBUG) { System.out.println("LocalVariableDeclaration ::= Modifiers Type..."); }  //$NON-NLS-1$
+    case 381 : if (DEBUG) { System.out.println("LocalVariableDeclaration ::= Modifiers Type..."); }  //$NON-NLS-1$
 		    consumeLocalVariableDeclaration(); 			break;
 
-    case 405 : if (DEBUG) { System.out.println("PushModifiers ::="); }  //$NON-NLS-1$
+    case 382 : if (DEBUG) { System.out.println("PushModifiers ::="); }  //$NON-NLS-1$
 		    consumePushModifiers(); 			break;
 
-    case 406 : if (DEBUG) { System.out.println("PushModifiersForHeader ::="); }  //$NON-NLS-1$
+    case 383 : if (DEBUG) { System.out.println("PushModifiersForHeader ::="); }  //$NON-NLS-1$
 		    consumePushModifiersForHeader(); 			break;
 
-    case 407 : if (DEBUG) { System.out.println("PushRealModifiers ::="); }  //$NON-NLS-1$
+    case 384 : if (DEBUG) { System.out.println("PushRealModifiers ::="); }  //$NON-NLS-1$
 		    consumePushRealModifiers(); 			break;
 
-    case 435 : if (DEBUG) { System.out.println("EmptyStatement ::= SEMICOLON"); }  //$NON-NLS-1$
+    case 412 : if (DEBUG) { System.out.println("EmptyStatement ::= SEMICOLON"); }  //$NON-NLS-1$
 		    consumeEmptyStatement(); 			break;
 
-    case 436 : if (DEBUG) { System.out.println("LabeledStatement ::= Label COLON Statement"); }  //$NON-NLS-1$
+    case 413 : if (DEBUG) { System.out.println("LabeledStatement ::= Label COLON Statement"); }  //$NON-NLS-1$
 		    consumeStatementLabel() ; 			break;
 
-    case 437 : if (DEBUG) { System.out.println("LabeledStatementNoShortIf ::= Label COLON..."); }  //$NON-NLS-1$
+    case 414 : if (DEBUG) { System.out.println("LabeledStatementNoShortIf ::= Label COLON..."); }  //$NON-NLS-1$
 		    consumeStatementLabel() ; 			break;
 
-    case 438 : if (DEBUG) { System.out.println("Label ::= Identifier"); }  //$NON-NLS-1$
+    case 415 : if (DEBUG) { System.out.println("Label ::= Identifier"); }  //$NON-NLS-1$
 		    consumeLabel() ; 			break;
 
-     case 439 : if (DEBUG) { System.out.println("ExpressionStatement ::= StatementExpression SEMICOLON"); }  //$NON-NLS-1$
+     case 416 : if (DEBUG) { System.out.println("ExpressionStatement ::= StatementExpression SEMICOLON"); }  //$NON-NLS-1$
 		    consumeExpressionStatement(); 			break;
 
-    case 448 : if (DEBUG) { System.out.println("PostExpressionInSwitchStatement ::="); }  //$NON-NLS-1$
+    case 425 : if (DEBUG) { System.out.println("PostExpressionInSwitchStatement ::="); }  //$NON-NLS-1$
 		    consumePostExpressionInSwitch(true); 			break;
 
-    case 449 : if (DEBUG) { System.out.println("PostExpressionInSwitchExpression ::="); }  //$NON-NLS-1$
+    case 426 : if (DEBUG) { System.out.println("PostExpressionInSwitchExpression ::="); }  //$NON-NLS-1$
 		    consumePostExpressionInSwitch(false); 			break;
 
-    case 450 : if (DEBUG) { System.out.println("PostExpressionInIf ::="); }  //$NON-NLS-1$
+    case 427 : if (DEBUG) { System.out.println("PostExpressionInIf ::="); }  //$NON-NLS-1$
 		    consumePostExpressionInIf(); 			break;
 
-    case 451 : if (DEBUG) { System.out.println("PostExpressionInWhile ::="); }  //$NON-NLS-1$
+    case 428 : if (DEBUG) { System.out.println("PostExpressionInWhile ::="); }  //$NON-NLS-1$
 		    consumePostExpressionInWhile(); 			break;
 
-    case 452 : if (DEBUG) { System.out.println("IfThenStatement ::= if LPAREN Expression RPAREN..."); }  //$NON-NLS-1$
+    case 429 : if (DEBUG) { System.out.println("IfThenStatement ::= if LPAREN Expression RPAREN..."); }  //$NON-NLS-1$
 		    consumeStatementIfNoElse(); 			break;
 
-    case 453 : if (DEBUG) { System.out.println("IfThenElseStatement ::= if LPAREN Expression RPAREN..."); }  //$NON-NLS-1$
+    case 430 : if (DEBUG) { System.out.println("IfThenElseStatement ::= if LPAREN Expression RPAREN..."); }  //$NON-NLS-1$
 		    consumeStatementIfWithElse(); 			break;
 
-    case 454 : if (DEBUG) { System.out.println("IfThenElseStatementNoShortIf ::= if LPAREN Expression..."); }  //$NON-NLS-1$
+    case 431 : if (DEBUG) { System.out.println("IfThenElseStatementNoShortIf ::= if LPAREN Expression..."); }  //$NON-NLS-1$
 		    consumeStatementIfWithElse(); 			break;
 
-    case 455 : if (DEBUG) { System.out.println("SwitchStatement ::= switch LPAREN Expression RPAREN..."); }  //$NON-NLS-1$
-		    consumeStatementSwitch() ; 			break;
+    case 432 : if (DEBUG) { System.out.println("SwitchStatement ::= switch LPAREN Expression RPAREN..."); }  //$NON-NLS-1$
+		    consumeSwitchStatementOrExpression(true) ; 			break;
 
-    case 456 : if (DEBUG) { System.out.println("SwitchBlock ::= LBRACE RBRACE"); }  //$NON-NLS-1$
-		    consumeEmptySwitchBlock() ; 			break;
+    case 433 : if (DEBUG) { System.out.println("SwitchBlock ::= LBRACE RBRACE"); }  //$NON-NLS-1$
+		    consumeSwitchBlock(false) ; 			break;
 
-    case 459 : if (DEBUG) { System.out.println("SwitchBlock ::= LBRACE SwitchBlockStatements..."); }  //$NON-NLS-1$
-		    consumeSwitchBlock() ; 			break;
+    case 436 : if (DEBUG) { System.out.println("SwitchBlock ::= LBRACE SwitchBlockStatements..."); }  //$NON-NLS-1$
+		    consumeSwitchBlock(true) ; 			break;
 
-    case 461 : if (DEBUG) { System.out.println("SwitchBlockStatements ::= SwitchBlockStatements..."); }  //$NON-NLS-1$
+    case 438 : if (DEBUG) { System.out.println("SwitchBlockStatements ::= SwitchBlockStatements..."); }  //$NON-NLS-1$
 		    consumeSwitchBlockStatements() ; 			break;
 
-    case 463 : if (DEBUG) { System.out.println("SwitchBlockStatement ::= SwitchLabels BlockStatements"); }  //$NON-NLS-1$
+    case 440 : if (DEBUG) { System.out.println("SwitchBlockStatement ::= SwitchLabels BlockStatements"); }  //$NON-NLS-1$
 		    consumeSwitchBlockStatement() ; 			break;
 
-    case 465 : if (DEBUG) { System.out.println("SwitchLabels ::= SwitchLabels SwitchLabel"); }  //$NON-NLS-1$
-		    consumeSwitchLabels() ; 			break;
+    case 441 : if (DEBUG) { System.out.println("SwitchLabels ::= SwitchLabel COLON"); }  //$NON-NLS-1$
+		    consumeSwitchLabels(false, false) ; 			break;
 
-     case 466 : if (DEBUG) { System.out.println("SwitchLabel ::= SwitchLabelCaseLhs COLON"); }  //$NON-NLS-1$
-		    consumeCaseLabel(); 			break;
+    case 442 : if (DEBUG) { System.out.println("SwitchLabels ::= SwitchLabels SwitchLabel COLON"); }  //$NON-NLS-1$
+		    consumeSwitchLabels(true, false) ; 			break;
 
-     case 467 : if (DEBUG) { System.out.println("SwitchLabel ::= default COLON"); }  //$NON-NLS-1$
+    case 443 : if (DEBUG) { System.out.println("PostCaseArrow ::="); }  //$NON-NLS-1$
+		    consumeSwitchLabels(false, true) ; 			break;
+
+     case 445 : if (DEBUG) { System.out.println("SwitchLabel ::= default"); }  //$NON-NLS-1$
 		    consumeDefaultLabel(); 			break;
 
-    case 470 : if (DEBUG) { System.out.println("SwitchExpression ::= switch LPAREN Expression RPAREN..."); }  //$NON-NLS-1$
-		    consumeSwitchExpression() ; 			break;
+    case 448 : if (DEBUG) { System.out.println("SwitchExpression ::= switch LPAREN Expression RPAREN..."); }  //$NON-NLS-1$
+		    consumeSwitchStatementOrExpression(false) ; 			break;
 
-     case 473 : if (DEBUG) { System.out.println("SwitchLabeledRule ::= SwitchLabeledThrowStatement"); }  //$NON-NLS-1$
-		    consumeSwitchLabeledRule(); 			break;
+     case 449 : if (DEBUG) { System.out.println("SwitchRule ::= SwitchLabel CaseArrow PostCaseArrow..."); }  //$NON-NLS-1$
+		    consumeSwitchRule(SwitchRuleKind.EXPRESSION); 			break;
 
-     case 474 : if (DEBUG) { System.out.println("SwitchLabeledExpression ::= SwitchLabelExpr Expression"); }  //$NON-NLS-1$
-		    consumeSwitchLabeledExpression(); 			break;
+     case 450 : if (DEBUG) { System.out.println("SwitchRule ::= SwitchLabel CaseArrow PostCaseArrow..."); }  //$NON-NLS-1$
+		    consumeSwitchRule(SwitchRuleKind.BLOCK); 			break;
 
-     case 475 : if (DEBUG) { System.out.println("SwitchLabeledBlock ::= SwitchLabelExpr Block"); }  //$NON-NLS-1$
-		    consumeSwitchLabeledBlock(); 			break;
+     case 451 : if (DEBUG) { System.out.println("SwitchRule ::= SwitchLabel CaseArrow PostCaseArrow..."); }  //$NON-NLS-1$
+		    consumeSwitchRule(SwitchRuleKind.THROW); 			break;
 
-     case 476 : if (DEBUG) { System.out.println("SwitchLabeledThrowStatement ::= SwitchLabelExpr..."); }  //$NON-NLS-1$
-		    consumeSwitchLabeledThrowStatement(); 			break;
-
-     case 477 : if (DEBUG) { System.out.println("SwitchLabelExpr ::= default ARROW"); }  //$NON-NLS-1$
-		    consumeDefaultLabelExpr(); 			break;
-
-     case 478 : if (DEBUG) { System.out.println("SwitchLabelExpr ::= SwitchLabelCaseLhs BeginCaseExpr..."); }  //$NON-NLS-1$
-		    consumeCaseLabelExpr(); 			break;
-
-     case 479 : if (DEBUG) { System.out.println("SwitchLabelCaseLhs ::= case CaseLabelElements"); }  //$NON-NLS-1$
-		    consumeSwitchLabelCaseLhs(); 			break;
-
-    case 481 : if (DEBUG) { System.out.println("CaseLabelElements ::= CaseLabelElements COMMA..."); }  //$NON-NLS-1$
+    case 453 : if (DEBUG) { System.out.println("CaseLabelElements ::= CaseLabelElements COMMA..."); }  //$NON-NLS-1$
 		    consumeCaseLabelElements(); 			break;
 
-    case 482 : if (DEBUG) { System.out.println("CaseLabelElement ::= ConstantExpression"); }  //$NON-NLS-1$
+    case 454 : if (DEBUG) { System.out.println("CaseLabelElement ::= ConstantExpression"); }  //$NON-NLS-1$
 		    consumeCaseLabelElement(CaseLabelKind.CASE_EXPRESSION); 			break;
 
-    case 483 : if (DEBUG) { System.out.println("CaseLabelElement ::= default"); }  //$NON-NLS-1$
+    case 455 : if (DEBUG) { System.out.println("CaseLabelElement ::= default"); }  //$NON-NLS-1$
 		    consumeCaseLabelElement(CaseLabelKind.CASE_DEFAULT); 			break;
 
-    case 484 : if (DEBUG) { System.out.println("CaseLabelElement ::= CaseLabelElementPattern"); }  //$NON-NLS-1$
+    case 456 : if (DEBUG) { System.out.println("CaseLabelElement ::= CaseLabelElementPattern"); }  //$NON-NLS-1$
 		    consumeCaseLabelElement(CaseLabelKind.CASE_PATTERN); 			break;
 
-    case 485 : if (DEBUG) { System.out.println("CaseLabelElement ::= CaseLabelElementPattern Guard"); }  //$NON-NLS-1$
+    case 457 : if (DEBUG) { System.out.println("CaseLabelElement ::= CaseLabelElementPattern Guard"); }  //$NON-NLS-1$
 		    consumeCaseLabelElement(CaseLabelKind.CASE_PATTERN); 			break;
 
-    case 487 : if (DEBUG) { System.out.println("Guard ::= RestrictedIdentifierWhen Expression"); }  //$NON-NLS-1$
+    case 459 : if (DEBUG) { System.out.println("Guard ::= RestrictedIdentifierWhen Expression"); }  //$NON-NLS-1$
 		    consumeGuard(); 			break;
 
-    case 488 : if (DEBUG) { System.out.println("YieldStatement ::= RestrictedIdentifierYield Expression"); }  //$NON-NLS-1$
+    case 460 : if (DEBUG) { System.out.println("YieldStatement ::= RestrictedIdentifierYield Expression"); }  //$NON-NLS-1$
 		    consumeStatementYield() ; 			break;
 
-    case 489 : if (DEBUG) { System.out.println("WhileStatement ::= while LPAREN Expression RPAREN..."); }  //$NON-NLS-1$
+    case 461 : if (DEBUG) { System.out.println("WhileStatement ::= while LPAREN Expression RPAREN..."); }  //$NON-NLS-1$
 		    consumeStatementWhile() ; 			break;
 
-    case 490 : if (DEBUG) { System.out.println("WhileStatementNoShortIf ::= while LPAREN Expression..."); }  //$NON-NLS-1$
+    case 462 : if (DEBUG) { System.out.println("WhileStatementNoShortIf ::= while LPAREN Expression..."); }  //$NON-NLS-1$
 		    consumeStatementWhile() ; 			break;
 
-    case 491 : if (DEBUG) { System.out.println("DoStatement ::= do Statement while LPAREN Expression..."); }  //$NON-NLS-1$
+    case 463 : if (DEBUG) { System.out.println("DoStatement ::= do Statement while LPAREN Expression..."); }  //$NON-NLS-1$
 		    consumeStatementDo() ; 			break;
 
-    case 492 : if (DEBUG) { System.out.println("ForStatement ::= for LPAREN ForInitopt SEMICOLON..."); }  //$NON-NLS-1$
+    case 464 : if (DEBUG) { System.out.println("ForStatement ::= for LPAREN ForInitopt SEMICOLON..."); }  //$NON-NLS-1$
 		    consumeStatementFor() ; 			break;
 
-    case 493 : if (DEBUG) { System.out.println("ForStatementNoShortIf ::= for LPAREN ForInitopt..."); }  //$NON-NLS-1$
+    case 465 : if (DEBUG) { System.out.println("ForStatementNoShortIf ::= for LPAREN ForInitopt..."); }  //$NON-NLS-1$
 		    consumeStatementFor() ; 			break;
 
-    case 494 : if (DEBUG) { System.out.println("ForInit ::= StatementExpressionList"); }  //$NON-NLS-1$
+    case 466 : if (DEBUG) { System.out.println("ForInit ::= StatementExpressionList"); }  //$NON-NLS-1$
 		    consumeForInit() ; 			break;
 
-    case 498 : if (DEBUG) { System.out.println("StatementExpressionList ::= StatementExpressionList..."); }  //$NON-NLS-1$
+    case 470 : if (DEBUG) { System.out.println("StatementExpressionList ::= StatementExpressionList..."); }  //$NON-NLS-1$
 		    consumeStatementExpressionList() ; 			break;
 
-    case 499 : if (DEBUG) { System.out.println("AssertStatement ::= assert Expression SEMICOLON"); }  //$NON-NLS-1$
+    case 471 : if (DEBUG) { System.out.println("AssertStatement ::= assert Expression SEMICOLON"); }  //$NON-NLS-1$
 		    consumeSimpleAssertStatement() ; 			break;
 
-    case 500 : if (DEBUG) { System.out.println("AssertStatement ::= assert Expression COLON Expression"); }  //$NON-NLS-1$
+    case 472 : if (DEBUG) { System.out.println("AssertStatement ::= assert Expression COLON Expression"); }  //$NON-NLS-1$
 		    consumeAssertStatement() ; 			break;
 
-    case 501 : if (DEBUG) { System.out.println("BreakStatement ::= break SEMICOLON"); }  //$NON-NLS-1$
+    case 473 : if (DEBUG) { System.out.println("BreakStatement ::= break SEMICOLON"); }  //$NON-NLS-1$
 		    consumeStatementBreak() ; 			break;
 
-    case 502 : if (DEBUG) { System.out.println("BreakStatement ::= break Identifier SEMICOLON"); }  //$NON-NLS-1$
+    case 474 : if (DEBUG) { System.out.println("BreakStatement ::= break Identifier SEMICOLON"); }  //$NON-NLS-1$
 		    consumeStatementBreakWithLabel() ; 			break;
 
-    case 503 : if (DEBUG) { System.out.println("ContinueStatement ::= continue SEMICOLON"); }  //$NON-NLS-1$
+    case 475 : if (DEBUG) { System.out.println("ContinueStatement ::= continue SEMICOLON"); }  //$NON-NLS-1$
 		    consumeStatementContinue() ; 			break;
 
-    case 504 : if (DEBUG) { System.out.println("ContinueStatement ::= continue Identifier SEMICOLON"); }  //$NON-NLS-1$
+    case 476 : if (DEBUG) { System.out.println("ContinueStatement ::= continue Identifier SEMICOLON"); }  //$NON-NLS-1$
 		    consumeStatementContinueWithLabel() ; 			break;
 
-    case 505 : if (DEBUG) { System.out.println("ReturnStatement ::= return Expressionopt SEMICOLON"); }  //$NON-NLS-1$
+    case 477 : if (DEBUG) { System.out.println("ReturnStatement ::= return Expressionopt SEMICOLON"); }  //$NON-NLS-1$
 		    consumeStatementReturn() ; 			break;
 
-    case 506 : if (DEBUG) { System.out.println("ThrowStatement ::= throw Expression SEMICOLON"); }  //$NON-NLS-1$
+    case 478 : if (DEBUG) { System.out.println("ThrowStatement ::= throw Expression SEMICOLON"); }  //$NON-NLS-1$
 		    consumeStatementThrow(); 			break;
 
-    case 507 : if (DEBUG) { System.out.println("ThrowExpression ::= throw Expression"); }  //$NON-NLS-1$
-		    consumeThrowExpression() ; 			break;
-
-    case 508 : if (DEBUG) { System.out.println("SynchronizedStatement ::= OnlySynchronized LPAREN..."); }  //$NON-NLS-1$
+    case 479 : if (DEBUG) { System.out.println("SynchronizedStatement ::= OnlySynchronized LPAREN..."); }  //$NON-NLS-1$
 		    consumeStatementSynchronized(); 			break;
 
-    case 509 : if (DEBUG) { System.out.println("OnlySynchronized ::= synchronized"); }  //$NON-NLS-1$
+    case 480 : if (DEBUG) { System.out.println("OnlySynchronized ::= synchronized"); }  //$NON-NLS-1$
 		    consumeOnlySynchronized(); 			break;
 
-    case 510 : if (DEBUG) { System.out.println("TryStatement ::= try TryBlock Catches"); }  //$NON-NLS-1$
+    case 481 : if (DEBUG) { System.out.println("TryStatement ::= try TryBlock Catches"); }  //$NON-NLS-1$
 		    consumeStatementTry(false, false); 			break;
 
-    case 511 : if (DEBUG) { System.out.println("TryStatement ::= try TryBlock Catchesopt Finally"); }  //$NON-NLS-1$
+    case 482 : if (DEBUG) { System.out.println("TryStatement ::= try TryBlock Catchesopt Finally"); }  //$NON-NLS-1$
 		    consumeStatementTry(true, false); 			break;
 
-    case 512 : if (DEBUG) { System.out.println("TryStatementWithResources ::= try ResourceSpecification"); }  //$NON-NLS-1$
+    case 483 : if (DEBUG) { System.out.println("TryStatementWithResources ::= try ResourceSpecification"); }  //$NON-NLS-1$
 		    consumeStatementTry(false, true); 			break;
 
-    case 513 : if (DEBUG) { System.out.println("TryStatementWithResources ::= try ResourceSpecification"); }  //$NON-NLS-1$
+    case 484 : if (DEBUG) { System.out.println("TryStatementWithResources ::= try ResourceSpecification"); }  //$NON-NLS-1$
 		    consumeStatementTry(true, true); 			break;
 
-    case 514 : if (DEBUG) { System.out.println("ResourceSpecification ::= LPAREN Resources ;opt RPAREN"); }  //$NON-NLS-1$
+    case 485 : if (DEBUG) { System.out.println("ResourceSpecification ::= LPAREN Resources ;opt RPAREN"); }  //$NON-NLS-1$
 		    consumeResourceSpecification(); 			break;
 
-    case 515 : if (DEBUG) { System.out.println(";opt ::="); }  //$NON-NLS-1$
+    case 486 : if (DEBUG) { System.out.println(";opt ::="); }  //$NON-NLS-1$
 		    consumeResourceOptionalTrailingSemiColon(false); 			break;
 
-    case 516 : if (DEBUG) { System.out.println(";opt ::= SEMICOLON"); }  //$NON-NLS-1$
+    case 487 : if (DEBUG) { System.out.println(";opt ::= SEMICOLON"); }  //$NON-NLS-1$
 		    consumeResourceOptionalTrailingSemiColon(true); 			break;
 
-    case 517 : if (DEBUG) { System.out.println("Resources ::= Resource"); }  //$NON-NLS-1$
+    case 488 : if (DEBUG) { System.out.println("Resources ::= Resource"); }  //$NON-NLS-1$
 		    consumeSingleResource(); 			break;
 
-    case 518 : if (DEBUG) { System.out.println("Resources ::= Resources TrailingSemiColon Resource"); }  //$NON-NLS-1$
+    case 489 : if (DEBUG) { System.out.println("Resources ::= Resources TrailingSemiColon Resource"); }  //$NON-NLS-1$
 		    consumeMultipleResources(); 			break;
 
-    case 519 : if (DEBUG) { System.out.println("TrailingSemiColon ::= SEMICOLON"); }  //$NON-NLS-1$
+    case 490 : if (DEBUG) { System.out.println("TrailingSemiColon ::= SEMICOLON"); }  //$NON-NLS-1$
 		    consumeResourceOptionalTrailingSemiColon(true); 			break;
 
-    case 520 : if (DEBUG) { System.out.println("Resource ::= Type PushModifiers VariableDeclaratorId..."); }  //$NON-NLS-1$
+    case 491 : if (DEBUG) { System.out.println("Resource ::= Type PushModifiers VariableDeclaratorId..."); }  //$NON-NLS-1$
 		    consumeResourceAsLocalVariableDeclaration(); 			break;
 
-    case 521 : if (DEBUG) { System.out.println("Resource ::= Modifiers Type PushRealModifiers..."); }  //$NON-NLS-1$
+    case 492 : if (DEBUG) { System.out.println("Resource ::= Modifiers Type PushRealModifiers..."); }  //$NON-NLS-1$
 		    consumeResourceAsLocalVariableDeclaration(); 			break;
 
-    case 522 : if (DEBUG) { System.out.println("Resource ::= Name"); }  //$NON-NLS-1$
+    case 493 : if (DEBUG) { System.out.println("Resource ::= Name"); }  //$NON-NLS-1$
 		    consumeResourceAsLocalVariable(); 			break;
 
-    case 523 : if (DEBUG) { System.out.println("Resource ::= this"); }  //$NON-NLS-1$
+    case 494 : if (DEBUG) { System.out.println("Resource ::= this"); }  //$NON-NLS-1$
 		    consumeResourceAsThis(); 			break;
 
-    case 524 : if (DEBUG) { System.out.println("Resource ::= FieldAccess"); }  //$NON-NLS-1$
+    case 495 : if (DEBUG) { System.out.println("Resource ::= FieldAccess"); }  //$NON-NLS-1$
 		    consumeResourceAsFieldAccess(); 			break;
 
-    case 526 : if (DEBUG) { System.out.println("ExitTryBlock ::="); }  //$NON-NLS-1$
+    case 497 : if (DEBUG) { System.out.println("ExitTryBlock ::="); }  //$NON-NLS-1$
 		    consumeExitTryBlock(); 			break;
 
-    case 528 : if (DEBUG) { System.out.println("Catches ::= Catches CatchClause"); }  //$NON-NLS-1$
+    case 499 : if (DEBUG) { System.out.println("Catches ::= Catches CatchClause"); }  //$NON-NLS-1$
 		    consumeCatches(); 			break;
 
-    case 529 : if (DEBUG) { System.out.println("CatchClause ::= catch LPAREN CatchFormalParameter RPAREN"); }  //$NON-NLS-1$
+    case 500 : if (DEBUG) { System.out.println("CatchClause ::= catch LPAREN CatchFormalParameter RPAREN"); }  //$NON-NLS-1$
 		    consumeStatementCatch() ; 			break;
 
-    case 531 : if (DEBUG) { System.out.println("PushLPAREN ::= LPAREN"); }  //$NON-NLS-1$
+    case 502 : if (DEBUG) { System.out.println("PushLPAREN ::= LPAREN"); }  //$NON-NLS-1$
 		    consumeLeftParen(); 			break;
 
-    case 532 : if (DEBUG) { System.out.println("PushRPAREN ::= RPAREN"); }  //$NON-NLS-1$
+    case 503 : if (DEBUG) { System.out.println("PushRPAREN ::= RPAREN"); }  //$NON-NLS-1$
 		    consumeRightParen(); 			break;
 
-    case 537 : if (DEBUG) { System.out.println("PrimaryNoNewArray ::= this"); }  //$NON-NLS-1$
+    case 508 : if (DEBUG) { System.out.println("PrimaryNoNewArray ::= this"); }  //$NON-NLS-1$
 		    consumePrimaryNoNewArrayThis(); 			break;
 
-    case 538 : if (DEBUG) { System.out.println("PrimaryNoNewArray ::= PushLPAREN Expression_NotName..."); }  //$NON-NLS-1$
+    case 509 : if (DEBUG) { System.out.println("PrimaryNoNewArray ::= PushLPAREN Expression_NotName..."); }  //$NON-NLS-1$
 		    consumePrimaryNoNewArray(); 			break;
 
-    case 539 : if (DEBUG) { System.out.println("PrimaryNoNewArray ::= PushLPAREN Name PushRPAREN"); }  //$NON-NLS-1$
+    case 510 : if (DEBUG) { System.out.println("PrimaryNoNewArray ::= PushLPAREN Name PushRPAREN"); }  //$NON-NLS-1$
 		    consumePrimaryNoNewArrayWithName(); 			break;
 
-    case 542 : if (DEBUG) { System.out.println("PrimaryNoNewArray ::= Name DOT this"); }  //$NON-NLS-1$
+    case 513 : if (DEBUG) { System.out.println("PrimaryNoNewArray ::= Name DOT this"); }  //$NON-NLS-1$
 		    consumePrimaryNoNewArrayNameThis(); 			break;
 
-    case 543 : if (DEBUG) { System.out.println("QualifiedSuperReceiver ::= Name DOT super"); }  //$NON-NLS-1$
+    case 514 : if (DEBUG) { System.out.println("QualifiedSuperReceiver ::= Name DOT super"); }  //$NON-NLS-1$
 		    consumeQualifiedSuperReceiver(); 			break;
 
-    case 544 : if (DEBUG) { System.out.println("PrimaryNoNewArray ::= Name DOT class"); }  //$NON-NLS-1$
+    case 515 : if (DEBUG) { System.out.println("PrimaryNoNewArray ::= Name DOT class"); }  //$NON-NLS-1$
 		    consumePrimaryNoNewArrayName(); 			break;
 
-    case 545 : if (DEBUG) { System.out.println("PrimaryNoNewArray ::= Name Dims DOT class"); }  //$NON-NLS-1$
+    case 516 : if (DEBUG) { System.out.println("PrimaryNoNewArray ::= Name Dims DOT class"); }  //$NON-NLS-1$
 		    consumePrimaryNoNewArrayArrayType(); 			break;
 
-    case 546 : if (DEBUG) { System.out.println("PrimaryNoNewArray ::= PrimitiveType Dims DOT class"); }  //$NON-NLS-1$
+    case 517 : if (DEBUG) { System.out.println("PrimaryNoNewArray ::= PrimitiveType Dims DOT class"); }  //$NON-NLS-1$
 		    consumePrimaryNoNewArrayPrimitiveArrayType(); 			break;
 
-    case 547 : if (DEBUG) { System.out.println("PrimaryNoNewArray ::= PrimitiveType DOT class"); }  //$NON-NLS-1$
+    case 518 : if (DEBUG) { System.out.println("PrimaryNoNewArray ::= PrimitiveType DOT class"); }  //$NON-NLS-1$
 		    consumePrimaryNoNewArrayPrimitiveType(); 			break;
 
-    case 553 : if (DEBUG) { System.out.println("ReferenceExpressionTypeArgumentsAndTrunk0 ::=..."); }  //$NON-NLS-1$
+    case 523 : if (DEBUG) { System.out.println("ReferenceExpressionTypeArgumentsAndTrunk0 ::=..."); }  //$NON-NLS-1$
 		    consumeReferenceExpressionTypeArgumentsAndTrunk(false); 			break;
 
-    case 554 : if (DEBUG) { System.out.println("ReferenceExpressionTypeArgumentsAndTrunk0 ::=..."); }  //$NON-NLS-1$
+    case 524 : if (DEBUG) { System.out.println("ReferenceExpressionTypeArgumentsAndTrunk0 ::=..."); }  //$NON-NLS-1$
 		    consumeReferenceExpressionTypeArgumentsAndTrunk(true); 			break;
 
-    case 555 : if (DEBUG) { System.out.println("ReferenceExpression ::= PrimitiveType Dims COLON_COLON"); }  //$NON-NLS-1$
+    case 525 : if (DEBUG) { System.out.println("ReferenceExpression ::= PrimitiveType Dims COLON_COLON"); }  //$NON-NLS-1$
 		    consumeReferenceExpressionTypeForm(true); 			break;
 
-    case 556 : if (DEBUG) { System.out.println("ReferenceExpression ::= Name Dimsopt COLON_COLON..."); }  //$NON-NLS-1$
+    case 526 : if (DEBUG) { System.out.println("ReferenceExpression ::= Name Dimsopt COLON_COLON..."); }  //$NON-NLS-1$
 		    consumeReferenceExpressionTypeForm(false); 			break;
 
-    case 557 : if (DEBUG) { System.out.println("ReferenceExpression ::= Name BeginTypeArguments..."); }  //$NON-NLS-1$
+    case 527 : if (DEBUG) { System.out.println("ReferenceExpression ::= Name BeginTypeArguments..."); }  //$NON-NLS-1$
 		    consumeReferenceExpressionGenericTypeForm(); 			break;
 
-    case 558 : if (DEBUG) { System.out.println("ReferenceExpression ::= Primary COLON_COLON..."); }  //$NON-NLS-1$
+    case 528 : if (DEBUG) { System.out.println("ReferenceExpression ::= Primary COLON_COLON..."); }  //$NON-NLS-1$
 		    consumeReferenceExpressionPrimaryForm(); 			break;
 
-    case 559 : if (DEBUG) { System.out.println("ReferenceExpression ::= QualifiedSuperReceiver..."); }  //$NON-NLS-1$
+    case 529 : if (DEBUG) { System.out.println("ReferenceExpression ::= QualifiedSuperReceiver..."); }  //$NON-NLS-1$
 		    consumeReferenceExpressionPrimaryForm(); 			break;
 
-    case 560 : if (DEBUG) { System.out.println("ReferenceExpression ::= super COLON_COLON..."); }  //$NON-NLS-1$
+    case 530 : if (DEBUG) { System.out.println("ReferenceExpression ::= super COLON_COLON..."); }  //$NON-NLS-1$
 		    consumeReferenceExpressionSuperForm(); 			break;
 
-    case 561 : if (DEBUG) { System.out.println("NonWildTypeArgumentsopt ::="); }  //$NON-NLS-1$
+    case 531 : if (DEBUG) { System.out.println("NonWildTypeArgumentsopt ::="); }  //$NON-NLS-1$
 		    consumeEmptyTypeArguments(); 			break;
 
-    case 563 : if (DEBUG) { System.out.println("IdentifierOrNew ::= Identifier"); }  //$NON-NLS-1$
+    case 533 : if (DEBUG) { System.out.println("IdentifierOrNew ::= Identifier"); }  //$NON-NLS-1$
 		    consumeIdentifierOrNew(false); 			break;
 
-    case 564 : if (DEBUG) { System.out.println("IdentifierOrNew ::= new"); }  //$NON-NLS-1$
+    case 534 : if (DEBUG) { System.out.println("IdentifierOrNew ::= new"); }  //$NON-NLS-1$
 		    consumeIdentifierOrNew(true); 			break;
 
-    case 565 : if (DEBUG) { System.out.println("LambdaExpression ::= LambdaParameters ARROW LambdaBody"); }  //$NON-NLS-1$
+    case 535 : if (DEBUG) { System.out.println("LambdaExpression ::= LambdaParameters ARROW LambdaBody"); }  //$NON-NLS-1$
 		    consumeLambdaExpression(); 			break;
 
-    case 566 : if (DEBUG) { System.out.println("NestedLambda ::="); }  //$NON-NLS-1$
+    case 536 : if (DEBUG) { System.out.println("NestedLambda ::="); }  //$NON-NLS-1$
 		    consumeNestedLambda(); 			break;
 
-    case 567 : if (DEBUG) { System.out.println("LambdaParameters ::= UNDERSCORE NestedLambda"); }  //$NON-NLS-1$
+    case 537 : if (DEBUG) { System.out.println("LambdaParameters ::= UNDERSCORE NestedLambda"); }  //$NON-NLS-1$
 		    consumeTypeElidedLambdaParameter(false); 			break;
 
-    case 568 : if (DEBUG) { System.out.println("LambdaParameters ::= Identifier NestedLambda"); }  //$NON-NLS-1$
+    case 538 : if (DEBUG) { System.out.println("LambdaParameters ::= Identifier NestedLambda"); }  //$NON-NLS-1$
 		    consumeTypeElidedLambdaParameter(false); 			break;
 
-    case 574 : if (DEBUG) { System.out.println("TypeElidedFormalParameterList ::=..."); }  //$NON-NLS-1$
-		    consumeFormalParameterList(); 			break;
+    case 544 : if (DEBUG) { System.out.println("TypeElidedFormalParameterList ::=..."); }  //$NON-NLS-1$
+		    consumeSingleVariableDeclaratorList(); 			break;
 
-    case 575 : if (DEBUG) { System.out.println("TypeElidedFormalParameter ::= Modifiersopt Identifier"); }  //$NON-NLS-1$
+    case 545 : if (DEBUG) { System.out.println("TypeElidedFormalParameter ::= Modifiersopt Identifier"); }  //$NON-NLS-1$
 		    consumeTypeElidedLambdaParameter(true); 			break;
 
-    case 576 : if (DEBUG) { System.out.println("TypeElidedFormalParameter ::= UNDERSCORE"); }  //$NON-NLS-1$
+    case 546 : if (DEBUG) { System.out.println("TypeElidedFormalParameter ::= UNDERSCORE"); }  //$NON-NLS-1$
 		    consumeBracketedTypeElidedUnderscoreLambdaParameter(); 			break;
 
-    case 579 : if (DEBUG) { System.out.println("ElidedLeftBraceAndReturn ::="); }  //$NON-NLS-1$
-		    consumeElidedLeftBraceAndReturn(); 			break;
+    case 547 : if (DEBUG) { System.out.println("LambdaBody ::= Expression"); }  //$NON-NLS-1$
+		    consumeLambdaBodyExpression(); 			break;
 
-    case 580 : if (DEBUG) { System.out.println("AllocationHeader ::= new ClassType LPAREN..."); }  //$NON-NLS-1$
+    case 549 : if (DEBUG) { System.out.println("AllocationHeader ::= new ClassType LPAREN..."); }  //$NON-NLS-1$
 		    consumeAllocationHeader(); 			break;
 
-    case 581 : if (DEBUG) { System.out.println("ClassInstanceCreationExpression ::= new..."); }  //$NON-NLS-1$
+    case 550 : if (DEBUG) { System.out.println("ClassInstanceCreationExpression ::= new..."); }  //$NON-NLS-1$
 		    consumeClassInstanceCreationExpressionWithTypeArguments(); 			break;
 
-    case 582 : if (DEBUG) { System.out.println("ClassInstanceCreationExpression ::= new ClassType..."); }  //$NON-NLS-1$
+    case 551 : if (DEBUG) { System.out.println("ClassInstanceCreationExpression ::= new ClassType..."); }  //$NON-NLS-1$
 		    consumeClassInstanceCreationExpression(); 			break;
 
-    case 583 : if (DEBUG) { System.out.println("ClassInstanceCreationExpression ::= Primary DOT new..."); }  //$NON-NLS-1$
+    case 552 : if (DEBUG) { System.out.println("ClassInstanceCreationExpression ::= Primary DOT new..."); }  //$NON-NLS-1$
 		    consumeClassInstanceCreationExpressionQualifiedWithTypeArguments() ; 			break;
 
-    case 584 : if (DEBUG) { System.out.println("ClassInstanceCreationExpression ::= Primary DOT new..."); }  //$NON-NLS-1$
+    case 553 : if (DEBUG) { System.out.println("ClassInstanceCreationExpression ::= Primary DOT new..."); }  //$NON-NLS-1$
 		    consumeClassInstanceCreationExpressionQualified() ; 			break;
 
-    case 585 : if (DEBUG) { System.out.println("ClassInstanceCreationExpression ::=..."); }  //$NON-NLS-1$
+    case 554 : if (DEBUG) { System.out.println("ClassInstanceCreationExpression ::=..."); }  //$NON-NLS-1$
 		    consumeClassInstanceCreationExpressionQualified() ; 			break;
 
-    case 586 : if (DEBUG) { System.out.println("ClassInstanceCreationExpression ::=..."); }  //$NON-NLS-1$
+    case 555 : if (DEBUG) { System.out.println("ClassInstanceCreationExpression ::=..."); }  //$NON-NLS-1$
 		    consumeClassInstanceCreationExpressionQualifiedWithTypeArguments() ; 			break;
 
-    case 587 : if (DEBUG) { System.out.println("EnterInstanceCreationArgumentList ::="); }  //$NON-NLS-1$
+    case 556 : if (DEBUG) { System.out.println("EnterInstanceCreationArgumentList ::="); }  //$NON-NLS-1$
 		    consumeEnterInstanceCreationArgumentList(); 			break;
 
-    case 588 : if (DEBUG) { System.out.println("ClassInstanceCreationExpressionName ::= Name DOT new"); }  //$NON-NLS-1$
+    case 557 : if (DEBUG) { System.out.println("ClassInstanceCreationExpressionName ::= Name DOT new"); }  //$NON-NLS-1$
 		    consumeClassInstanceCreationExpressionName() ; 			break;
 
-    case 589 : if (DEBUG) { System.out.println("UnqualifiedClassBodyopt ::="); }  //$NON-NLS-1$
+    case 558 : if (DEBUG) { System.out.println("UnqualifiedClassBodyopt ::="); }  //$NON-NLS-1$
 		    consumeClassBodyopt(); 			break;
 
-    case 591 : if (DEBUG) { System.out.println("UnqualifiedEnterAnonymousClassBody ::="); }  //$NON-NLS-1$
+    case 560 : if (DEBUG) { System.out.println("UnqualifiedEnterAnonymousClassBody ::="); }  //$NON-NLS-1$
 		    consumeEnterAnonymousClassBody(false); 			break;
 
-    case 592 : if (DEBUG) { System.out.println("QualifiedClassBodyopt ::="); }  //$NON-NLS-1$
+    case 561 : if (DEBUG) { System.out.println("QualifiedClassBodyopt ::="); }  //$NON-NLS-1$
 		    consumeClassBodyopt(); 			break;
 
-    case 594 : if (DEBUG) { System.out.println("QualifiedEnterAnonymousClassBody ::="); }  //$NON-NLS-1$
+    case 563 : if (DEBUG) { System.out.println("QualifiedEnterAnonymousClassBody ::="); }  //$NON-NLS-1$
 		    consumeEnterAnonymousClassBody(true); 			break;
 
-    case 596 : if (DEBUG) { System.out.println("ArgumentList ::= ArgumentList COMMA Expression"); }  //$NON-NLS-1$
+    case 565 : if (DEBUG) { System.out.println("ArgumentList ::= ArgumentList COMMA Expression"); }  //$NON-NLS-1$
 		    consumeArgumentList(); 			break;
 
-    case 597 : if (DEBUG) { System.out.println("ArrayCreationHeader ::= new PrimitiveType..."); }  //$NON-NLS-1$
+    case 566 : if (DEBUG) { System.out.println("ArrayCreationHeader ::= new PrimitiveType..."); }  //$NON-NLS-1$
 		    consumeArrayCreationHeader(); 			break;
 
-    case 598 : if (DEBUG) { System.out.println("ArrayCreationHeader ::= new ClassOrInterfaceType..."); }  //$NON-NLS-1$
+    case 567 : if (DEBUG) { System.out.println("ArrayCreationHeader ::= new ClassOrInterfaceType..."); }  //$NON-NLS-1$
 		    consumeArrayCreationHeader(); 			break;
 
-    case 599 : if (DEBUG) { System.out.println("ArrayCreationWithoutArrayInitializer ::= new..."); }  //$NON-NLS-1$
+    case 568 : if (DEBUG) { System.out.println("ArrayCreationWithoutArrayInitializer ::= new..."); }  //$NON-NLS-1$
 		    consumeArrayCreationExpressionWithoutInitializer(); 			break;
 
-    case 600 : if (DEBUG) { System.out.println("ArrayCreationWithArrayInitializer ::= new PrimitiveType"); }  //$NON-NLS-1$
+    case 569 : if (DEBUG) { System.out.println("ArrayCreationWithArrayInitializer ::= new PrimitiveType"); }  //$NON-NLS-1$
 		    consumeArrayCreationExpressionWithInitializer(); 			break;
 
-    case 601 : if (DEBUG) { System.out.println("ArrayCreationWithoutArrayInitializer ::= new..."); }  //$NON-NLS-1$
+    case 570 : if (DEBUG) { System.out.println("ArrayCreationWithoutArrayInitializer ::= new..."); }  //$NON-NLS-1$
 		    consumeArrayCreationExpressionWithoutInitializer(); 			break;
 
-    case 602 : if (DEBUG) { System.out.println("ArrayCreationWithArrayInitializer ::= new..."); }  //$NON-NLS-1$
+    case 571 : if (DEBUG) { System.out.println("ArrayCreationWithArrayInitializer ::= new..."); }  //$NON-NLS-1$
 		    consumeArrayCreationExpressionWithInitializer(); 			break;
 
-    case 604 : if (DEBUG) { System.out.println("DimWithOrWithOutExprs ::= DimWithOrWithOutExprs..."); }  //$NON-NLS-1$
+    case 573 : if (DEBUG) { System.out.println("DimWithOrWithOutExprs ::= DimWithOrWithOutExprs..."); }  //$NON-NLS-1$
 		    consumeDimWithOrWithOutExprs(); 			break;
 
-     case 606 : if (DEBUG) { System.out.println("DimWithOrWithOutExpr ::= TypeAnnotationsopt LBRACKET..."); }  //$NON-NLS-1$
+     case 575 : if (DEBUG) { System.out.println("DimWithOrWithOutExpr ::= TypeAnnotationsopt LBRACKET..."); }  //$NON-NLS-1$
 		    consumeDimWithOrWithOutExpr(); 			break;
 
-     case 607 : if (DEBUG) { System.out.println("Dims ::= DimsLoop"); }  //$NON-NLS-1$
+     case 576 : if (DEBUG) { System.out.println("Dims ::= DimsLoop"); }  //$NON-NLS-1$
 		    consumeDims(); 			break;
 
-     case 610 : if (DEBUG) { System.out.println("OneDimLoop ::= LBRACKET RBRACKET"); }  //$NON-NLS-1$
+     case 579 : if (DEBUG) { System.out.println("OneDimLoop ::= LBRACKET RBRACKET"); }  //$NON-NLS-1$
 		    consumeOneDimLoop(false); 			break;
 
-     case 611 : if (DEBUG) { System.out.println("OneDimLoop ::= TypeAnnotations LBRACKET RBRACKET"); }  //$NON-NLS-1$
+     case 580 : if (DEBUG) { System.out.println("OneDimLoop ::= TypeAnnotations LBRACKET RBRACKET"); }  //$NON-NLS-1$
 		    consumeOneDimLoop(true); 			break;
 
-    case 612 : if (DEBUG) { System.out.println("FieldAccess ::= Primary DOT Identifier"); }  //$NON-NLS-1$
+    case 581 : if (DEBUG) { System.out.println("FieldAccess ::= Primary DOT Identifier"); }  //$NON-NLS-1$
 		    consumeFieldAccess(false); 			break;
 
-    case 613 : if (DEBUG) { System.out.println("FieldAccess ::= super DOT Identifier"); }  //$NON-NLS-1$
+    case 582 : if (DEBUG) { System.out.println("FieldAccess ::= super DOT Identifier"); }  //$NON-NLS-1$
 		    consumeFieldAccess(true); 			break;
 
-    case 614 : if (DEBUG) { System.out.println("FieldAccess ::= QualifiedSuperReceiver DOT Identifier"); }  //$NON-NLS-1$
+    case 583 : if (DEBUG) { System.out.println("FieldAccess ::= QualifiedSuperReceiver DOT Identifier"); }  //$NON-NLS-1$
 		    consumeFieldAccess(false); 			break;
 
-    case 615 : if (DEBUG) { System.out.println("MethodInvocation ::= Name LPAREN ArgumentListopt RPAREN"); }  //$NON-NLS-1$
+    case 584 : if (DEBUG) { System.out.println("MethodInvocation ::= Name LPAREN ArgumentListopt RPAREN"); }  //$NON-NLS-1$
 		    consumeMethodInvocationName(); 			break;
 
-    case 616 : if (DEBUG) { System.out.println("MethodInvocation ::= Name DOT OnlyTypeArguments..."); }  //$NON-NLS-1$
+    case 585 : if (DEBUG) { System.out.println("MethodInvocation ::= Name DOT OnlyTypeArguments..."); }  //$NON-NLS-1$
 		    consumeMethodInvocationNameWithTypeArguments(); 			break;
 
-    case 617 : if (DEBUG) { System.out.println("MethodInvocation ::= Primary DOT OnlyTypeArguments..."); }  //$NON-NLS-1$
+    case 586 : if (DEBUG) { System.out.println("MethodInvocation ::= Primary DOT OnlyTypeArguments..."); }  //$NON-NLS-1$
 		    consumeMethodInvocationPrimaryWithTypeArguments(); 			break;
 
-    case 618 : if (DEBUG) { System.out.println("MethodInvocation ::= Primary DOT Identifier LPAREN..."); }  //$NON-NLS-1$
+    case 587 : if (DEBUG) { System.out.println("MethodInvocation ::= Primary DOT Identifier LPAREN..."); }  //$NON-NLS-1$
 		    consumeMethodInvocationPrimary(); 			break;
 
-    case 619 : if (DEBUG) { System.out.println("MethodInvocation ::= QualifiedSuperReceiver DOT..."); }  //$NON-NLS-1$
+    case 588 : if (DEBUG) { System.out.println("MethodInvocation ::= QualifiedSuperReceiver DOT..."); }  //$NON-NLS-1$
 		    consumeMethodInvocationPrimary(); 			break;
 
-    case 620 : if (DEBUG) { System.out.println("MethodInvocation ::= QualifiedSuperReceiver DOT..."); }  //$NON-NLS-1$
+    case 589 : if (DEBUG) { System.out.println("MethodInvocation ::= QualifiedSuperReceiver DOT..."); }  //$NON-NLS-1$
 		    consumeMethodInvocationPrimaryWithTypeArguments(); 			break;
 
-    case 621 : if (DEBUG) { System.out.println("MethodInvocation ::= super DOT OnlyTypeArguments..."); }  //$NON-NLS-1$
+    case 590 : if (DEBUG) { System.out.println("MethodInvocation ::= super DOT OnlyTypeArguments..."); }  //$NON-NLS-1$
 		    consumeMethodInvocationSuperWithTypeArguments(); 			break;
 
-    case 622 : if (DEBUG) { System.out.println("MethodInvocation ::= super DOT Identifier LPAREN..."); }  //$NON-NLS-1$
+    case 591 : if (DEBUG) { System.out.println("MethodInvocation ::= super DOT Identifier LPAREN..."); }  //$NON-NLS-1$
 		    consumeMethodInvocationSuper(); 			break;
 
-    case 623 : if (DEBUG) { System.out.println("ArrayAccess ::= Name LBRACKET Expression RBRACKET"); }  //$NON-NLS-1$
+    case 592 : if (DEBUG) { System.out.println("ArrayAccess ::= Name LBRACKET Expression RBRACKET"); }  //$NON-NLS-1$
 		    consumeArrayAccess(true); 			break;
 
-    case 624 : if (DEBUG) { System.out.println("ArrayAccess ::= PrimaryNoNewArray LBRACKET Expression..."); }  //$NON-NLS-1$
+    case 593 : if (DEBUG) { System.out.println("ArrayAccess ::= PrimaryNoNewArray LBRACKET Expression..."); }  //$NON-NLS-1$
 		    consumeArrayAccess(false); 			break;
 
-    case 625 : if (DEBUG) { System.out.println("ArrayAccess ::= ArrayCreationWithArrayInitializer..."); }  //$NON-NLS-1$
+    case 594 : if (DEBUG) { System.out.println("ArrayAccess ::= ArrayCreationWithArrayInitializer..."); }  //$NON-NLS-1$
 		    consumeArrayAccess(false); 			break;
 
-    case 627 : if (DEBUG) { System.out.println("PostfixExpression ::= Name"); }  //$NON-NLS-1$
+    case 596 : if (DEBUG) { System.out.println("PostfixExpression ::= Name"); }  //$NON-NLS-1$
 		    consumePostfixExpression(); 			break;
 
-    case 630 : if (DEBUG) { System.out.println("PostIncrementExpression ::= PostfixExpression PLUS_PLUS"); }  //$NON-NLS-1$
+    case 599 : if (DEBUG) { System.out.println("PostIncrementExpression ::= PostfixExpression PLUS_PLUS"); }  //$NON-NLS-1$
 		    consumeUnaryExpression(OperatorIds.PLUS,true); 			break;
 
-    case 631 : if (DEBUG) { System.out.println("PostDecrementExpression ::= PostfixExpression..."); }  //$NON-NLS-1$
+    case 600 : if (DEBUG) { System.out.println("PostDecrementExpression ::= PostfixExpression..."); }  //$NON-NLS-1$
 		    consumeUnaryExpression(OperatorIds.MINUS,true); 			break;
 
-    case 632 : if (DEBUG) { System.out.println("PushPosition ::="); }  //$NON-NLS-1$
+    case 601 : if (DEBUG) { System.out.println("PushPosition ::="); }  //$NON-NLS-1$
 		    consumePushPosition(); 			break;
 
-    case 635 : if (DEBUG) { System.out.println("UnaryExpression ::= PLUS PushPosition UnaryExpression"); }  //$NON-NLS-1$
+    case 604 : if (DEBUG) { System.out.println("UnaryExpression ::= PLUS PushPosition UnaryExpression"); }  //$NON-NLS-1$
 		    consumeUnaryExpression(OperatorIds.PLUS); 			break;
 
-    case 636 : if (DEBUG) { System.out.println("UnaryExpression ::= MINUS PushPosition UnaryExpression"); }  //$NON-NLS-1$
+    case 605 : if (DEBUG) { System.out.println("UnaryExpression ::= MINUS PushPosition UnaryExpression"); }  //$NON-NLS-1$
 		    consumeUnaryExpression(OperatorIds.MINUS); 			break;
 
-    case 638 : if (DEBUG) { System.out.println("PreIncrementExpression ::= PLUS_PLUS PushPosition..."); }  //$NON-NLS-1$
+    case 607 : if (DEBUG) { System.out.println("PreIncrementExpression ::= PLUS_PLUS PushPosition..."); }  //$NON-NLS-1$
 		    consumeUnaryExpression(OperatorIds.PLUS,false); 			break;
 
-    case 639 : if (DEBUG) { System.out.println("PreDecrementExpression ::= MINUS_MINUS PushPosition..."); }  //$NON-NLS-1$
+    case 608 : if (DEBUG) { System.out.println("PreDecrementExpression ::= MINUS_MINUS PushPosition..."); }  //$NON-NLS-1$
 		    consumeUnaryExpression(OperatorIds.MINUS,false); 			break;
 
-    case 641 : if (DEBUG) { System.out.println("UnaryExpressionNotPlusMinus ::= TWIDDLE PushPosition..."); }  //$NON-NLS-1$
+    case 610 : if (DEBUG) { System.out.println("UnaryExpressionNotPlusMinus ::= TWIDDLE PushPosition..."); }  //$NON-NLS-1$
 		    consumeUnaryExpression(OperatorIds.TWIDDLE); 			break;
 
-    case 642 : if (DEBUG) { System.out.println("UnaryExpressionNotPlusMinus ::= NOT PushPosition..."); }  //$NON-NLS-1$
+    case 611 : if (DEBUG) { System.out.println("UnaryExpressionNotPlusMinus ::= NOT PushPosition..."); }  //$NON-NLS-1$
 		    consumeUnaryExpression(OperatorIds.NOT); 			break;
 
-    case 644 : if (DEBUG) { System.out.println("CastExpression ::= PushLPAREN PrimitiveType Dimsopt..."); }  //$NON-NLS-1$
+    case 613 : if (DEBUG) { System.out.println("CastExpression ::= PushLPAREN PrimitiveType Dimsopt..."); }  //$NON-NLS-1$
 		    consumeCastExpressionWithPrimitiveType(); 			break;
 
-    case 645 : if (DEBUG) { System.out.println("CastExpression ::= PushLPAREN Name..."); }  //$NON-NLS-1$
+    case 614 : if (DEBUG) { System.out.println("CastExpression ::= PushLPAREN Name..."); }  //$NON-NLS-1$
 		    consumeCastExpressionWithGenericsArray(); 			break;
 
-    case 646 : if (DEBUG) { System.out.println("CastExpression ::= PushLPAREN Name..."); }  //$NON-NLS-1$
+    case 615 : if (DEBUG) { System.out.println("CastExpression ::= PushLPAREN Name..."); }  //$NON-NLS-1$
 		    consumeCastExpressionWithQualifiedGenericsArray(); 			break;
 
-    case 647 : if (DEBUG) { System.out.println("CastExpression ::= PushLPAREN Name PushRPAREN..."); }  //$NON-NLS-1$
+    case 616 : if (DEBUG) { System.out.println("CastExpression ::= PushLPAREN Name PushRPAREN..."); }  //$NON-NLS-1$
 		    consumeCastExpressionLL1(); 			break;
 
-    case 648 : if (DEBUG) { System.out.println("CastExpression ::= BeginIntersectionCast PushLPAREN..."); }  //$NON-NLS-1$
+    case 617 : if (DEBUG) { System.out.println("CastExpression ::= BeginIntersectionCast PushLPAREN..."); }  //$NON-NLS-1$
 		    consumeCastExpressionLL1WithBounds(); 			break;
 
-    case 649 : if (DEBUG) { System.out.println("CastExpression ::= PushLPAREN Name Dims..."); }  //$NON-NLS-1$
+    case 618 : if (DEBUG) { System.out.println("CastExpression ::= PushLPAREN Name Dims..."); }  //$NON-NLS-1$
 		    consumeCastExpressionWithNameArray(); 			break;
 
-    case 650 : if (DEBUG) { System.out.println("AdditionalBoundsListOpt ::="); }  //$NON-NLS-1$
+    case 619 : if (DEBUG) { System.out.println("CastedLambdaExpression ::= PushLPAREN Name..."); }  //$NON-NLS-1$
+		    consumeCastExpressionWithGenericsArray(); 			break;
+
+    case 620 : if (DEBUG) { System.out.println("CastedLambdaExpression ::= PushLPAREN Name..."); }  //$NON-NLS-1$
+		    consumeCastExpressionWithQualifiedGenericsArray(); 			break;
+
+    case 621 : if (DEBUG) { System.out.println("CastedLambdaExpression ::= PushLPAREN Name PushRPAREN..."); }  //$NON-NLS-1$
+		    consumeCastExpressionLL1(); 			break;
+
+    case 622 : if (DEBUG) { System.out.println("CastedLambdaExpression ::= BeginIntersectionCast..."); }  //$NON-NLS-1$
+		    consumeCastExpressionLL1WithBounds(); 			break;
+
+    case 623 : if (DEBUG) { System.out.println("CastedLambdaExpression ::= PushLPAREN Name Dims..."); }  //$NON-NLS-1$
+		    consumeCastExpressionWithNameArray(); 			break;
+
+    case 624 : if (DEBUG) { System.out.println("AdditionalBoundsListOpt ::="); }  //$NON-NLS-1$
 		    consumeZeroAdditionalBounds(); 			break;
 
-    case 654 : if (DEBUG) { System.out.println("OnlyTypeArgumentsForCastExpression ::= OnlyTypeArguments"); }  //$NON-NLS-1$
+    case 628 : if (DEBUG) { System.out.println("OnlyTypeArgumentsForCastExpression ::= OnlyTypeArguments"); }  //$NON-NLS-1$
 		    consumeOnlyTypeArgumentsForCastExpression(); 			break;
 
-    case 655 : if (DEBUG) { System.out.println("InsideCastExpression ::="); }  //$NON-NLS-1$
+    case 629 : if (DEBUG) { System.out.println("InsideCastExpression ::="); }  //$NON-NLS-1$
 		    consumeInsideCastExpression(); 			break;
 
-    case 656 : if (DEBUG) { System.out.println("InsideCastExpressionLL1 ::="); }  //$NON-NLS-1$
+    case 630 : if (DEBUG) { System.out.println("InsideCastExpressionLL1 ::="); }  //$NON-NLS-1$
 		    consumeInsideCastExpressionLL1(); 			break;
 
-    case 657 : if (DEBUG) { System.out.println("InsideCastExpressionLL1WithBounds ::="); }  //$NON-NLS-1$
+    case 631 : if (DEBUG) { System.out.println("InsideCastExpressionLL1WithBounds ::="); }  //$NON-NLS-1$
 		    consumeInsideCastExpressionLL1WithBounds (); 			break;
 
-    case 658 : if (DEBUG) { System.out.println("InsideCastExpressionWithQualifiedGenerics ::="); }  //$NON-NLS-1$
+    case 632 : if (DEBUG) { System.out.println("InsideCastExpressionWithQualifiedGenerics ::="); }  //$NON-NLS-1$
 		    consumeInsideCastExpressionWithQualifiedGenerics(); 			break;
 
-    case 660 : if (DEBUG) { System.out.println("MultiplicativeExpression ::= MultiplicativeExpression..."); }  //$NON-NLS-1$
+    case 634 : if (DEBUG) { System.out.println("MultiplicativeExpression ::= MultiplicativeExpression..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.MULTIPLY); 			break;
 
-    case 661 : if (DEBUG) { System.out.println("MultiplicativeExpression ::= MultiplicativeExpression..."); }  //$NON-NLS-1$
+    case 635 : if (DEBUG) { System.out.println("MultiplicativeExpression ::= MultiplicativeExpression..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.DIVIDE); 			break;
 
-    case 662 : if (DEBUG) { System.out.println("MultiplicativeExpression ::= MultiplicativeExpression..."); }  //$NON-NLS-1$
+    case 636 : if (DEBUG) { System.out.println("MultiplicativeExpression ::= MultiplicativeExpression..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.REMAINDER); 			break;
 
-    case 664 : if (DEBUG) { System.out.println("AdditiveExpression ::= AdditiveExpression PLUS..."); }  //$NON-NLS-1$
+    case 638 : if (DEBUG) { System.out.println("AdditiveExpression ::= AdditiveExpression PLUS..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.PLUS); 			break;
 
-    case 665 : if (DEBUG) { System.out.println("AdditiveExpression ::= AdditiveExpression MINUS..."); }  //$NON-NLS-1$
+    case 639 : if (DEBUG) { System.out.println("AdditiveExpression ::= AdditiveExpression MINUS..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.MINUS); 			break;
 
-    case 667 : if (DEBUG) { System.out.println("ShiftExpression ::= ShiftExpression LEFT_SHIFT..."); }  //$NON-NLS-1$
+    case 641 : if (DEBUG) { System.out.println("ShiftExpression ::= ShiftExpression LEFT_SHIFT..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.LEFT_SHIFT); 			break;
 
-    case 668 : if (DEBUG) { System.out.println("ShiftExpression ::= ShiftExpression RIGHT_SHIFT..."); }  //$NON-NLS-1$
+    case 642 : if (DEBUG) { System.out.println("ShiftExpression ::= ShiftExpression RIGHT_SHIFT..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.RIGHT_SHIFT); 			break;
 
-    case 669 : if (DEBUG) { System.out.println("ShiftExpression ::= ShiftExpression UNSIGNED_RIGHT_SHIFT"); }  //$NON-NLS-1$
+    case 643 : if (DEBUG) { System.out.println("ShiftExpression ::= ShiftExpression UNSIGNED_RIGHT_SHIFT"); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.UNSIGNED_RIGHT_SHIFT); 			break;
 
-    case 671 : if (DEBUG) { System.out.println("RelationalExpression ::= RelationalExpression LESS..."); }  //$NON-NLS-1$
+    case 645 : if (DEBUG) { System.out.println("RelationalExpression ::= RelationalExpression LESS..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.LESS); 			break;
 
-    case 672 : if (DEBUG) { System.out.println("RelationalExpression ::= RelationalExpression GREATER..."); }  //$NON-NLS-1$
+    case 646 : if (DEBUG) { System.out.println("RelationalExpression ::= RelationalExpression GREATER..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.GREATER); 			break;
 
-    case 673 : if (DEBUG) { System.out.println("RelationalExpression ::= RelationalExpression LESS_EQUAL"); }  //$NON-NLS-1$
+    case 647 : if (DEBUG) { System.out.println("RelationalExpression ::= RelationalExpression LESS_EQUAL"); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.LESS_EQUAL); 			break;
 
-    case 674 : if (DEBUG) { System.out.println("RelationalExpression ::= RelationalExpression..."); }  //$NON-NLS-1$
+    case 648 : if (DEBUG) { System.out.println("RelationalExpression ::= RelationalExpression..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.GREATER_EQUAL); 			break;
 
-    case 676 : if (DEBUG) { System.out.println("EqualityExpression ::= EqualityExpression EQUAL_EQUAL..."); }  //$NON-NLS-1$
+    case 650 : if (DEBUG) { System.out.println("EqualityExpression ::= EqualityExpression EQUAL_EQUAL..."); }  //$NON-NLS-1$
 		    consumeEqualityExpression(OperatorIds.EQUAL_EQUAL); 			break;
 
-    case 677 : if (DEBUG) { System.out.println("EqualityExpression ::= EqualityExpression NOT_EQUAL..."); }  //$NON-NLS-1$
+    case 651 : if (DEBUG) { System.out.println("EqualityExpression ::= EqualityExpression NOT_EQUAL..."); }  //$NON-NLS-1$
 		    consumeEqualityExpression(OperatorIds.NOT_EQUAL); 			break;
 
-    case 679 : if (DEBUG) { System.out.println("AndExpression ::= AndExpression AND EqualityExpression"); }  //$NON-NLS-1$
+    case 653 : if (DEBUG) { System.out.println("AndExpression ::= AndExpression AND EqualityExpression"); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.AND); 			break;
 
-    case 681 : if (DEBUG) { System.out.println("ExclusiveOrExpression ::= ExclusiveOrExpression XOR..."); }  //$NON-NLS-1$
+    case 655 : if (DEBUG) { System.out.println("ExclusiveOrExpression ::= ExclusiveOrExpression XOR..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.XOR); 			break;
 
-    case 683 : if (DEBUG) { System.out.println("InclusiveOrExpression ::= InclusiveOrExpression OR..."); }  //$NON-NLS-1$
+    case 657 : if (DEBUG) { System.out.println("InclusiveOrExpression ::= InclusiveOrExpression OR..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.OR); 			break;
 
-    case 685 : if (DEBUG) { System.out.println("ConditionalAndExpression ::= ConditionalAndExpression..."); }  //$NON-NLS-1$
+    case 659 : if (DEBUG) { System.out.println("ConditionalAndExpression ::= ConditionalAndExpression..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.AND_AND); 			break;
 
-    case 687 : if (DEBUG) { System.out.println("ConditionalOrExpression ::= ConditionalOrExpression..."); }  //$NON-NLS-1$
+    case 661 : if (DEBUG) { System.out.println("ConditionalOrExpression ::= ConditionalOrExpression..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.OR_OR); 			break;
 
-    case 689 : if (DEBUG) { System.out.println("ConditionalExpression ::= ConditionalOrExpression..."); }  //$NON-NLS-1$
+    case 663 : if (DEBUG) { System.out.println("ConditionalExpression ::= ConditionalOrExpression..."); }  //$NON-NLS-1$
 		    consumeConditionalExpression(OperatorIds.QUESTIONCOLON) ; 			break;
 
-    case 692 : if (DEBUG) { System.out.println("Assignment ::= PostfixExpression AssignmentOperator..."); }  //$NON-NLS-1$
+    case 664 : if (DEBUG) { System.out.println("ConditionalExpression ::= ConditionalOrExpression..."); }  //$NON-NLS-1$
+		    consumeConditionalExpression(OperatorIds.QUESTIONCOLON) ; 			break;
+
+    case 667 : if (DEBUG) { System.out.println("Assignment ::= PostfixExpression AssignmentOperator..."); }  //$NON-NLS-1$
 		    consumeAssignment(); 			break;
 
-    case 694 : if (DEBUG) { System.out.println("Assignment ::= InvalidArrayInitializerAssignement"); }  //$NON-NLS-1$
+    case 669 : if (DEBUG) { System.out.println("Assignment ::= InvalidArrayInitializerAssignement"); }  //$NON-NLS-1$
 		    ignoreExpressionAssignment();			break;
 
-    case 695 : if (DEBUG) { System.out.println("AssignmentOperator ::= EQUAL"); }  //$NON-NLS-1$
+    case 670 : if (DEBUG) { System.out.println("AssignmentOperator ::= EQUAL"); }  //$NON-NLS-1$
 		    consumeAssignmentOperator(EQUAL); 			break;
 
-    case 696 : if (DEBUG) { System.out.println("AssignmentOperator ::= MULTIPLY_EQUAL"); }  //$NON-NLS-1$
+    case 671 : if (DEBUG) { System.out.println("AssignmentOperator ::= MULTIPLY_EQUAL"); }  //$NON-NLS-1$
 		    consumeAssignmentOperator(MULTIPLY); 			break;
 
-    case 697 : if (DEBUG) { System.out.println("AssignmentOperator ::= DIVIDE_EQUAL"); }  //$NON-NLS-1$
+    case 672 : if (DEBUG) { System.out.println("AssignmentOperator ::= DIVIDE_EQUAL"); }  //$NON-NLS-1$
 		    consumeAssignmentOperator(DIVIDE); 			break;
 
-    case 698 : if (DEBUG) { System.out.println("AssignmentOperator ::= REMAINDER_EQUAL"); }  //$NON-NLS-1$
+    case 673 : if (DEBUG) { System.out.println("AssignmentOperator ::= REMAINDER_EQUAL"); }  //$NON-NLS-1$
 		    consumeAssignmentOperator(REMAINDER); 			break;
 
-    case 699 : if (DEBUG) { System.out.println("AssignmentOperator ::= PLUS_EQUAL"); }  //$NON-NLS-1$
+    case 674 : if (DEBUG) { System.out.println("AssignmentOperator ::= PLUS_EQUAL"); }  //$NON-NLS-1$
 		    consumeAssignmentOperator(PLUS); 			break;
 
-    case 700 : if (DEBUG) { System.out.println("AssignmentOperator ::= MINUS_EQUAL"); }  //$NON-NLS-1$
+    case 675 : if (DEBUG) { System.out.println("AssignmentOperator ::= MINUS_EQUAL"); }  //$NON-NLS-1$
 		    consumeAssignmentOperator(MINUS); 			break;
 
-    case 701 : if (DEBUG) { System.out.println("AssignmentOperator ::= LEFT_SHIFT_EQUAL"); }  //$NON-NLS-1$
+    case 676 : if (DEBUG) { System.out.println("AssignmentOperator ::= LEFT_SHIFT_EQUAL"); }  //$NON-NLS-1$
 		    consumeAssignmentOperator(LEFT_SHIFT); 			break;
 
-    case 702 : if (DEBUG) { System.out.println("AssignmentOperator ::= RIGHT_SHIFT_EQUAL"); }  //$NON-NLS-1$
+    case 677 : if (DEBUG) { System.out.println("AssignmentOperator ::= RIGHT_SHIFT_EQUAL"); }  //$NON-NLS-1$
 		    consumeAssignmentOperator(RIGHT_SHIFT); 			break;
 
-    case 703 : if (DEBUG) { System.out.println("AssignmentOperator ::= UNSIGNED_RIGHT_SHIFT_EQUAL"); }  //$NON-NLS-1$
+    case 678 : if (DEBUG) { System.out.println("AssignmentOperator ::= UNSIGNED_RIGHT_SHIFT_EQUAL"); }  //$NON-NLS-1$
 		    consumeAssignmentOperator(UNSIGNED_RIGHT_SHIFT); 			break;
 
-    case 704 : if (DEBUG) { System.out.println("AssignmentOperator ::= AND_EQUAL"); }  //$NON-NLS-1$
+    case 679 : if (DEBUG) { System.out.println("AssignmentOperator ::= AND_EQUAL"); }  //$NON-NLS-1$
 		    consumeAssignmentOperator(AND); 			break;
 
-    case 705 : if (DEBUG) { System.out.println("AssignmentOperator ::= XOR_EQUAL"); }  //$NON-NLS-1$
+    case 680 : if (DEBUG) { System.out.println("AssignmentOperator ::= XOR_EQUAL"); }  //$NON-NLS-1$
 		    consumeAssignmentOperator(XOR); 			break;
 
-    case 706 : if (DEBUG) { System.out.println("AssignmentOperator ::= OR_EQUAL"); }  //$NON-NLS-1$
+    case 681 : if (DEBUG) { System.out.println("AssignmentOperator ::= OR_EQUAL"); }  //$NON-NLS-1$
 		    consumeAssignmentOperator(OR); 			break;
 
-    case 707 : if (DEBUG) { System.out.println("Expression ::= AssignmentExpression"); }  //$NON-NLS-1$
-		    consumeExpression(); 			break;
-
-    case 710 : if (DEBUG) { System.out.println("Expressionopt ::="); }  //$NON-NLS-1$
+    case 688 : if (DEBUG) { System.out.println("Expressionopt ::="); }  //$NON-NLS-1$
 		    consumeEmptyExpression(); 			break;
 
-    case 715 : if (DEBUG) { System.out.println("ClassBodyDeclarationsopt ::="); }  //$NON-NLS-1$
+    case 693 : if (DEBUG) { System.out.println("ClassBodyDeclarationsopt ::="); }  //$NON-NLS-1$
 		    consumeEmptyClassBodyDeclarationsopt(); 			break;
 
-    case 716 : if (DEBUG) { System.out.println("ClassBodyDeclarationsopt ::= NestedType..."); }  //$NON-NLS-1$
+    case 694 : if (DEBUG) { System.out.println("ClassBodyDeclarationsopt ::= NestedType..."); }  //$NON-NLS-1$
 		    consumeClassBodyDeclarationsopt(); 			break;
 
-     case 717 : if (DEBUG) { System.out.println("Modifiersopt ::="); }  //$NON-NLS-1$
+     case 695 : if (DEBUG) { System.out.println("Modifiersopt ::="); }  //$NON-NLS-1$
 		    consumeDefaultModifiers(); 			break;
 
-    case 718 : if (DEBUG) { System.out.println("Modifiersopt ::= Modifiers"); }  //$NON-NLS-1$
+    case 696 : if (DEBUG) { System.out.println("Modifiersopt ::= Modifiers"); }  //$NON-NLS-1$
 		    consumeModifiers(); 			break;
 
-    case 719 : if (DEBUG) { System.out.println("BlockStatementsopt ::="); }  //$NON-NLS-1$
+    case 697 : if (DEBUG) { System.out.println("BlockStatementsopt ::="); }  //$NON-NLS-1$
 		    consumeEmptyBlockStatementsopt(); 			break;
 
-     case 721 : if (DEBUG) { System.out.println("Dimsopt ::="); }  //$NON-NLS-1$
+     case 699 : if (DEBUG) { System.out.println("Dimsopt ::="); }  //$NON-NLS-1$
 		    consumeEmptyDimsopt(); 			break;
 
-     case 723 : if (DEBUG) { System.out.println("ArgumentListopt ::="); }  //$NON-NLS-1$
+     case 701 : if (DEBUG) { System.out.println("ArgumentListopt ::="); }  //$NON-NLS-1$
 		    consumeEmptyArgumentListopt(); 			break;
 
-    case 727 : if (DEBUG) { System.out.println("FormalParameterListopt ::="); }  //$NON-NLS-1$
+    case 705 : if (DEBUG) { System.out.println("FormalParameterListopt ::="); }  //$NON-NLS-1$
 		    consumeFormalParameterListopt(); 			break;
 
-    case 734 : if (DEBUG) { System.out.println("ClassHeaderPermittedSubclasses ::=..."); }  //$NON-NLS-1$
-		    consumeClassHeaderPermittedSubclasses(); 			break;
+    case 711 : if (DEBUG) { System.out.println("PermittedTypesopt ::= RestrictedIdentifierpermits..."); }  //$NON-NLS-1$
+		    consumePermittedTypes(); 			break;
 
-    case 737 : if (DEBUG) { System.out.println("InterfaceHeaderPermittedSubClassesAndSubInterfaces ::="); }  //$NON-NLS-1$
-		    consumeInterfaceHeaderPermittedSubClassesAndSubInterfaces(); 			break;
-
-     case 738 : if (DEBUG) { System.out.println("InterfaceMemberDeclarationsopt ::="); }  //$NON-NLS-1$
+     case 712 : if (DEBUG) { System.out.println("InterfaceMemberDeclarationsopt ::="); }  //$NON-NLS-1$
 		    consumeEmptyInterfaceMemberDeclarationsopt(); 			break;
 
-     case 739 : if (DEBUG) { System.out.println("InterfaceMemberDeclarationsopt ::= NestedType..."); }  //$NON-NLS-1$
+     case 713 : if (DEBUG) { System.out.println("InterfaceMemberDeclarationsopt ::= NestedType..."); }  //$NON-NLS-1$
 		    consumeInterfaceMemberDeclarationsopt(); 			break;
 
-    case 740 : if (DEBUG) { System.out.println("NestedType ::="); }  //$NON-NLS-1$
+    case 714 : if (DEBUG) { System.out.println("NestedType ::="); }  //$NON-NLS-1$
 		    consumeNestedType(); 			break;
 
-     case 741 : if (DEBUG) { System.out.println("ForInitopt ::="); }  //$NON-NLS-1$
+     case 715 : if (DEBUG) { System.out.println("ForInitopt ::="); }  //$NON-NLS-1$
 		    consumeEmptyForInitopt(); 			break;
 
-     case 743 : if (DEBUG) { System.out.println("ForUpdateopt ::="); }  //$NON-NLS-1$
+     case 717 : if (DEBUG) { System.out.println("ForUpdateopt ::="); }  //$NON-NLS-1$
 		    consumeEmptyForUpdateopt(); 			break;
 
-     case 747 : if (DEBUG) { System.out.println("Catchesopt ::="); }  //$NON-NLS-1$
+     case 721 : if (DEBUG) { System.out.println("Catchesopt ::="); }  //$NON-NLS-1$
 		    consumeEmptyCatchesopt(); 			break;
 
-     case 749 : if (DEBUG) { System.out.println("EnumDeclaration ::= EnumHeader EnumBody"); }  //$NON-NLS-1$
+     case 723 : if (DEBUG) { System.out.println("EnumDeclaration ::= EnumHeader EnumBody"); }  //$NON-NLS-1$
 		    consumeEnumDeclaration(); 			break;
 
-     case 750 : if (DEBUG) { System.out.println("EnumHeader ::= EnumHeaderName ClassHeaderImplementsopt"); }  //$NON-NLS-1$
+     case 724 : if (DEBUG) { System.out.println("EnumHeader ::= EnumHeaderName ClassHeaderImplementsopt"); }  //$NON-NLS-1$
 		    consumeEnumHeader(); 			break;
 
-     case 751 : if (DEBUG) { System.out.println("EnumHeaderName ::= Modifiersopt enum Identifier"); }  //$NON-NLS-1$
+     case 725 : if (DEBUG) { System.out.println("EnumHeaderName ::= Modifiersopt enum Identifier"); }  //$NON-NLS-1$
 		    consumeEnumHeaderName(); 			break;
 
-     case 752 : if (DEBUG) { System.out.println("EnumHeaderName ::= Modifiersopt enum Identifier..."); }  //$NON-NLS-1$
+     case 726 : if (DEBUG) { System.out.println("EnumHeaderName ::= Modifiersopt enum Identifier..."); }  //$NON-NLS-1$
 		    consumeEnumHeaderNameWithTypeParameters(); 			break;
 
-     case 753 : if (DEBUG) { System.out.println("EnumBody ::= LBRACE EnumBodyDeclarationsopt RBRACE"); }  //$NON-NLS-1$
+     case 727 : if (DEBUG) { System.out.println("EnumBody ::= LBRACE EnumBodyDeclarationsopt RBRACE"); }  //$NON-NLS-1$
 		    consumeEnumBodyNoConstants(); 			break;
 
-     case 754 : if (DEBUG) { System.out.println("EnumBody ::= LBRACE COMMA EnumBodyDeclarationsopt..."); }  //$NON-NLS-1$
+     case 728 : if (DEBUG) { System.out.println("EnumBody ::= LBRACE COMMA EnumBodyDeclarationsopt..."); }  //$NON-NLS-1$
 		    consumeEnumBodyNoConstants(); 			break;
 
-     case 755 : if (DEBUG) { System.out.println("EnumBody ::= LBRACE EnumConstants COMMA..."); }  //$NON-NLS-1$
+     case 729 : if (DEBUG) { System.out.println("EnumBody ::= LBRACE EnumConstants COMMA..."); }  //$NON-NLS-1$
 		    consumeEnumBodyWithConstants(); 			break;
 
-     case 756 : if (DEBUG) { System.out.println("EnumBody ::= LBRACE EnumConstants..."); }  //$NON-NLS-1$
+     case 730 : if (DEBUG) { System.out.println("EnumBody ::= LBRACE EnumConstants..."); }  //$NON-NLS-1$
 		    consumeEnumBodyWithConstants(); 			break;
 
-    case 758 : if (DEBUG) { System.out.println("EnumConstants ::= EnumConstants COMMA EnumConstant"); }  //$NON-NLS-1$
+    case 732 : if (DEBUG) { System.out.println("EnumConstants ::= EnumConstants COMMA EnumConstant"); }  //$NON-NLS-1$
 		    consumeEnumConstants(); 			break;
 
-    case 759 : if (DEBUG) { System.out.println("EnumConstantHeaderName ::= Modifiersopt Identifier"); }  //$NON-NLS-1$
+    case 733 : if (DEBUG) { System.out.println("EnumConstantHeaderName ::= Modifiersopt Identifier"); }  //$NON-NLS-1$
 		    consumeEnumConstantHeaderName(); 			break;
 
-    case 760 : if (DEBUG) { System.out.println("EnumConstantHeader ::= EnumConstantHeaderName..."); }  //$NON-NLS-1$
+    case 734 : if (DEBUG) { System.out.println("EnumConstantHeader ::= EnumConstantHeaderName..."); }  //$NON-NLS-1$
 		    consumeEnumConstantHeader(); 			break;
 
-    case 761 : if (DEBUG) { System.out.println("EnumConstant ::= EnumConstantHeader ForceNoDiet..."); }  //$NON-NLS-1$
+    case 735 : if (DEBUG) { System.out.println("EnumConstant ::= EnumConstantHeader ForceNoDiet..."); }  //$NON-NLS-1$
 		    consumeEnumConstantWithClassBody(); 			break;
 
-    case 762 : if (DEBUG) { System.out.println("EnumConstant ::= EnumConstantHeader"); }  //$NON-NLS-1$
+    case 736 : if (DEBUG) { System.out.println("EnumConstant ::= EnumConstantHeader"); }  //$NON-NLS-1$
 		    consumeEnumConstantNoClassBody(); 			break;
 
-    case 763 : if (DEBUG) { System.out.println("Arguments ::= LPAREN ArgumentListopt RPAREN"); }  //$NON-NLS-1$
+    case 737 : if (DEBUG) { System.out.println("Arguments ::= LPAREN ArgumentListopt RPAREN"); }  //$NON-NLS-1$
 		    consumeArguments(); 			break;
 
-    case 764 : if (DEBUG) { System.out.println("Argumentsopt ::="); }  //$NON-NLS-1$
+    case 738 : if (DEBUG) { System.out.println("Argumentsopt ::="); }  //$NON-NLS-1$
 		    consumeEmptyArguments(); 			break;
 
-    case 766 : if (DEBUG) { System.out.println("EnumDeclarations ::= SEMICOLON ClassBodyDeclarationsopt"); }  //$NON-NLS-1$
+    case 740 : if (DEBUG) { System.out.println("EnumDeclarations ::= SEMICOLON ClassBodyDeclarationsopt"); }  //$NON-NLS-1$
 		    consumeEnumDeclarations(); 			break;
 
-    case 767 : if (DEBUG) { System.out.println("EnumBodyDeclarationsopt ::="); }  //$NON-NLS-1$
+    case 741 : if (DEBUG) { System.out.println("EnumBodyDeclarationsopt ::="); }  //$NON-NLS-1$
 		    consumeEmptyEnumDeclarations(); 			break;
 
-    case 769 : if (DEBUG) { System.out.println("EnhancedForStatement ::= EnhancedForStatementHeader..."); }  //$NON-NLS-1$
+    case 743 : if (DEBUG) { System.out.println("EnhancedForStatement ::= EnhancedForStatementHeader..."); }  //$NON-NLS-1$
 		    consumeEnhancedForStatement(); 			break;
 
-    case 770 : if (DEBUG) { System.out.println("EnhancedForStatementNoShortIf ::=..."); }  //$NON-NLS-1$
+    case 744 : if (DEBUG) { System.out.println("EnhancedForStatementNoShortIf ::=..."); }  //$NON-NLS-1$
 		    consumeEnhancedForStatement(); 			break;
 
-    case 771 : if (DEBUG) { System.out.println("EnhancedForStatementHeaderInit ::= for LPAREN Type..."); }  //$NON-NLS-1$
+    case 745 : if (DEBUG) { System.out.println("EnhancedForStatementHeaderInit ::= for LPAREN Type..."); }  //$NON-NLS-1$
 		    consumeEnhancedForStatementHeaderInit(false); 			break;
 
-    case 772 : if (DEBUG) { System.out.println("EnhancedForStatementHeaderInit ::= for LPAREN Modifiers"); }  //$NON-NLS-1$
+    case 746 : if (DEBUG) { System.out.println("EnhancedForStatementHeaderInit ::= for LPAREN Modifiers"); }  //$NON-NLS-1$
 		    consumeEnhancedForStatementHeaderInit(true); 			break;
 
-    case 773 : if (DEBUG) { System.out.println("EnhancedForStatementHeader ::=..."); }  //$NON-NLS-1$
+    case 747 : if (DEBUG) { System.out.println("EnhancedForStatementHeader ::=..."); }  //$NON-NLS-1$
 		    consumeEnhancedForStatementHeader(); 			break;
 
-    case 774 : if (DEBUG) { System.out.println("SingleStaticImportDeclaration ::=..."); }  //$NON-NLS-1$
+    case 748 : if (DEBUG) { System.out.println("SingleStaticImportDeclaration ::=..."); }  //$NON-NLS-1$
 		    consumeImportDeclaration(); 			break;
 
-    case 775 : if (DEBUG) { System.out.println("SingleStaticImportDeclarationName ::= import static Name"); }  //$NON-NLS-1$
+    case 749 : if (DEBUG) { System.out.println("SingleStaticImportDeclarationName ::= import static Name"); }  //$NON-NLS-1$
 		    consumeSingleStaticImportDeclarationName(); 			break;
 
-    case 776 : if (DEBUG) { System.out.println("StaticImportOnDemandDeclaration ::=..."); }  //$NON-NLS-1$
+    case 750 : if (DEBUG) { System.out.println("StaticImportOnDemandDeclaration ::=..."); }  //$NON-NLS-1$
 		    consumeImportDeclaration(); 			break;
 
-    case 777 : if (DEBUG) { System.out.println("StaticImportOnDemandDeclarationName ::= import static..."); }  //$NON-NLS-1$
+    case 751 : if (DEBUG) { System.out.println("StaticImportOnDemandDeclarationName ::= import static..."); }  //$NON-NLS-1$
 		    consumeStaticImportOnDemandDeclarationName(); 			break;
 
-    case 778 : if (DEBUG) { System.out.println("TypeArguments ::= LESS TypeArgumentList1"); }  //$NON-NLS-1$
+    case 753 : if (DEBUG) { System.out.println("SingleModuleImportDeclaration ::=..."); }  //$NON-NLS-1$
+		    consumeImportDeclaration(); 			break;
+
+    case 754 : if (DEBUG) { System.out.println("SingleModuleImportDeclarationName ::= import module Name"); }  //$NON-NLS-1$
+		    consumeSingleModuleImportDeclarationName(); 			break;
+
+    case 755 : if (DEBUG) { System.out.println("TypeArguments ::= LESS TypeArgumentList1"); }  //$NON-NLS-1$
 		    consumeTypeArguments(); 			break;
 
-    case 779 : if (DEBUG) { System.out.println("OnlyTypeArguments ::= LESS TypeArgumentList1"); }  //$NON-NLS-1$
+    case 756 : if (DEBUG) { System.out.println("OnlyTypeArguments ::= LESS TypeArgumentList1"); }  //$NON-NLS-1$
 		    consumeOnlyTypeArguments(); 			break;
 
-    case 781 : if (DEBUG) { System.out.println("TypeArgumentList1 ::= TypeArgumentList COMMA..."); }  //$NON-NLS-1$
+    case 758 : if (DEBUG) { System.out.println("TypeArgumentList1 ::= TypeArgumentList COMMA..."); }  //$NON-NLS-1$
 		    consumeTypeArgumentList1(); 			break;
 
-    case 783 : if (DEBUG) { System.out.println("TypeArgumentList ::= TypeArgumentList COMMA TypeArgument"); }  //$NON-NLS-1$
+    case 760 : if (DEBUG) { System.out.println("TypeArgumentList ::= TypeArgumentList COMMA TypeArgument"); }  //$NON-NLS-1$
 		    consumeTypeArgumentList(); 			break;
 
-    case 784 : if (DEBUG) { System.out.println("TypeArgument ::= ReferenceType"); }  //$NON-NLS-1$
+    case 761 : if (DEBUG) { System.out.println("TypeArgument ::= ReferenceType"); }  //$NON-NLS-1$
 		    consumeTypeArgument(); 			break;
 
-    case 788 : if (DEBUG) { System.out.println("ReferenceType1 ::= ReferenceType GREATER"); }  //$NON-NLS-1$
+    case 765 : if (DEBUG) { System.out.println("ReferenceType1 ::= ReferenceType GREATER"); }  //$NON-NLS-1$
 		    consumeReferenceType1(); 			break;
 
-    case 789 : if (DEBUG) { System.out.println("ReferenceType1 ::= ClassOrInterface LESS..."); }  //$NON-NLS-1$
+    case 766 : if (DEBUG) { System.out.println("ReferenceType1 ::= ClassOrInterface LESS..."); }  //$NON-NLS-1$
 		    consumeTypeArgumentReferenceType1(); 			break;
 
-    case 791 : if (DEBUG) { System.out.println("TypeArgumentList2 ::= TypeArgumentList COMMA..."); }  //$NON-NLS-1$
+    case 768 : if (DEBUG) { System.out.println("TypeArgumentList2 ::= TypeArgumentList COMMA..."); }  //$NON-NLS-1$
 		    consumeTypeArgumentList2(); 			break;
 
-    case 794 : if (DEBUG) { System.out.println("ReferenceType2 ::= ReferenceType RIGHT_SHIFT"); }  //$NON-NLS-1$
+    case 771 : if (DEBUG) { System.out.println("ReferenceType2 ::= ReferenceType RIGHT_SHIFT"); }  //$NON-NLS-1$
 		    consumeReferenceType2(); 			break;
 
-    case 795 : if (DEBUG) { System.out.println("ReferenceType2 ::= ClassOrInterface LESS..."); }  //$NON-NLS-1$
+    case 772 : if (DEBUG) { System.out.println("ReferenceType2 ::= ClassOrInterface LESS..."); }  //$NON-NLS-1$
 		    consumeTypeArgumentReferenceType2(); 			break;
 
-    case 797 : if (DEBUG) { System.out.println("TypeArgumentList3 ::= TypeArgumentList COMMA..."); }  //$NON-NLS-1$
+    case 774 : if (DEBUG) { System.out.println("TypeArgumentList3 ::= TypeArgumentList COMMA..."); }  //$NON-NLS-1$
 		    consumeTypeArgumentList3(); 			break;
 
-    case 800 : if (DEBUG) { System.out.println("ReferenceType3 ::= ReferenceType UNSIGNED_RIGHT_SHIFT"); }  //$NON-NLS-1$
+    case 777 : if (DEBUG) { System.out.println("ReferenceType3 ::= ReferenceType UNSIGNED_RIGHT_SHIFT"); }  //$NON-NLS-1$
 		    consumeReferenceType3(); 			break;
 
-    case 801 : if (DEBUG) { System.out.println("Wildcard ::= TypeAnnotationsopt QUESTION"); }  //$NON-NLS-1$
+    case 778 : if (DEBUG) { System.out.println("Wildcard ::= TypeAnnotationsopt QUESTION"); }  //$NON-NLS-1$
 		    consumeWildcard(); 			break;
 
-    case 802 : if (DEBUG) { System.out.println("Wildcard ::= TypeAnnotationsopt QUESTION WildcardBounds"); }  //$NON-NLS-1$
+    case 779 : if (DEBUG) { System.out.println("Wildcard ::= TypeAnnotationsopt QUESTION WildcardBounds"); }  //$NON-NLS-1$
 		    consumeWildcardWithBounds(); 			break;
 
-    case 803 : if (DEBUG) { System.out.println("WildcardBounds ::= extends ReferenceType"); }  //$NON-NLS-1$
+    case 780 : if (DEBUG) { System.out.println("WildcardBounds ::= extends ReferenceType"); }  //$NON-NLS-1$
 		    consumeWildcardBoundsExtends(); 			break;
 
-    case 804 : if (DEBUG) { System.out.println("WildcardBounds ::= super ReferenceType"); }  //$NON-NLS-1$
+    case 781 : if (DEBUG) { System.out.println("WildcardBounds ::= super ReferenceType"); }  //$NON-NLS-1$
 		    consumeWildcardBoundsSuper(); 			break;
 
-    case 805 : if (DEBUG) { System.out.println("Wildcard1 ::= TypeAnnotationsopt QUESTION GREATER"); }  //$NON-NLS-1$
+    case 782 : if (DEBUG) { System.out.println("Wildcard1 ::= TypeAnnotationsopt QUESTION GREATER"); }  //$NON-NLS-1$
 		    consumeWildcard1(); 			break;
 
-    case 806 : if (DEBUG) { System.out.println("Wildcard1 ::= TypeAnnotationsopt QUESTION..."); }  //$NON-NLS-1$
+    case 783 : if (DEBUG) { System.out.println("Wildcard1 ::= TypeAnnotationsopt QUESTION..."); }  //$NON-NLS-1$
 		    consumeWildcard1WithBounds(); 			break;
 
-    case 807 : if (DEBUG) { System.out.println("WildcardBounds1 ::= extends ReferenceType1"); }  //$NON-NLS-1$
+    case 784 : if (DEBUG) { System.out.println("WildcardBounds1 ::= extends ReferenceType1"); }  //$NON-NLS-1$
 		    consumeWildcardBounds1Extends(); 			break;
 
-    case 808 : if (DEBUG) { System.out.println("WildcardBounds1 ::= super ReferenceType1"); }  //$NON-NLS-1$
+    case 785 : if (DEBUG) { System.out.println("WildcardBounds1 ::= super ReferenceType1"); }  //$NON-NLS-1$
 		    consumeWildcardBounds1Super(); 			break;
 
-    case 809 : if (DEBUG) { System.out.println("Wildcard2 ::= TypeAnnotationsopt QUESTION RIGHT_SHIFT"); }  //$NON-NLS-1$
+    case 786 : if (DEBUG) { System.out.println("Wildcard2 ::= TypeAnnotationsopt QUESTION RIGHT_SHIFT"); }  //$NON-NLS-1$
 		    consumeWildcard2(); 			break;
 
-    case 810 : if (DEBUG) { System.out.println("Wildcard2 ::= TypeAnnotationsopt QUESTION..."); }  //$NON-NLS-1$
+    case 787 : if (DEBUG) { System.out.println("Wildcard2 ::= TypeAnnotationsopt QUESTION..."); }  //$NON-NLS-1$
 		    consumeWildcard2WithBounds(); 			break;
 
-    case 811 : if (DEBUG) { System.out.println("WildcardBounds2 ::= extends ReferenceType2"); }  //$NON-NLS-1$
+    case 788 : if (DEBUG) { System.out.println("WildcardBounds2 ::= extends ReferenceType2"); }  //$NON-NLS-1$
 		    consumeWildcardBounds2Extends(); 			break;
 
-    case 812 : if (DEBUG) { System.out.println("WildcardBounds2 ::= super ReferenceType2"); }  //$NON-NLS-1$
+    case 789 : if (DEBUG) { System.out.println("WildcardBounds2 ::= super ReferenceType2"); }  //$NON-NLS-1$
 		    consumeWildcardBounds2Super(); 			break;
 
-    case 813 : if (DEBUG) { System.out.println("Wildcard3 ::= TypeAnnotationsopt QUESTION..."); }  //$NON-NLS-1$
+    case 790 : if (DEBUG) { System.out.println("Wildcard3 ::= TypeAnnotationsopt QUESTION..."); }  //$NON-NLS-1$
 		    consumeWildcard3(); 			break;
 
-    case 814 : if (DEBUG) { System.out.println("Wildcard3 ::= TypeAnnotationsopt QUESTION..."); }  //$NON-NLS-1$
+    case 791 : if (DEBUG) { System.out.println("Wildcard3 ::= TypeAnnotationsopt QUESTION..."); }  //$NON-NLS-1$
 		    consumeWildcard3WithBounds(); 			break;
 
-    case 815 : if (DEBUG) { System.out.println("WildcardBounds3 ::= extends ReferenceType3"); }  //$NON-NLS-1$
+    case 792 : if (DEBUG) { System.out.println("WildcardBounds3 ::= extends ReferenceType3"); }  //$NON-NLS-1$
 		    consumeWildcardBounds3Extends(); 			break;
 
-    case 816 : if (DEBUG) { System.out.println("WildcardBounds3 ::= super ReferenceType3"); }  //$NON-NLS-1$
+    case 793 : if (DEBUG) { System.out.println("WildcardBounds3 ::= super ReferenceType3"); }  //$NON-NLS-1$
 		    consumeWildcardBounds3Super(); 			break;
 
-    case 817 : if (DEBUG) { System.out.println("TypeParameterHeader ::= TypeAnnotationsopt Identifier"); }  //$NON-NLS-1$
+    case 794 : if (DEBUG) { System.out.println("TypeParameterHeader ::= TypeAnnotationsopt Identifier"); }  //$NON-NLS-1$
 		    consumeTypeParameterHeader(); 			break;
 
-    case 818 : if (DEBUG) { System.out.println("TypeParameters ::= LESS TypeParameterList1"); }  //$NON-NLS-1$
+    case 795 : if (DEBUG) { System.out.println("TypeParameters ::= LESS TypeParameterList1"); }  //$NON-NLS-1$
 		    consumeTypeParameters(); 			break;
 
-    case 820 : if (DEBUG) { System.out.println("TypeParameterList ::= TypeParameterList COMMA..."); }  //$NON-NLS-1$
+    case 797 : if (DEBUG) { System.out.println("TypeParameterList ::= TypeParameterList COMMA..."); }  //$NON-NLS-1$
 		    consumeTypeParameterList(); 			break;
 
-    case 822 : if (DEBUG) { System.out.println("TypeParameter ::= TypeParameterHeader extends..."); }  //$NON-NLS-1$
+    case 799 : if (DEBUG) { System.out.println("TypeParameter ::= TypeParameterHeader extends..."); }  //$NON-NLS-1$
 		    consumeTypeParameterWithExtends(); 			break;
 
-    case 823 : if (DEBUG) { System.out.println("TypeParameter ::= TypeParameterHeader extends..."); }  //$NON-NLS-1$
+    case 800 : if (DEBUG) { System.out.println("TypeParameter ::= TypeParameterHeader extends..."); }  //$NON-NLS-1$
 		    consumeTypeParameterWithExtendsAndBounds(); 			break;
 
-    case 825 : if (DEBUG) { System.out.println("AdditionalBoundList ::= AdditionalBoundList..."); }  //$NON-NLS-1$
+    case 802 : if (DEBUG) { System.out.println("AdditionalBoundList ::= AdditionalBoundList..."); }  //$NON-NLS-1$
 		    consumeAdditionalBoundList(); 			break;
 
-    case 826 : if (DEBUG) { System.out.println("AdditionalBound ::= AND ReferenceType"); }  //$NON-NLS-1$
+    case 803 : if (DEBUG) { System.out.println("AdditionalBound ::= AND ReferenceType"); }  //$NON-NLS-1$
 		    consumeAdditionalBound(); 			break;
 
-    case 828 : if (DEBUG) { System.out.println("TypeParameterList1 ::= TypeParameterList COMMA..."); }  //$NON-NLS-1$
+    case 805 : if (DEBUG) { System.out.println("TypeParameterList1 ::= TypeParameterList COMMA..."); }  //$NON-NLS-1$
 		    consumeTypeParameterList1(); 			break;
 
-    case 829 : if (DEBUG) { System.out.println("TypeParameter1 ::= TypeParameterHeader GREATER"); }  //$NON-NLS-1$
+    case 806 : if (DEBUG) { System.out.println("TypeParameter1 ::= TypeParameterHeader GREATER"); }  //$NON-NLS-1$
 		    consumeTypeParameter1(); 			break;
 
-    case 830 : if (DEBUG) { System.out.println("TypeParameter1 ::= TypeParameterHeader extends..."); }  //$NON-NLS-1$
+    case 807 : if (DEBUG) { System.out.println("TypeParameter1 ::= TypeParameterHeader extends..."); }  //$NON-NLS-1$
 		    consumeTypeParameter1WithExtends(); 			break;
 
-    case 831 : if (DEBUG) { System.out.println("TypeParameter1 ::= TypeParameterHeader extends..."); }  //$NON-NLS-1$
+    case 808 : if (DEBUG) { System.out.println("TypeParameter1 ::= TypeParameterHeader extends..."); }  //$NON-NLS-1$
 		    consumeTypeParameter1WithExtendsAndBounds(); 			break;
 
-    case 833 : if (DEBUG) { System.out.println("AdditionalBoundList1 ::= AdditionalBoundList..."); }  //$NON-NLS-1$
+    case 810 : if (DEBUG) { System.out.println("AdditionalBoundList1 ::= AdditionalBoundList..."); }  //$NON-NLS-1$
 		    consumeAdditionalBoundList1(); 			break;
 
-    case 834 : if (DEBUG) { System.out.println("AdditionalBound1 ::= AND ReferenceType1"); }  //$NON-NLS-1$
+    case 811 : if (DEBUG) { System.out.println("AdditionalBound1 ::= AND ReferenceType1"); }  //$NON-NLS-1$
 		    consumeAdditionalBound1(); 			break;
 
-    case 840 : if (DEBUG) { System.out.println("UnaryExpression_NotName ::= PLUS PushPosition..."); }  //$NON-NLS-1$
+    case 817 : if (DEBUG) { System.out.println("UnaryExpression_NotName ::= PLUS PushPosition..."); }  //$NON-NLS-1$
 		    consumeUnaryExpression(OperatorIds.PLUS); 			break;
 
-    case 841 : if (DEBUG) { System.out.println("UnaryExpression_NotName ::= MINUS PushPosition..."); }  //$NON-NLS-1$
+    case 818 : if (DEBUG) { System.out.println("UnaryExpression_NotName ::= MINUS PushPosition..."); }  //$NON-NLS-1$
 		    consumeUnaryExpression(OperatorIds.MINUS); 			break;
 
-    case 844 : if (DEBUG) { System.out.println("UnaryExpressionNotPlusMinus_NotName ::= TWIDDLE..."); }  //$NON-NLS-1$
+    case 821 : if (DEBUG) { System.out.println("UnaryExpressionNotPlusMinus_NotName ::= TWIDDLE..."); }  //$NON-NLS-1$
 		    consumeUnaryExpression(OperatorIds.TWIDDLE); 			break;
 
-    case 845 : if (DEBUG) { System.out.println("UnaryExpressionNotPlusMinus_NotName ::= NOT PushPosition"); }  //$NON-NLS-1$
+    case 822 : if (DEBUG) { System.out.println("UnaryExpressionNotPlusMinus_NotName ::= NOT PushPosition"); }  //$NON-NLS-1$
 		    consumeUnaryExpression(OperatorIds.NOT); 			break;
 
-    case 848 : if (DEBUG) { System.out.println("MultiplicativeExpression_NotName ::=..."); }  //$NON-NLS-1$
+    case 825 : if (DEBUG) { System.out.println("MultiplicativeExpression_NotName ::=..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.MULTIPLY); 			break;
 
-    case 849 : if (DEBUG) { System.out.println("MultiplicativeExpression_NotName ::= Name MULTIPLY..."); }  //$NON-NLS-1$
+    case 826 : if (DEBUG) { System.out.println("MultiplicativeExpression_NotName ::= Name MULTIPLY..."); }  //$NON-NLS-1$
 		    consumeBinaryExpressionWithName(OperatorIds.MULTIPLY); 			break;
 
-    case 850 : if (DEBUG) { System.out.println("MultiplicativeExpression_NotName ::=..."); }  //$NON-NLS-1$
+    case 827 : if (DEBUG) { System.out.println("MultiplicativeExpression_NotName ::=..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.DIVIDE); 			break;
 
-    case 851 : if (DEBUG) { System.out.println("MultiplicativeExpression_NotName ::= Name DIVIDE..."); }  //$NON-NLS-1$
+    case 828 : if (DEBUG) { System.out.println("MultiplicativeExpression_NotName ::= Name DIVIDE..."); }  //$NON-NLS-1$
 		    consumeBinaryExpressionWithName(OperatorIds.DIVIDE); 			break;
 
-    case 852 : if (DEBUG) { System.out.println("MultiplicativeExpression_NotName ::=..."); }  //$NON-NLS-1$
+    case 829 : if (DEBUG) { System.out.println("MultiplicativeExpression_NotName ::=..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.REMAINDER); 			break;
 
-    case 853 : if (DEBUG) { System.out.println("MultiplicativeExpression_NotName ::= Name REMAINDER..."); }  //$NON-NLS-1$
+    case 830 : if (DEBUG) { System.out.println("MultiplicativeExpression_NotName ::= Name REMAINDER..."); }  //$NON-NLS-1$
 		    consumeBinaryExpressionWithName(OperatorIds.REMAINDER); 			break;
 
-    case 855 : if (DEBUG) { System.out.println("AdditiveExpression_NotName ::=..."); }  //$NON-NLS-1$
+    case 832 : if (DEBUG) { System.out.println("AdditiveExpression_NotName ::=..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.PLUS); 			break;
 
-    case 856 : if (DEBUG) { System.out.println("AdditiveExpression_NotName ::= Name PLUS..."); }  //$NON-NLS-1$
+    case 833 : if (DEBUG) { System.out.println("AdditiveExpression_NotName ::= Name PLUS..."); }  //$NON-NLS-1$
 		    consumeBinaryExpressionWithName(OperatorIds.PLUS); 			break;
 
-    case 857 : if (DEBUG) { System.out.println("AdditiveExpression_NotName ::=..."); }  //$NON-NLS-1$
+    case 834 : if (DEBUG) { System.out.println("AdditiveExpression_NotName ::=..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.MINUS); 			break;
 
-    case 858 : if (DEBUG) { System.out.println("AdditiveExpression_NotName ::= Name MINUS..."); }  //$NON-NLS-1$
+    case 835 : if (DEBUG) { System.out.println("AdditiveExpression_NotName ::= Name MINUS..."); }  //$NON-NLS-1$
 		    consumeBinaryExpressionWithName(OperatorIds.MINUS); 			break;
 
-    case 860 : if (DEBUG) { System.out.println("ShiftExpression_NotName ::= ShiftExpression_NotName..."); }  //$NON-NLS-1$
+    case 837 : if (DEBUG) { System.out.println("ShiftExpression_NotName ::= ShiftExpression_NotName..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.LEFT_SHIFT); 			break;
 
-    case 861 : if (DEBUG) { System.out.println("ShiftExpression_NotName ::= Name LEFT_SHIFT..."); }  //$NON-NLS-1$
+    case 838 : if (DEBUG) { System.out.println("ShiftExpression_NotName ::= Name LEFT_SHIFT..."); }  //$NON-NLS-1$
 		    consumeBinaryExpressionWithName(OperatorIds.LEFT_SHIFT); 			break;
 
-    case 862 : if (DEBUG) { System.out.println("ShiftExpression_NotName ::= ShiftExpression_NotName..."); }  //$NON-NLS-1$
+    case 839 : if (DEBUG) { System.out.println("ShiftExpression_NotName ::= ShiftExpression_NotName..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.RIGHT_SHIFT); 			break;
 
-    case 863 : if (DEBUG) { System.out.println("ShiftExpression_NotName ::= Name RIGHT_SHIFT..."); }  //$NON-NLS-1$
+    case 840 : if (DEBUG) { System.out.println("ShiftExpression_NotName ::= Name RIGHT_SHIFT..."); }  //$NON-NLS-1$
 		    consumeBinaryExpressionWithName(OperatorIds.RIGHT_SHIFT); 			break;
 
-    case 864 : if (DEBUG) { System.out.println("ShiftExpression_NotName ::= ShiftExpression_NotName..."); }  //$NON-NLS-1$
+    case 841 : if (DEBUG) { System.out.println("ShiftExpression_NotName ::= ShiftExpression_NotName..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.UNSIGNED_RIGHT_SHIFT); 			break;
 
-    case 865 : if (DEBUG) { System.out.println("ShiftExpression_NotName ::= Name UNSIGNED_RIGHT_SHIFT..."); }  //$NON-NLS-1$
+    case 842 : if (DEBUG) { System.out.println("ShiftExpression_NotName ::= Name UNSIGNED_RIGHT_SHIFT..."); }  //$NON-NLS-1$
 		    consumeBinaryExpressionWithName(OperatorIds.UNSIGNED_RIGHT_SHIFT); 			break;
 
-    case 867 : if (DEBUG) { System.out.println("RelationalExpression_NotName ::= ShiftExpression_NotName"); }  //$NON-NLS-1$
+    case 844 : if (DEBUG) { System.out.println("RelationalExpression_NotName ::= ShiftExpression_NotName"); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.LESS); 			break;
 
-    case 868 : if (DEBUG) { System.out.println("RelationalExpression_NotName ::= Name LESS..."); }  //$NON-NLS-1$
+    case 845 : if (DEBUG) { System.out.println("RelationalExpression_NotName ::= Name LESS..."); }  //$NON-NLS-1$
 		    consumeBinaryExpressionWithName(OperatorIds.LESS); 			break;
 
-    case 869 : if (DEBUG) { System.out.println("RelationalExpression_NotName ::= ShiftExpression_NotName"); }  //$NON-NLS-1$
+    case 846 : if (DEBUG) { System.out.println("RelationalExpression_NotName ::= ShiftExpression_NotName"); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.GREATER); 			break;
 
-    case 870 : if (DEBUG) { System.out.println("RelationalExpression_NotName ::= Name GREATER..."); }  //$NON-NLS-1$
+    case 847 : if (DEBUG) { System.out.println("RelationalExpression_NotName ::= Name GREATER..."); }  //$NON-NLS-1$
 		    consumeBinaryExpressionWithName(OperatorIds.GREATER); 			break;
 
-    case 871 : if (DEBUG) { System.out.println("RelationalExpression_NotName ::=..."); }  //$NON-NLS-1$
+    case 848 : if (DEBUG) { System.out.println("RelationalExpression_NotName ::=..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.LESS_EQUAL); 			break;
 
-    case 872 : if (DEBUG) { System.out.println("RelationalExpression_NotName ::= Name LESS_EQUAL..."); }  //$NON-NLS-1$
+    case 849 : if (DEBUG) { System.out.println("RelationalExpression_NotName ::= Name LESS_EQUAL..."); }  //$NON-NLS-1$
 		    consumeBinaryExpressionWithName(OperatorIds.LESS_EQUAL); 			break;
 
-    case 873 : if (DEBUG) { System.out.println("RelationalExpression_NotName ::=..."); }  //$NON-NLS-1$
+    case 850 : if (DEBUG) { System.out.println("RelationalExpression_NotName ::=..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.GREATER_EQUAL); 			break;
 
-    case 874 : if (DEBUG) { System.out.println("RelationalExpression_NotName ::= Name GREATER_EQUAL..."); }  //$NON-NLS-1$
+    case 851 : if (DEBUG) { System.out.println("RelationalExpression_NotName ::= Name GREATER_EQUAL..."); }  //$NON-NLS-1$
 		    consumeBinaryExpressionWithName(OperatorIds.GREATER_EQUAL); 			break;
 
-    case 876 : if (DEBUG) { System.out.println("InstanceofExpression_NotName ::= Name InstanceofRHS"); }  //$NON-NLS-1$
+    case 853 : if (DEBUG) { System.out.println("InstanceofExpression_NotName ::= Name InstanceofRHS"); }  //$NON-NLS-1$
 		    consumeInstanceOfExpressionWithName(); 			break;
 
-    case 877 : if (DEBUG) { System.out.println("InstanceofExpression_NotName ::=..."); }  //$NON-NLS-1$
+    case 854 : if (DEBUG) { System.out.println("InstanceofExpression_NotName ::=..."); }  //$NON-NLS-1$
 		    consumeInstanceOfExpression(); 			break;
 
-    case 879 : if (DEBUG) { System.out.println("EqualityExpression_NotName ::=..."); }  //$NON-NLS-1$
+    case 856 : if (DEBUG) { System.out.println("EqualityExpression_NotName ::=..."); }  //$NON-NLS-1$
 		    consumeEqualityExpression(OperatorIds.EQUAL_EQUAL); 			break;
 
-    case 880 : if (DEBUG) { System.out.println("EqualityExpression_NotName ::= Name EQUAL_EQUAL..."); }  //$NON-NLS-1$
+    case 857 : if (DEBUG) { System.out.println("EqualityExpression_NotName ::= Name EQUAL_EQUAL..."); }  //$NON-NLS-1$
 		    consumeEqualityExpressionWithName(OperatorIds.EQUAL_EQUAL); 			break;
 
-    case 881 : if (DEBUG) { System.out.println("EqualityExpression_NotName ::=..."); }  //$NON-NLS-1$
+    case 858 : if (DEBUG) { System.out.println("EqualityExpression_NotName ::=..."); }  //$NON-NLS-1$
 		    consumeEqualityExpression(OperatorIds.NOT_EQUAL); 			break;
 
-    case 882 : if (DEBUG) { System.out.println("EqualityExpression_NotName ::= Name NOT_EQUAL..."); }  //$NON-NLS-1$
+    case 859 : if (DEBUG) { System.out.println("EqualityExpression_NotName ::= Name NOT_EQUAL..."); }  //$NON-NLS-1$
 		    consumeEqualityExpressionWithName(OperatorIds.NOT_EQUAL); 			break;
 
-    case 884 : if (DEBUG) { System.out.println("AndExpression_NotName ::= AndExpression_NotName AND..."); }  //$NON-NLS-1$
+    case 861 : if (DEBUG) { System.out.println("AndExpression_NotName ::= AndExpression_NotName AND..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.AND); 			break;
 
-    case 885 : if (DEBUG) { System.out.println("AndExpression_NotName ::= Name AND EqualityExpression"); }  //$NON-NLS-1$
+    case 862 : if (DEBUG) { System.out.println("AndExpression_NotName ::= Name AND EqualityExpression"); }  //$NON-NLS-1$
 		    consumeBinaryExpressionWithName(OperatorIds.AND); 			break;
 
-    case 887 : if (DEBUG) { System.out.println("ExclusiveOrExpression_NotName ::=..."); }  //$NON-NLS-1$
+    case 864 : if (DEBUG) { System.out.println("ExclusiveOrExpression_NotName ::=..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.XOR); 			break;
 
-    case 888 : if (DEBUG) { System.out.println("ExclusiveOrExpression_NotName ::= Name XOR AndExpression"); }  //$NON-NLS-1$
+    case 865 : if (DEBUG) { System.out.println("ExclusiveOrExpression_NotName ::= Name XOR AndExpression"); }  //$NON-NLS-1$
 		    consumeBinaryExpressionWithName(OperatorIds.XOR); 			break;
 
-    case 890 : if (DEBUG) { System.out.println("InclusiveOrExpression_NotName ::=..."); }  //$NON-NLS-1$
+    case 867 : if (DEBUG) { System.out.println("InclusiveOrExpression_NotName ::=..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.OR); 			break;
 
-    case 891 : if (DEBUG) { System.out.println("InclusiveOrExpression_NotName ::= Name OR..."); }  //$NON-NLS-1$
+    case 868 : if (DEBUG) { System.out.println("InclusiveOrExpression_NotName ::= Name OR..."); }  //$NON-NLS-1$
 		    consumeBinaryExpressionWithName(OperatorIds.OR); 			break;
 
-    case 893 : if (DEBUG) { System.out.println("ConditionalAndExpression_NotName ::=..."); }  //$NON-NLS-1$
+    case 870 : if (DEBUG) { System.out.println("ConditionalAndExpression_NotName ::=..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.AND_AND); 			break;
 
-    case 894 : if (DEBUG) { System.out.println("ConditionalAndExpression_NotName ::= Name AND_AND..."); }  //$NON-NLS-1$
+    case 871 : if (DEBUG) { System.out.println("ConditionalAndExpression_NotName ::= Name AND_AND..."); }  //$NON-NLS-1$
 		    consumeBinaryExpressionWithName(OperatorIds.AND_AND); 			break;
 
-    case 896 : if (DEBUG) { System.out.println("ConditionalOrExpression_NotName ::=..."); }  //$NON-NLS-1$
+    case 873 : if (DEBUG) { System.out.println("ConditionalOrExpression_NotName ::=..."); }  //$NON-NLS-1$
 		    consumeBinaryExpression(OperatorIds.OR_OR); 			break;
 
-    case 897 : if (DEBUG) { System.out.println("ConditionalOrExpression_NotName ::= Name OR_OR..."); }  //$NON-NLS-1$
+    case 874 : if (DEBUG) { System.out.println("ConditionalOrExpression_NotName ::= Name OR_OR..."); }  //$NON-NLS-1$
 		    consumeBinaryExpressionWithName(OperatorIds.OR_OR); 			break;
 
-    case 899 : if (DEBUG) { System.out.println("ConditionalExpression_NotName ::=..."); }  //$NON-NLS-1$
+    case 876 : if (DEBUG) { System.out.println("ConditionalExpression_NotName ::=..."); }  //$NON-NLS-1$
 		    consumeConditionalExpression(OperatorIds.QUESTIONCOLON) ; 			break;
 
-    case 900 : if (DEBUG) { System.out.println("ConditionalExpression_NotName ::= Name QUESTION..."); }  //$NON-NLS-1$
+    case 877 : if (DEBUG) { System.out.println("ConditionalExpression_NotName ::=..."); }  //$NON-NLS-1$
+		    consumeConditionalExpression(OperatorIds.QUESTIONCOLON) ; 			break;
+
+    case 878 : if (DEBUG) { System.out.println("ConditionalExpression_NotName ::= Name QUESTION..."); }  //$NON-NLS-1$
 		    consumeConditionalExpressionWithName(OperatorIds.QUESTIONCOLON) ; 			break;
 
-    case 904 : if (DEBUG) { System.out.println("AnnotationTypeDeclarationHeaderName ::= Modifiers AT..."); }  //$NON-NLS-1$
+    case 879 : if (DEBUG) { System.out.println("ConditionalExpression_NotName ::= Name QUESTION..."); }  //$NON-NLS-1$
+		    consumeConditionalExpressionWithName(OperatorIds.QUESTIONCOLON) ; 			break;
+
+    case 884 : if (DEBUG) { System.out.println("AnnotationTypeDeclarationHeaderName ::= Modifiers AT..."); }  //$NON-NLS-1$
 		    consumeAnnotationTypeDeclarationHeaderName() ; 			break;
 
-    case 905 : if (DEBUG) { System.out.println("AnnotationTypeDeclarationHeaderName ::= Modifiers AT..."); }  //$NON-NLS-1$
+    case 885 : if (DEBUG) { System.out.println("AnnotationTypeDeclarationHeaderName ::= Modifiers AT..."); }  //$NON-NLS-1$
 		    consumeAnnotationTypeDeclarationHeaderNameWithTypeParameters() ; 			break;
 
-    case 906 : if (DEBUG) { System.out.println("AnnotationTypeDeclarationHeaderName ::= AT..."); }  //$NON-NLS-1$
+    case 886 : if (DEBUG) { System.out.println("AnnotationTypeDeclarationHeaderName ::= AT..."); }  //$NON-NLS-1$
 		    consumeAnnotationTypeDeclarationHeaderNameWithTypeParameters() ; 			break;
 
-    case 907 : if (DEBUG) { System.out.println("AnnotationTypeDeclarationHeaderName ::= AT..."); }  //$NON-NLS-1$
+    case 887 : if (DEBUG) { System.out.println("AnnotationTypeDeclarationHeaderName ::= AT..."); }  //$NON-NLS-1$
 		    consumeAnnotationTypeDeclarationHeaderName() ; 			break;
 
-    case 908 : if (DEBUG) { System.out.println("AnnotationTypeDeclarationHeader ::=..."); }  //$NON-NLS-1$
+    case 888 : if (DEBUG) { System.out.println("AnnotationTypeDeclarationHeader ::=..."); }  //$NON-NLS-1$
 		    consumeAnnotationTypeDeclarationHeader() ; 			break;
 
-    case 909 : if (DEBUG) { System.out.println("AnnotationTypeDeclaration ::=..."); }  //$NON-NLS-1$
+    case 889 : if (DEBUG) { System.out.println("AnnotationTypeDeclaration ::=..."); }  //$NON-NLS-1$
 		    consumeAnnotationTypeDeclaration() ; 			break;
 
-    case 911 : if (DEBUG) { System.out.println("AnnotationTypeMemberDeclarationsopt ::="); }  //$NON-NLS-1$
+    case 891 : if (DEBUG) { System.out.println("AnnotationTypeMemberDeclarationsopt ::="); }  //$NON-NLS-1$
 		    consumeEmptyAnnotationTypeMemberDeclarationsopt() ; 			break;
 
-    case 912 : if (DEBUG) { System.out.println("AnnotationTypeMemberDeclarationsopt ::= NestedType..."); }  //$NON-NLS-1$
+    case 892 : if (DEBUG) { System.out.println("AnnotationTypeMemberDeclarationsopt ::= NestedType..."); }  //$NON-NLS-1$
 		    consumeAnnotationTypeMemberDeclarationsopt() ; 			break;
 
-    case 914 : if (DEBUG) { System.out.println("AnnotationTypeMemberDeclarations ::=..."); }  //$NON-NLS-1$
+    case 894 : if (DEBUG) { System.out.println("AnnotationTypeMemberDeclarations ::=..."); }  //$NON-NLS-1$
 		    consumeAnnotationTypeMemberDeclarations() ; 			break;
 
-    case 915 : if (DEBUG) { System.out.println("AnnotationMethodHeaderName ::= Modifiersopt..."); }  //$NON-NLS-1$
+    case 895 : if (DEBUG) { System.out.println("AnnotationMethodHeaderName ::= Modifiersopt..."); }  //$NON-NLS-1$
 		    consumeMethodHeaderNameWithTypeParameters(true); 			break;
 
-    case 916 : if (DEBUG) { System.out.println("AnnotationMethodHeaderName ::= Modifiersopt Type..."); }  //$NON-NLS-1$
+    case 896 : if (DEBUG) { System.out.println("AnnotationMethodHeaderName ::= Modifiersopt Type..."); }  //$NON-NLS-1$
 		    consumeMethodHeaderName(true); 			break;
 
-    case 917 : if (DEBUG) { System.out.println("AnnotationMethodHeaderDefaultValueopt ::="); }  //$NON-NLS-1$
+    case 897 : if (DEBUG) { System.out.println("AnnotationMethodHeaderDefaultValueopt ::="); }  //$NON-NLS-1$
 		    consumeEmptyMethodHeaderDefaultValue() ; 			break;
 
-    case 918 : if (DEBUG) { System.out.println("AnnotationMethodHeaderDefaultValueopt ::= DefaultValue"); }  //$NON-NLS-1$
+    case 898 : if (DEBUG) { System.out.println("AnnotationMethodHeaderDefaultValueopt ::= DefaultValue"); }  //$NON-NLS-1$
 		    consumeMethodHeaderDefaultValue(); 			break;
 
-    case 919 : if (DEBUG) { System.out.println("AnnotationMethodHeader ::= AnnotationMethodHeaderName..."); }  //$NON-NLS-1$
+    case 899 : if (DEBUG) { System.out.println("AnnotationMethodHeader ::= AnnotationMethodHeaderName..."); }  //$NON-NLS-1$
 		    consumeMethodHeader(); 			break;
 
-    case 920 : if (DEBUG) { System.out.println("AnnotationTypeMemberDeclaration ::=..."); }  //$NON-NLS-1$
+    case 900 : if (DEBUG) { System.out.println("AnnotationTypeMemberDeclaration ::=..."); }  //$NON-NLS-1$
 		    consumeAnnotationTypeMemberDeclaration() ; 			break;
 
-    case 928 : if (DEBUG) { System.out.println("AnnotationName ::= AT UnannotatableName"); }  //$NON-NLS-1$
+    case 908 : if (DEBUG) { System.out.println("AnnotationName ::= AT UnannotatableName"); }  //$NON-NLS-1$
 		    consumeAnnotationName() ; 			break;
 
-    case 929 : if (DEBUG) { System.out.println("NormalAnnotation ::= AnnotationName LPAREN..."); }  //$NON-NLS-1$
+    case 909 : if (DEBUG) { System.out.println("NormalAnnotation ::= AnnotationName LPAREN..."); }  //$NON-NLS-1$
 		    consumeNormalAnnotation(false) ; 			break;
 
-    case 930 : if (DEBUG) { System.out.println("MemberValuePairsopt ::="); }  //$NON-NLS-1$
+    case 910 : if (DEBUG) { System.out.println("MemberValuePairsopt ::="); }  //$NON-NLS-1$
 		    consumeEmptyMemberValuePairsopt() ; 			break;
 
-    case 933 : if (DEBUG) { System.out.println("MemberValuePairs ::= MemberValuePairs COMMA..."); }  //$NON-NLS-1$
+    case 913 : if (DEBUG) { System.out.println("MemberValuePairs ::= MemberValuePairs COMMA..."); }  //$NON-NLS-1$
 		    consumeMemberValuePairs() ; 			break;
 
-    case 934 : if (DEBUG) { System.out.println("MemberValuePair ::= SimpleName EQUAL EnterMemberValue..."); }  //$NON-NLS-1$
+    case 914 : if (DEBUG) { System.out.println("MemberValuePair ::= SimpleName EQUAL EnterMemberValue..."); }  //$NON-NLS-1$
 		    consumeMemberValuePair() ; 			break;
 
-    case 935 : if (DEBUG) { System.out.println("EnterMemberValue ::="); }  //$NON-NLS-1$
+    case 915 : if (DEBUG) { System.out.println("EnterMemberValue ::="); }  //$NON-NLS-1$
 		    consumeEnterMemberValue() ; 			break;
 
-    case 936 : if (DEBUG) { System.out.println("ExitMemberValue ::="); }  //$NON-NLS-1$
+    case 916 : if (DEBUG) { System.out.println("ExitMemberValue ::="); }  //$NON-NLS-1$
 		    consumeExitMemberValue() ; 			break;
 
-    case 938 : if (DEBUG) { System.out.println("MemberValue ::= Name"); }  //$NON-NLS-1$
+    case 918 : if (DEBUG) { System.out.println("MemberValue ::= Name"); }  //$NON-NLS-1$
 		    consumeMemberValueAsName() ; 			break;
 
-    case 941 : if (DEBUG) { System.out.println("MemberValueArrayInitializer ::=..."); }  //$NON-NLS-1$
+    case 921 : if (DEBUG) { System.out.println("MemberValueArrayInitializer ::=..."); }  //$NON-NLS-1$
 		    consumeMemberValueArrayInitializer() ; 			break;
 
-    case 942 : if (DEBUG) { System.out.println("MemberValueArrayInitializer ::=..."); }  //$NON-NLS-1$
+    case 922 : if (DEBUG) { System.out.println("MemberValueArrayInitializer ::=..."); }  //$NON-NLS-1$
 		    consumeMemberValueArrayInitializer() ; 			break;
 
-    case 943 : if (DEBUG) { System.out.println("MemberValueArrayInitializer ::=..."); }  //$NON-NLS-1$
+    case 923 : if (DEBUG) { System.out.println("MemberValueArrayInitializer ::=..."); }  //$NON-NLS-1$
 		    consumeEmptyMemberValueArrayInitializer() ; 			break;
 
-    case 944 : if (DEBUG) { System.out.println("MemberValueArrayInitializer ::=..."); }  //$NON-NLS-1$
+    case 924 : if (DEBUG) { System.out.println("MemberValueArrayInitializer ::=..."); }  //$NON-NLS-1$
 		    consumeEmptyMemberValueArrayInitializer() ; 			break;
 
-    case 945 : if (DEBUG) { System.out.println("EnterMemberValueArrayInitializer ::="); }  //$NON-NLS-1$
+    case 925 : if (DEBUG) { System.out.println("EnterMemberValueArrayInitializer ::="); }  //$NON-NLS-1$
 		    consumeEnterMemberValueArrayInitializer() ; 			break;
 
-    case 947 : if (DEBUG) { System.out.println("MemberValues ::= MemberValues COMMA MemberValue"); }  //$NON-NLS-1$
+    case 927 : if (DEBUG) { System.out.println("MemberValues ::= MemberValues COMMA MemberValue"); }  //$NON-NLS-1$
 		    consumeMemberValues() ; 			break;
 
-    case 948 : if (DEBUG) { System.out.println("MarkerAnnotation ::= AnnotationName"); }  //$NON-NLS-1$
+    case 928 : if (DEBUG) { System.out.println("MarkerAnnotation ::= AnnotationName"); }  //$NON-NLS-1$
 		    consumeMarkerAnnotation(false) ; 			break;
 
-    case 949 : if (DEBUG) { System.out.println("SingleMemberAnnotationMemberValue ::= MemberValue"); }  //$NON-NLS-1$
+    case 929 : if (DEBUG) { System.out.println("SingleMemberAnnotationMemberValue ::= MemberValue"); }  //$NON-NLS-1$
 		    consumeSingleMemberAnnotationMemberValue() ; 			break;
 
-    case 950 : if (DEBUG) { System.out.println("SingleMemberAnnotation ::= AnnotationName LPAREN..."); }  //$NON-NLS-1$
+    case 930 : if (DEBUG) { System.out.println("SingleMemberAnnotation ::= AnnotationName LPAREN..."); }  //$NON-NLS-1$
 		    consumeSingleMemberAnnotation(false) ; 			break;
 
-    case 951 : if (DEBUG) { System.out.println("RecoveryMethodHeaderName ::= Modifiersopt TypeParameters"); }  //$NON-NLS-1$
+    case 931 : if (DEBUG) { System.out.println("RecoveryMethodHeaderName ::= Modifiersopt TypeParameters"); }  //$NON-NLS-1$
 		    consumeRecoveryMethodHeaderNameWithTypeParameters(); 			break;
 
-    case 952 : if (DEBUG) { System.out.println("RecoveryMethodHeaderName ::= Modifiersopt Type..."); }  //$NON-NLS-1$
+    case 932 : if (DEBUG) { System.out.println("RecoveryMethodHeaderName ::= Modifiersopt Type..."); }  //$NON-NLS-1$
 		    consumeRecoveryMethodHeaderName(); 			break;
 
-    case 953 : if (DEBUG) { System.out.println("RecoveryMethodHeaderName ::= ModifiersWithDefault..."); }  //$NON-NLS-1$
+    case 933 : if (DEBUG) { System.out.println("RecoveryMethodHeaderName ::= ModifiersWithDefault..."); }  //$NON-NLS-1$
 		    consumeRecoveryMethodHeaderNameWithTypeParameters(); 			break;
 
-    case 954 : if (DEBUG) { System.out.println("RecoveryMethodHeaderName ::= ModifiersWithDefault Type"); }  //$NON-NLS-1$
+    case 934 : if (DEBUG) { System.out.println("RecoveryMethodHeaderName ::= ModifiersWithDefault Type"); }  //$NON-NLS-1$
 		    consumeRecoveryMethodHeaderName(); 			break;
 
-    case 955 : if (DEBUG) { System.out.println("RecoveryMethodHeader ::= RecoveryMethodHeaderName..."); }  //$NON-NLS-1$
+    case 935 : if (DEBUG) { System.out.println("RecoveryMethodHeader ::= RecoveryMethodHeaderName..."); }  //$NON-NLS-1$
 		    consumeMethodHeader(); 			break;
 
-    case 956 : if (DEBUG) { System.out.println("RecoveryMethodHeader ::= RecoveryMethodHeaderName..."); }  //$NON-NLS-1$
+    case 936 : if (DEBUG) { System.out.println("RecoveryMethodHeader ::= RecoveryMethodHeaderName..."); }  //$NON-NLS-1$
 		    consumeMethodHeader(); 			break;
 
 	}
@@ -8528,13 +8226,8 @@ protected void consumeLambdaHeader() {
 		if (argument.isReceiver()) {
 			problemReporter().illegalThis(argument);
 		}
-		if (this.parsingJava8Plus && !JavaFeature.UNNAMMED_PATTERNS_AND_VARS.isSupported(this.options) && argument.name.length == 1 && argument.name[0] == '_') {
-			if (this.parsingJava22Plus) {
-				problemReporter().validateJavaFeatureSupport(JavaFeature.UNNAMMED_PATTERNS_AND_VARS, argument.sourceStart, argument.sourceEnd);
-			} else {
-				problemReporter().illegalUseOfUnderscoreAsAnIdentifier(argument.sourceStart, argument.sourceEnd, true, false); // true == lambdaParameter
-			}
-		}
+		if (!JavaFeature.UNNAMMED_PATTERNS_AND_VARS.isSupported(this.options) && argument.name.length == 1 && argument.name[0] == '_')
+			problemReporter().illegalUseOfUnderscoreAsAnIdentifier(argument.sourceStart, argument.sourceEnd, true, false); // true == lambdaParameter
 	}
 	LambdaExpression lexp = (LambdaExpression) this.astStack[this.astPtr];
 	lexp.setArguments(arguments);
@@ -8547,31 +8240,6 @@ protected void consumeLambdaHeader() {
 	if (this.currentElement != null) {
 		this.lastCheckPoint = arrowPosition + 1; // we don't want the typed formal parameters to be processed by recovery.
 		this.currentElement.lambdaNestLevel++;
-	}
-}
-private void setArgumentsTypeVar(LambdaExpression lexp) {
-	Argument[] args =  lexp.arguments;
-	if (!this.parsingJava11Plus || args == null || args.length == 0) {
-		lexp.argumentsTypeVar = false;
-		return;
-	}
-
-	boolean isVar = false, mixReported = false;
-	for (int i = 0, l = args.length; i < l; ++i) {
-		Argument arg = args[i];
-		TypeReference type = arg.type;
-		char[][] typeName = type != null ? type.getTypeName() : null;
-		boolean prev = isVar;
-		isVar = typeName != null && typeName.length == 1 &&
-				CharOperation.equals(typeName[0], TypeConstants.VAR);
-		lexp.argumentsTypeVar |= isVar;
-		if (i > 0 && prev != isVar && !mixReported) { // report only once per list
-			this.problemReporter().varCannotBeMixedWithNonVarParams(isVar ? arg : args[i - 1]);
-			mixReported = true;
-		}
-		if (isVar && (type.dimensions() > 0 || type.extraDimensions() > 0)) {
-			this.problemReporter().varLocalCannotBeArray(arg);
-		}
 	}
 }
 protected void consumeLambdaExpression() {
@@ -8599,10 +8267,6 @@ protected void consumeLambdaExpression() {
 	if (body instanceof Expression expression && expression.isTrulyExpression()) {
 		expression.statementEnd = body.sourceEnd;
 	}
-	if (!this.parsingJava8Plus) {
-		problemReporter().lambdaExpressionsNotBelow18(lexp);
-	}
-	setArgumentsTypeVar(lexp);
 	pushOnExpressionStack(lexp);
 	if (this.currentElement != null) {
 		this.lastCheckPoint = body.sourceEnd + 1;
@@ -8670,33 +8334,10 @@ protected void consumeBracketedTypeElidedUnderscoreLambdaParameter() {
 	consumeDefaultModifiers();
 	consumeTypeElidedLambdaParameter(true);
 }
-protected void consumeElidedLeftBraceAndReturn() {
-	/* ElidedLeftBraceAndReturn ::= $empty
-	   Alert ! Sleight of hand - Part I : Record stack depth now that we are at the state with the kernel item
-	   ElidedLeftBraceAndReturn .Expression ElidedSemicolonAndRightBrace
-	*/
-	int stackLength = this.stateStackLengthStack.length;
-	if (++this.valueLambdaNestDepth >= stackLength) {
-		System.arraycopy(
-			this.stateStackLengthStack, 0,
-			this.stateStackLengthStack = new int[stackLength + 4], 0,
-			stackLength);
-	}
-	this.stateStackLengthStack[this.valueLambdaNestDepth] = this.stateStackTop;
-}
-protected void consumeExpression() {
-	/* Expression ::= AssignmentExpression
-	   Alert ! Sleight of hand - Part II: See if we are at the state with the item: "ElidedLeftBraceAndReturn Expression .ElidedSemicolonAndRightBrace"
-       If so, push back the current token into the lexer stream, materialize the synthetic terminal marker symbol, switch and continue.
-    */
-	if (this.valueLambdaNestDepth >= 0 && this.stateStackLengthStack[this.valueLambdaNestDepth] == this.stateStackTop - 1) {
-		this.valueLambdaNestDepth--;
-		this.scanner.ungetToken(this.currentToken);
-		this.currentToken = TokenNameElidedSemicolonAndRightBrace; // conjure a rabbit out of the hat ...
-		Expression exp = this.expressionStack[this.expressionPtr--];
-		this.expressionLengthPtr--;
-		pushOnAstStack(exp);
-	}
+protected void consumeLambdaBodyExpression() {
+	Expression exp = this.expressionStack[this.expressionPtr--];
+	this.expressionLengthPtr--;
+	pushOnAstStack(exp);
 }
 protected void consumeIdentifierOrNew(boolean newForm) {
 	// IdentifierOrNew ::= 'Identifier'
@@ -8812,9 +8453,6 @@ protected void consumeReferenceExpressionSuperForm() {
 }
 protected void consumeReferenceExpression(ReferenceExpression referenceExpression) {
 	pushOnExpressionStack(referenceExpression);
-	if (!this.parsingJava8Plus) {
-		problemReporter().referenceExpressionsNotBelow18(referenceExpression);
-	}
 	stashTextualRepresentation(referenceExpression);
 	this.referenceContext.compilationResult().hasFunctionalTypes = true;
 	markEnclosingMemberWithLocalOrFunctionalType(LocalTypeKind.METHOD_REFERENCE);
@@ -8899,12 +8537,6 @@ protected void consumeSingleMemberAnnotation(boolean isTypeAnnotation) {
 			this.currentElement = recoveredAnnotation.addAnnotation(singleMemberAnnotation, oldIndex);
 		}
 	}
-
-	if(!this.statementRecoveryActivated &&
-			this.options.sourceLevel < ClassFileConstants.JDK1_5 &&
-			this.lastErrorEndPositionBeforeRecovery < this.scanner.currentPosition) {
-		problemReporter().invalidUsageOfAnnotation(singleMemberAnnotation);
-	}
 	this.recordStringLiterals = true;
 }
 protected void consumeSingleMemberAnnotationMemberValue() {
@@ -8918,9 +8550,17 @@ protected void consumeSingleResource() {
 	// Resources ::= Resource
 }
 protected void consumeSingleStaticImportDeclarationName() {
-	// SingleTypeImportDeclarationName ::= 'import' Name RejectTypeAnnotations
-	/* push an ImportRef build from the last name
-	stored in the identifier stack. */
+	// SingleStaticImportDeclarationName ::= 'import' 'static' Name RejectTypeAnnotations
+	consumeSingleModifierImportDeclarationName(ClassFileConstants.AccStatic);
+}
+protected void consumeSingleModuleImportDeclarationName() {
+	// SingleModuleImportDeclarationName ::= 'import' 'module' Name RejectTypeAnnotations
+	consumeSingleModifierImportDeclarationName(ClassFileConstants.AccModule);
+}
+protected void consumeSingleModifierImportDeclarationName(int modifier) {
+	// SingleStaticImportDeclarationName ::= 'import' 'static' Name RejectTypeAnnotations
+	// SingleModuleImportDeclarationName ::= 'import' 'module' Name RejectTypeAnnotations
+	/* push an ImportRef build from the last name stored in the identifier stack. */
 
 	ImportReference impt;
 	int length;
@@ -8929,10 +8569,16 @@ protected void consumeSingleStaticImportDeclarationName() {
 	long[] positions = new long[length];
 	System.arraycopy(this.identifierStack, this.identifierPtr + 1, tokens, 0, length);
 	System.arraycopy(this.identifierPositionStack, this.identifierPtr + 1, positions, 0, length);
-	pushOnAstStack(impt = new ImportReference(tokens, positions, false, ClassFileConstants.AccStatic));
+	pushOnAstStack(impt = new ImportReference(tokens, positions, false, modifier));
 
 	this.modifiers = ClassFileConstants.AccDefault;
-	this.modifiersSourceStart = -1; // <-- see comment into modifiersFlag(int)
+	// 'module' stores position on stack, 'static' sets modifiersSourceStart:
+	if (modifier == ClassFileConstants.AccModule) {
+		impt.modifiersSourceStart = this.intStack[this.intPtr--];
+	} else { // static
+		impt.modifiersSourceStart = this.modifiersSourceStart;
+	}
+	this.modifiersSourceStart = -1; // see checkAndSetModifiers()
 
 	if (this.currentToken == TokenNameSEMICOLON){
 		impt.declarationSourceEnd = this.scanner.currentPosition - 1;
@@ -8943,18 +8589,14 @@ protected void consumeSingleStaticImportDeclarationName() {
 	//this.endPosition is just before the ;
 	impt.declarationSourceStart = this.intStack[this.intPtr--];
 
-	if(!this.statementRecoveryActivated &&
-			this.options.sourceLevel < ClassFileConstants.JDK1_5 &&
-			this.lastErrorEndPositionBeforeRecovery < this.scanner.currentPosition) {
-		impt.modifiers = ClassFileConstants.AccDefault; // convert the static import reference to a non-static importe reference
-		problemReporter().invalidUsageOfStaticImports(impt);
-	}
+	if (modifier == ClassFileConstants.AccModule)
+		impt.bits |= ASTNode.OnDemand; // implicitly
 
 	// recovery
 	if (this.currentElement != null){
 		this.lastCheckPoint = impt.declarationSourceEnd+1;
 		this.currentElement = this.currentElement.add(impt, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		this.restartRecovery = true; // used to avoid branching back into the regular automaton
 	}
 }
@@ -8985,7 +8627,7 @@ protected void consumeSingleTypeImportDeclarationName() {
 	if (this.currentElement != null){
 		this.lastCheckPoint = impt.declarationSourceEnd+1;
 		this.currentElement = this.currentElement.add(impt, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		this.restartRecovery = true; // used to avoid branching back into the regular automaton
 	}
 }
@@ -9027,6 +8669,7 @@ protected void consumeStatementYield() {
 			Expression expr = this.expressionStack[this.expressionPtr--];
 			YieldStatement yieldStatement = new YieldStatement(
 					expr,
+					false,
 					this.intStack[this.intPtr--],
 					this.endStatementPosition);
 			pushOnAstStack(yieldStatement);
@@ -9208,13 +8851,11 @@ protected void consumeStatementReturn() {
 		pushOnAstStack(new ReturnStatement(null, this.intStack[this.intPtr--], this.endStatementPosition));
 	}
 }
-private SwitchStatement createSwitchStatementOrExpression(boolean isStmt) {
+protected void consumeSwitchStatementOrExpression(boolean isStmt) {
+	// SwitchStatement ::= 'switch' '(' Expression ')' PostExpressionInSwitchStatement OpenBlock SwitchBlock
+	// SwitchExpression ::= 'switch' '(' Expression ')' PostExpressionInSwitchExpression OpenBlock SwitchBlock
 
-	//OpenBlock just makes the semantic action blockStart()
-	//the block is inlined but a scope need to be created
-	//if some declaration occurs.
-	Boolean isPatternSwitch = this.recordPatternSwitches.remove(this.switchNestingLevel);
-	Boolean isNullSwitch = this.recordNullSwitches.remove(this.switchNestingLevel);
+	// Expression and SwitchBlock are only non-epsilon productions. the block is inlined but a scope need to be created if some declaration occurs.
 	this.nestedType--;
 	this.switchNestingLevel--;
 	int length;
@@ -9231,23 +8872,21 @@ private SwitchStatement createSwitchStatementOrExpression(boolean isStmt) {
 				length);
 	}
 	switchStatement.explicitDeclarations = this.realBlockStack[this.realBlockPtr--];
-	switchStatement.containsPatterns = isPatternSwitch != null ? isPatternSwitch.booleanValue() : false;
-	switchStatement.containsNull = isNullSwitch != null ? isNullSwitch.booleanValue() : false;
-	pushOnAstStack(switchStatement);
 	switchStatement.blockStart = this.intStack[this.intPtr--];
 	switchStatement.sourceStart = this.intStack[this.intPtr--];
 	switchStatement.sourceEnd = this.endStatementPosition;
 	if (length == 0 && !containsComment(switchStatement.blockStart, switchStatement.sourceEnd)) {
 		switchStatement.bits |= ASTNode.UndocumentedEmptyBlock;
 	}
-//	this.scanner.caseStartPosition = -1; // safety: at the end of a switch we definitely leave the scope of this value
-	this.scanner.caseStartPosition =  resetCaseStartAndPopPrev(this.switchNestingLevel + 1); // +1 because already dec above
-	return switchStatement;
+	if (isStmt)
+		pushOnAstStack(switchStatement);
+	else {
+		if (!isParsingJava14Plus())
+			problemReporter().switchExpressionsNotSupported(switchStatement);
+		pushOnExpressionStack(switchStatement);
+	}
 }
-protected void consumeStatementSwitch() {
-	// SwitchStatement ::= 'switch' OpenBlock '(' Expression ')' SwitchBlock
-	createSwitchStatementOrExpression(true);
-}
+
 protected void consumeStatementSynchronized() {
 	// SynchronizedStatement ::= OnlySynchronized '(' Expression ')' Block
 	//optimize the push/pop
@@ -9322,9 +8961,6 @@ protected void consumeStatementTry(boolean withFinally, boolean hasResources) {
 
 		tryStmt.resources = stmts;
 
-		if (this.options.sourceLevel < ClassFileConstants.JDK1_7) {
-			problemReporter().autoManagedResourcesNotBelow17(stmts);
-		}
 		if (this.options.sourceLevel < ClassFileConstants.JDK9) {
 			for (Statement stmt : stmts) {
 				if (stmt instanceof FieldReference || stmt instanceof NameReference) {
@@ -9369,6 +9005,7 @@ protected void consumeStaticImportOnDemandDeclarationName() {
 	// star end position
 	impt.trailingStarPosition = this.intStack[this.intPtr--];
 	this.modifiers = ClassFileConstants.AccDefault;
+	impt.modifiersSourceStart = this.modifiersSourceStart;
 	this.modifiersSourceStart = -1; // <-- see comment into modifiersFlag(int)
 
 	if (this.currentToken == TokenNameSEMICOLON){
@@ -9380,18 +9017,11 @@ protected void consumeStaticImportOnDemandDeclarationName() {
 	//this.endPosition is just before the ;
 	impt.declarationSourceStart = this.intStack[this.intPtr--];
 
-	if(!this.statementRecoveryActivated &&
-			this.options.sourceLevel < ClassFileConstants.JDK1_5 &&
-			this.lastErrorEndPositionBeforeRecovery < this.scanner.currentPosition) {
-		impt.modifiers = ClassFileConstants.AccDefault; // convert the static import reference to a non-static importe reference
-		problemReporter().invalidUsageOfStaticImports(impt);
-	}
-
 	// recovery
 	if (this.currentElement != null){
 		this.lastCheckPoint = impt.declarationSourceEnd+1;
 		this.currentElement = this.currentElement.add(impt, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		this.restartRecovery = true; // used to avoid branching back into the regular automaton
 	}
 }
@@ -9417,7 +9047,7 @@ protected void consumeStaticInitializer() {
 	if (this.currentElement != null){
 		this.lastCheckPoint = initializer.declarationSourceEnd;
 		this.currentElement = this.currentElement.add(initializer, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 	}
 }
 protected void consumeStaticOnly() {
@@ -9440,90 +9070,24 @@ protected void consumeStaticOnly() {
 		this.recoveredStaticInitializerStart = this.intStack[this.intPtr]; // remember start position only for static initializers
 	}
 }
-
-protected Parser getEmbeddedExpressionParser() {
-	return new Parser(this.problemReporter, false);
-}
-
-protected void consumeTemplate(int token) {
-	List<IStringTemplateComponent> components = this.scanner.getCurrentTemplateComponents();
-	int size = components.size();
-	StringLiteral[] fragments = new StringLiteral[size/2 + 1];
-	char[][] textBlockFraments = new char[size/2 + 1][];
-	Expression[] expressions = new Expression[size/2];
-	boolean isMultiline = token == TerminalTokens.TokenNameTextBlockTemplate;
-	for (int i = 0, fi = 0, ei = 0; i < size; i++) {
-		IStringTemplateComponent component = components.get(i);
-		if (component instanceof TextFragment tf) {
-			StringLiteral s;
-			if (isMultiline) {
-				s = createTextBlock(tf.text(), tf.start(), tf.end());
-			} else {
-				s = new StringLiteral(tf.text(), tf.start(), tf.end(),
-							Util.getLineNumber(this.scanner.startPosition, this.scanner.lineEnds, 0, this.scanner.linePtr));
-			}
-			fragments[fi] = s;
-			textBlockFraments[fi++] = tf.text();
-		} else { // embedded expression coordinates
-			EmbeddedExpression expComp = (EmbeddedExpression) component;
-			int length = expComp.end() - expComp.start();
-			expressions[ei++] = parseEmbeddedExpression(getEmbeddedExpressionParser(),
-														this.scanner.source,
-														expComp.start(),
-														length,
-														this.compilationUnit,
-														false);
-		}
-	}
-	if (isMultiline) {
-		int textBlockIndent = TextBlock.getIndentForFragments(textBlockFraments);
-		for(int index = 0; index < fragments.length; index++) {
-			StringLiteral literal = fragments[index];
-			char[][] lines = TextBlock.convertTextBlockToLines(fragments[index].source());
-			char[] formattedText = TextBlock.formatTextBlock(lines, textBlockIndent, index > 0, index+1 < fragments.length);
-			literal.setSource(formattedText);
-		}
-	}
-	//	get rid of all the cached values
-	this.scanner.withoutUnicodePtr = 0;
-	StringTemplate template = new StringTemplate(fragments, expressions, fragments[0].sourceStart, fragments[expressions.length].sourceEnd, isMultiline);
-	pushOnExpressionStack(template);
-}
 private void consumeTextBlock() {
 	problemReporter().validateJavaFeatureSupport(JavaFeature.TEXT_BLOCKS, this.scanner.startPosition, this.scanner.currentPosition - 1);
-	char[] allchars = this.scanner.getCurrentTextBlock();
-	TextBlock textBlock = createTextBlock(allchars, this.scanner.startPosition, this.scanner.currentPosition - 1);
+	boolean shouldRecordStringLiterals = this.recordStringLiterals && !this.reparsingFunctionalExpression && this.checkExternalizeStrings &&
+											this.lastPosistion < this.scanner.currentPosition && !this.statementRecoveryActivated;
+
+	TextBlock textBlock = new TextBlock(this.scanner.getCurrentTextBlock(), this.scanner.startPosition, this.scanner.currentPosition - 1,
+						                shouldRecordStringLiterals ? Util.getLineNumber(this.scanner.startPosition, this.scanner.lineEnds, 0, this.scanner.linePtr) : 0,
+						                shouldRecordStringLiterals ? Util.getLineNumber(this.scanner.currentPosition - 1, this.scanner.lineEnds, 0, this.scanner.linePtr) : 0);
+	if (shouldRecordStringLiterals)
+		this.compilationUnit.recordStringLiteral(textBlock, this.currentElement != null);
 	pushOnExpressionStack(textBlock);
 }
-private TextBlock createTextBlock(char[] allchars, int start, int end) {
-	TextBlock textBlock;
-	if (this.recordStringLiterals &&
-			!this.reparsingLambdaExpression &&
-			this.checkExternalizeStrings &&
-			this.lastPosistion < this.scanner.currentPosition &&
-			!this.statementRecoveryActivated) {
-		textBlock =
-				TextBlock.createTextBlock(
-						allchars,
-						start,
-						end,
-						Util.getLineNumber(this.scanner.startPosition, this.scanner.lineEnds, 0, this.scanner.linePtr),
-						Util.getLineNumber(this.scanner.currentPosition - 1, this.scanner.lineEnds, 0, this.scanner.linePtr));
-		this.compilationUnit.recordStringLiteral(textBlock, this.currentElement != null);
-	} else {
-		textBlock = TextBlock.createTextBlock(
-				allchars,
-			start,
-			end,
-			0,
-			0);
-	}
-	return textBlock;
-}
-protected void consumeSwitchBlock() {
-	// SwitchBlock ::= '{' SwitchBlockStatements SwitchLabels '}'
-	concatNodeLists();
-
+protected void consumeSwitchBlock(boolean hasContents) {
+	// SwitchBlock ::= '{' { SwitchBlockStatements SwitchLabels } '}'
+	if (hasContents)
+		concatNodeLists();
+	else
+		pushOnAstLengthStack(0);
 }
 protected void consumeSwitchBlockStatement() {
 	// SwitchBlockStatement ::= SwitchLabels BlockStatements
@@ -9533,139 +9097,65 @@ protected void consumeSwitchBlockStatements() {
 	// SwitchBlockStatements ::= SwitchBlockStatements SwitchBlockStatement
 	concatNodeLists();
 }
-protected void consumeSwitchLabels() {
-	// SwitchLabels ::= SwitchLabels SwitchLabel
-	optimizedConcatNodeLists();
-}
-protected void consumeSwitchLabelCaseLhs() {
-	if (this.scanner.lookBack[1] == TerminalTokens.TokenNameCOLON) // kludge for yield :(
-		this.scanner.yieldColons = 1;
-	if (this.switchNestingLevel >= 0) {
-		this.caseStartMap.put(this.switchNestingLevel, -1);
-	}
-	this.scanner.caseStartPosition =  resetCaseStartAndPopPrev(this.switchNestingLevel);
 
-}
-protected void consumeCaseLabelExpr() {
-//	SwitchLabelExpr ::= SwitchLabelCaseLhs BeginCaseExpr '->'
-	consumeCaseLabel();
-	CaseStatement caseStatement = (CaseStatement) this.astStack[this.astPtr];
-	if (!this.parsingJava14Plus) {
+protected void consumeSwitchLabels(boolean shouldConcat, boolean isSwitchRule) {
+	// SwitchLabels -> SwitchLabel ':'
+	// SwitchLabels ::= SwitchLabels SwitchLabel ':'
+	Expression[] labelExpressions = null;
+	int sourceEnd, sourceStart;
+
+	int length = 0;
+	if ((length = this.expressionLengthStack[this.expressionLengthPtr--]) > 0) {
+		this.expressionPtr -= length;
+		System.arraycopy(
+			this.expressionStack,
+			this.expressionPtr + 1,
+			labelExpressions = new Expression[length],
+			0,
+			length);
+		sourceStart = this.intStack[this.intPtr--];
+		sourceEnd = labelExpressions[length - 1].sourceEnd;
+	} else { // default ->
+		sourceEnd = this.intStack[this.intPtr--];
+		sourceStart = this.intStack[this.intPtr--];
+		labelExpressions = Expression.NO_EXPRESSIONS;
+	}
+
+	CaseStatement caseStatement = new CaseStatement(labelExpressions, sourceStart, sourceEnd);
+	caseStatement.isSwitchRule = isSwitchRule;
+	if (labelExpressions.length > 1 && !isParsingJava14Plus())
+		problemReporter().multiConstantCaseLabelsNotSupported(caseStatement);
+	if (isSwitchRule && !isParsingJava14Plus())
 		problemReporter().arrowInCaseStatementsNotSupported(caseStatement);
-	}
-	caseStatement.isExpr = true;
-}
-protected void consumeDefaultLabelExpr() {
-//	SwitchLabelDefaultExpr ::= 'default' '->'
-	consumeDefaultLabel();
-	CaseStatement defaultStatement = (CaseStatement) this.astStack[this.astPtr];
-	if (!this.parsingJava14Plus) {
-		problemReporter().arrowInCaseStatementsNotSupported(defaultStatement);
-	}
-	defaultStatement.isExpr = true;
-}
-protected void collectResultExpressionsYield(SwitchExpression s) {
-	if (s.resultExpressions != null)
-		return; // already calculated.
 
-	class ResultExpressionsCollector extends ASTVisitor {
-		Stack<SwitchExpression> targetSwitchExpressions;
-		Stack<TryStatement> tryStatements;
-		public ResultExpressionsCollector(SwitchExpression se) {
-			if (this.targetSwitchExpressions == null)
-				this.targetSwitchExpressions = new Stack<>();
-			this.targetSwitchExpressions.push(se);
-		}
-		@Override
-		public boolean visit(SwitchExpression switchExpression, BlockScope blockScope) {
-			if (switchExpression.resultExpressions == null)
-				switchExpression.resultExpressions = new ArrayList<>(0);
-			this.targetSwitchExpressions.push(switchExpression);
-			return false;
-		}
-		@Override
-		public void endVisit(SwitchExpression switchExpression,	BlockScope blockScope) {
-			this.targetSwitchExpressions.pop();
-		}
-		@Override
-		public boolean visit(YieldStatement yieldStatement, BlockScope blockScope) {
-			SwitchExpression targetSwitchExpression = this.targetSwitchExpressions.peek();
-			if (yieldStatement.expression != null) {
-				targetSwitchExpression.resultExpressions.add(yieldStatement.expression);
-				yieldStatement.switchExpression = this.targetSwitchExpressions.peek();
-			} else {
-				// flag an error while resolving
-				yieldStatement.switchExpression = targetSwitchExpression;
-			}
-			return true;
-		}
-		@Override
-		public boolean visit(SwitchStatement stmt, BlockScope blockScope) {
-			return true;
-		}
-		@Override
-		public boolean visit(TypeDeclaration stmt, BlockScope blockScope) {
-			return false;
-		}
-		@Override
-		public boolean visit(LambdaExpression stmt, BlockScope blockScope) {
-			return false;
-		}
-		@Override
-		public boolean visit(TryStatement stmt, BlockScope blockScope) {
-			if (this.tryStatements == null)
-				this.tryStatements = new Stack<>();
-			this.tryStatements.push(stmt);
-			SwitchExpression targetSwitchExpression = this.targetSwitchExpressions.peek();
-			targetSwitchExpression.containsTry = true;
-			return true;
-		}
-		@Override
-		public void endVisit(TryStatement stmt, BlockScope blockScope) {
-			this.tryStatements.pop();
-		}
-	}
-	s.resultExpressions = new ArrayList<>(0); // indicates processed
-	int l = s.statements == null ? 0 : s.statements.length;
-	for (int i = 0; i < l; ++i) {
-		Statement stmt = s.statements[i];
-		if (stmt instanceof CaseStatement caseStatement) {
-			if (!caseStatement.isExpr) continue;
-			stmt = s.statements[++i];
-			if (stmt instanceof Expression expression && expression.isTrulyExpression()) {
-				s.resultExpressions.add(expression);
-				continue;
-			} else if (stmt instanceof ThrowStatement) {
-				// TODO: Throw Expression Processing. Anything to be done here for resolve?
-				continue;
-			}
-		}
-		// break statement and block statement of SwitchLabelRule or block statement of ':'
-		ResultExpressionsCollector reCollector = new ResultExpressionsCollector(s);
-		stmt.traverse(reCollector, null);
-	}
-}
-protected void consumeSwitchExpression() {
-// SwitchExpression ::= 'switch' '(' Expression ')' OpenBlock SwitchExpressionBlock
-	createSwitchStatementOrExpression(false);
-	if (this.astLengthStack[this.astLengthPtr--] != 0) {
-		SwitchExpression s = (SwitchExpression) this.astStack[this.astPtr--];
+	// Look for $fall-through$ tag in leading comment for case statement
+	if (hasLeadingTagComment(FALL_THROUGH_TAG, caseStatement.sourceStart))
+		caseStatement.bits |= ASTNode.DocumentedFallthrough;
 
-		if (!this.parsingJava14Plus) {
-			problemReporter().switchExpressionsNotSupported(s);
-		}
-		collectResultExpressionsYield(s);
-		pushOnExpressionStack(s);
+	// Look for $fall-through$ AND $CASES-OMITTED$ tags in leading comment for default statement
+	if (labelExpressions.length == 0 && hasLeadingTagComment(CASES_OMITTED_TAG, caseStatement.sourceStart))
+		caseStatement.bits |= ASTNode.DocumentedCasesOmitted;
+
+	pushOnAstStack(caseStatement);
+	if (shouldConcat)
+		optimizedConcatNodeLists();
+}
+
+protected void consumeSwitchRule(SwitchRuleKind kind) {
+	// SwitchRule ::= SwitchLabel CaseArrow { Expression | Block | ThrowStatement }
+	if (kind == SwitchRuleKind.EXPRESSION) {
+		consumeExpressionStatement();
+		Expression expr = (Expression) this.astStack[this.astPtr];
+		expr.bits &= ~ASTNode.InsideExpressionStatement;
+		YieldStatement yieldStatement = new YieldStatement(expr, true, expr.sourceStart, this.endStatementPosition);
+		this.astStack[this.astPtr] = yieldStatement;
+	} else if (kind == SwitchRuleKind.BLOCK) {
+		Block block = (Block) this.astStack[this.astPtr];
+		block.bits |= ASTNode.BlockShouldEndDead;
 	}
+	concatNodeLists();
 }
-protected void consumeSwitchExprThrowDefaultArm() {
-//	SwitchExprThrowDefaultArm ::= SwitchLabelDefaultExpr Expression ';'
-	consumeStatementThrow();
-//	pushSwitchLabeledRule(SwitchLabeledRule.RULE_KIND.DEFAULT_THROW);
-}
-protected void consumeConstantExpression() {
-	// do nothing for now.
-}
+
 protected void consumeCaseLabelElement(CaseLabelKind kind) {
 	Expression pattern = null;
 	switch (kind) {
@@ -9673,33 +9163,26 @@ protected void consumeCaseLabelElement(CaseLabelKind kind) {
 				this.astLengthPtr--;
 				pattern = (Pattern) this.astStack[this.astPtr--];
 				pushOnExpressionStack(pattern);
-				this.recordPatternSwitches.put(this.switchNestingLevel, Boolean.TRUE);
-			}
+		}
 		case CASE_EXPRESSION -> {
-				if ((pattern = this.expressionStack[this.expressionPtr]) instanceof NullLiteral) {
-					this.recordNullSwitches.put(this.switchNestingLevel, Boolean.TRUE);
-				} else {
+				if (!((pattern = this.expressionStack[this.expressionPtr]) instanceof NullLiteral))
 					pattern = null;
-				}
-			}
+		}
 		case CASE_DEFAULT -> {
 				int end = this.intStack[this.intPtr--];
 				int start = this.intStack[this.intPtr--];
 				pushOnExpressionStack(pattern = new FakeDefaultLiteral(start, end));
-			}
+		}
 	}
-	if (pattern != null) {
+	if (pattern != null)
 		problemReporter().validateJavaFeatureSupport(JavaFeature.PATTERN_MATCHING_IN_SWITCH, pattern.sourceStart, pattern.sourceEnd);
-	}
-	this.scanner.multiCaseLabelComma = this.currentToken == TerminalTokens.TokenNameCOMMA;
 }
 protected void consumeCaseLabelElements() {
 	concatExpressionLists();
 	boolean thisLabelIsPattern = this.expressionStack[this.expressionPtr] instanceof Pattern;
 	boolean lastLabelIsPattern = this.expressionStack[this.expressionPtr - 1] instanceof Pattern;
-	if (thisLabelIsPattern != lastLabelIsPattern || (thisLabelIsPattern && !JavaFeature.UNNAMMED_PATTERNS_AND_VARS.isSupported(this.options.sourceLevel, this.previewEnabled))) {
+	if (thisLabelIsPattern != lastLabelIsPattern)
 		problemReporter().illegalCaseConstantCombination(this.expressionStack[this.expressionPtr]);
-	}
 	if (thisLabelIsPattern && lastLabelIsPattern) {
 		Pattern lastPattern = (Pattern) this.expressionStack[this.expressionPtr - 1];
 		Pattern thisPattern = (Pattern) this.expressionStack[this.expressionPtr];
@@ -9717,45 +9200,8 @@ protected void consumeCaseLabelElements() {
 		this.expressionLengthStack[this.expressionLengthPtr]--;
 	}
 }
-protected void consumeSwitchLabeledRules() {
-	concatNodeLists();
-}
-protected void consumeSwitchLabeledRule() {
-//	SwitchLabeledRule ::= SwitchLabeledExpression
-//	SwitchLabeledRule ::= SwitchLabeledBlock
-//	SwitchLabeledRule ::= SwitchLabeledThrowStatement
-//	concatNodeLists();
 
-	// do nothing explicit here
-}
-protected void consumeSwitchLabeledRuleToBlockStatement() {
-	// do nothing
-}
-protected void consumeSwitchLabeledExpression() {
-	consumeExpressionStatement();
-	Expression expr = (Expression) this.astStack[this.astPtr];
-	expr.bits &= ~ASTNode.InsideExpressionStatement;
-	YieldStatement yieldStatement = new YieldStatement(
-			expr,
-			expr.sourceStart,
-			this.endStatementPosition);
-	yieldStatement.isImplicit = true;
-	this.astStack[this.astPtr] = yieldStatement;
-	concatNodeLists();
-}
-protected void consumeSwitchLabeledBlock() {
-	concatNodeLists();
-}
-protected void consumeSwitchLabeledThrowStatement() {
-	// TODO: Semicolon not there - so we call this early
-	consumeStatementThrow();
-	concatNodeLists();
-}
-protected void consumeThrowExpression() {
-	// do nothing
-}
-protected boolean caseFlagSet = false;
-protected void consumeToken(int type) {
+protected void consumeToken(TerminalToken type) {
 	/* remember the last consumed value */
 	/* try to minimize the number of build values */
 //	// clear the commentPtr of the scanner in case we read something different from a modifier
@@ -9778,15 +9224,10 @@ protected void consumeToken(int type) {
 	//System.out.println(this.scanner.toStringAction(type));
 	switch (type) {
 		case TokenNameARROW:
-			if (!this.caseFlagSet && this.scanner.lookBack[0] != TokenNamedefault)
-				consumeLambdaHeader();
-			this.caseFlagSet = false;
+			consumeLambdaHeader();
 			break;
 		case TokenNameCOLON_COLON:
 			this.colonColonStart = this.scanner.currentPosition - 2;
-			break;
-		case TokenNameBeginCaseExpr:
-			this.caseFlagSet = true;
 			break;
 		case TokenNameBeginLambda:
 			flushCommentsDefinedPriorTo(this.scanner.currentPosition);
@@ -9962,14 +9403,10 @@ protected void consumeToken(int type) {
 					this.scanner.startPosition,
 					this.scanner.currentPosition - 1));
 			break;
-		case TokenNameStringTemplate :
-		case TokenNameTextBlockTemplate :
-			consumeTemplate(type);
-			break;
 		case TokenNameStringLiteral :
 			StringLiteral stringLiteral;
 			if (this.recordStringLiterals &&
-					!this.reparsingLambdaExpression &&
+					!this.reparsingFunctionalExpression &&
 					this.checkExternalizeStrings &&
 					this.lastPosistion < this.scanner.currentPosition &&
 					!this.statementRecoveryActivated) {
@@ -10035,12 +9472,10 @@ protected void consumeToken(int type) {
 			pushOnIntStack(this.scanner.startPosition);
 			break;
 		case TokenNameRestrictedIdentifierpermits:
-			problemReporter().validateJavaFeatureSupport(JavaFeature.SEALED_CLASSES, this.scanner.startPosition,this.scanner.currentPosition - 1);
 			pushOnIntStack(this.scanner.startPosition);
 			break;
 		case TokenNamecase :
 			pushOnIntStack(this.scanner.startPosition);
-			this.caseStartMap.put(this.switchNestingLevel, this.scanner.startPosition);
 			break;
 		case TokenNameswitch :
 			consumeNestedType();
@@ -10169,6 +9604,9 @@ protected void consumeToken(int type) {
 			//  case TokenNameOR  :
 			//  case TokenNameDIVIDE :
 			//  case TokenNameGREATER  :
+		default:
+			// Cover synthetic tokens
+			break;
 	}
 }
 protected void consumeTypeArgument() {
@@ -10199,15 +9637,6 @@ protected void consumeTypeArgumentReferenceType2() {
 protected void consumeTypeArguments() {
 	concatGenericsLists();
 	this.intPtr--;
-
-	if(!this.statementRecoveryActivated &&
-			this.options.sourceLevel < ClassFileConstants.JDK1_5 &&
-			this.lastErrorEndPositionBeforeRecovery < this.scanner.currentPosition) {
-		int length = this.genericsLengthStack[this.genericsLengthPtr];
-		problemReporter().invalidUsageOfTypeArguments(
-			(TypeReference)this.genericsStack[this.genericsPtr - length + 1],
-			(TypeReference)this.genericsStack[this.genericsPtr]);
-	}
 }
 protected void consumeTypeDeclarations() {
 	// TypeDeclarations ::= TypeDeclarations TypeDeclaration
@@ -10235,7 +9664,7 @@ protected void consumeTypeHeaderNameWithTypeParameters() {
 		} else {
 			this.lastCheckPoint = typeDecl.bodyStart;
 			this.currentElement = this.currentElement.add(typeDecl, 0);
-			this.lastIgnoredToken = -1;
+			this.lastIgnoredToken = TokenNameInvalid;
 		}
 	}
 }
@@ -10268,7 +9697,7 @@ protected void consumeTypeImportOnDemandDeclarationName() {
 	if (this.currentElement != null){
 		this.lastCheckPoint = impt.declarationSourceEnd+1;
 		this.currentElement = this.currentElement.add(impt, 0);
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		this.restartRecovery = true; // used to avoid branching back into the regular automaton
 	}
 }
@@ -10282,7 +9711,6 @@ protected void consumeTypeParameter1WithExtends() {
 	TypeParameter typeParameter = (TypeParameter) this.genericsStack[this.genericsPtr];
 	typeParameter.declarationSourceEnd = superType.sourceEnd;
 	typeParameter.type = superType;
-	superType.bits |= ASTNode.IsSuperType;
 	typeParameter.bits |= (superType.bits & ASTNode.HasTypeAnnotations);
 	this.genericsStack[this.genericsPtr] = typeParameter;
 }
@@ -10297,11 +9725,9 @@ protected void consumeTypeParameter1WithExtendsAndBounds() {
 	typeParameter.declarationSourceEnd = bounds[additionalBoundsLength - 1].sourceEnd;
 	typeParameter.type = superType;
 	typeParameter.bits |= (superType.bits & ASTNode.HasTypeAnnotations);
-	superType.bits |= ASTNode.IsSuperType;
 	typeParameter.bounds = bounds;
 	for (TypeReference bound2 : bounds) {
 		TypeReference bound = bound2;
-		bound.bits |= ASTNode.IsSuperType;
 		typeParameter.bits |= (bound.bits & ASTNode.HasTypeAnnotations);
 	}
 }
@@ -10349,16 +9775,6 @@ protected void consumeTypeParameters() {
 
 		recoveredType.add(typeParameters, startPos);
 	}
-
-
-	if(!this.statementRecoveryActivated &&
-			this.options.sourceLevel < ClassFileConstants.JDK1_5&&
-			this.lastErrorEndPositionBeforeRecovery < this.scanner.currentPosition) {
-		int length = this.genericsLengthStack[this.genericsLengthPtr];
-		problemReporter().invalidUsageOfTypeParameters(
-			(TypeParameter) this.genericsStack[this.genericsPtr - length + 1],
-			(TypeParameter) this.genericsStack[this.genericsPtr]);
-	}
 }
 protected void consumeTypeParameterWithExtends() {
 	//TypeParameter ::= TypeParameterHeader 'extends' ReferenceType
@@ -10367,7 +9783,6 @@ protected void consumeTypeParameterWithExtends() {
 	typeParameter.declarationSourceEnd = superType.sourceEnd;
 	typeParameter.type = superType;
 	typeParameter.bits |= (superType.bits & ASTNode.HasTypeAnnotations);
-	superType.bits |= ASTNode.IsSuperType;
 }
 protected void consumeTypeParameterWithExtendsAndBounds() {
 	//TypeParameter ::= TypeParameterHeader 'extends' ReferenceType AdditionalBoundList
@@ -10379,12 +9794,10 @@ protected void consumeTypeParameterWithExtendsAndBounds() {
 	TypeParameter typeParameter = (TypeParameter) this.genericsStack[this.genericsPtr];
 	typeParameter.type = superType;
 	typeParameter.bits |= (superType.bits & ASTNode.HasTypeAnnotations);
-	superType.bits |= ASTNode.IsSuperType;
 	typeParameter.bounds = bounds;
 	typeParameter.declarationSourceEnd = bounds[additionalBoundsLength - 1].sourceEnd;
 	for (TypeReference bound2 : bounds) {
 		TypeReference bound = bound2;
-		bound.bits |= ASTNode.IsSuperType;
 		typeParameter.bits |= (bound.bits & ASTNode.HasTypeAnnotations);
 	}
 }
@@ -10404,6 +9817,7 @@ protected void consumeTypePattern() {
 
 	LocalDeclaration local = createLocalDeclaration(identifierName, (int) (namePosition >>> 32), (int) namePosition);
 	local.declarationSourceEnd = local.declarationEnd;
+	local.bits |= ASTNode.IsPatternVariable;
 	this.identifierPtr--;
 	this.identifierLengthPtr--;
 
@@ -10435,6 +9849,7 @@ protected void consumeUnnamedPattern() {
 
 	LocalDeclaration local = createLocalDeclaration(identifierName, (int) (namePosition >>> 32), (int) namePosition);
 	local.declarationSourceEnd = local.declarationEnd;
+	local.bits |= ASTNode.IsPatternVariable;
 	local.declarationSourceStart = (int) (namePosition >>> 32);
 	this.identifierPtr--;
 	this.identifierLengthPtr--;
@@ -10505,7 +9920,6 @@ protected void consumeRecordPattern() {
 	if (modifier != 0) {
 		problemReporter().illegalModifiers(modifierStart, type.sourceStart - 2);
 	}
-	checkForDiamond(recPattern.type);
 	problemReporter().validateJavaFeatureSupport(JavaFeature.RECORD_PATTERNS, type.sourceStart, sourceEnd);
 	pushOnAstStack(recPattern);
 }
@@ -10728,55 +10142,18 @@ protected void consumeWildcardWithBounds() {
 	// Nothing to do
 	// The wildcard is created by the consumeWildcardBoundsExtends or by consumeWildcardBoundsSuper
 }
-/* Java 14 preview - records */
-protected void consumeRecordDeclaration() {
-	// RecordDeclaration ::= RecordHeaderPart RecordBody
-
-	int length;
-	if ((length = this.astLengthStack[this.astLengthPtr--]) != 0) {
-		//there are length declarations
-		//dispatch according to the type of the declarations
-		dispatchDeclarationIntoRecordDeclaration(length);
-	}
-
-	TypeDeclaration typeDecl = (TypeDeclaration) this.astStack[this.astPtr];
-	this.recordNestedMethodLevels.remove(typeDecl);
-	problemReporter().validateJavaFeatureSupport(JavaFeature.RECORDS, typeDecl.sourceStart, typeDecl.sourceEnd);
-	/* create canonical constructor - check for the clash later at binding time */
-	/* https://github.com/eclipse-jdt/eclipse.jdt.core/issues/365 */
-	typeDecl.createDefaultConstructor(!(this.diet && this.dietInt == 0), true);
-	//convert constructor that do not have the type's name into methods
-	ConstructorDeclaration cd = typeDecl.getConstructor(this);
-	if (cd instanceof CompactConstructorDeclaration
-		|| ((typeDecl.recordComponents == null || typeDecl.recordComponents.length == 0)
-		&& (cd.arguments == null || cd.arguments.length == 0))) {
-		cd.bits |= ASTNode.IsCanonicalConstructor;
-	}
-	if (this.scanner.containsAssertKeyword) {
-		typeDecl.bits |= ASTNode.ContainsAssertion;
-	}
-	typeDecl.addClinit();
-	typeDecl.bodyEnd = this.endStatementPosition;
-	if (length == 0 && !containsComment(typeDecl.bodyStart, typeDecl.bodyEnd)) {
-		typeDecl.bits |= ASTNode.UndocumentedEmptyBlock;
-	}
-	char[][] sources = TypeConstants.JAVA_LANG_RECORD;
-	long[] poss = new long[sources.length];
-	Arrays.fill(poss, 0);
-	TypeReference superClass = new QualifiedTypeReference(sources, poss);
-	superClass.bits |= ASTNode.IsSuperType;
-	typeDecl.superclass = superClass;
-	typeDecl.declarationSourceEnd = flushCommentsDefinedPriorTo(this.endStatementPosition);
-}
+/* Java 16 - records */
 protected void consumeRecordHeaderPart() {
 	// RecordHeaderPart ::= RecordHeaderName RecordHeader ClassHeaderImplementsopt
-	TypeDeclaration typeDecl = (TypeDeclaration) this.astStack[this.astPtr];
-	assert typeDecl.isRecord();
-	// do nothing
 }
 protected void consumeRecordHeaderNameWithTypeParameters() {
 	// RecordHeaderName ::= RecordHeaderName1 TypeParameters
 	consumeTypeHeaderNameWithTypeParameters();
+	this.parsingRecordComponents = true;
+}
+protected void consumeRecordHeaderName() {
+	// RecordHeaderName1 ::= Modifiersopt RestrictedIdentifierrecord 'Identifier'
+	this.parsingRecordComponents = true;
 }
 protected void consumeRecordHeaderName1() {
 	// Modifiersopt RestrictedIdentifierrecord 'Identifier'
@@ -10784,13 +10161,10 @@ protected void consumeRecordHeaderName1() {
 }
 protected void consumeRecordComponentHeaderRightParen() {
 	// RecordComponentHeaderRightParen ::= ')'
+	this.parsingRecordComponents = false;
 	int length = this.astLengthStack[this.astLengthPtr--];
 	this.astPtr -= length;
 	TypeDeclaration typeDecl = (TypeDeclaration) this.astStack[this.astPtr];
-	int nestedMethodLevel = this.nestedMethod[this.nestedType];
-	this.recordNestedMethodLevels.put(typeDecl, new Integer[] {this.nestedType, nestedMethodLevel});
-	this.astStack[this.astPtr] = typeDecl;
-//	rd.sourceEnd = 	this.rParenPos;
 	if (length != 0) {
 		RecordComponent[] recComps = new RecordComponent[length];
 		System.arraycopy(
@@ -10800,7 +10174,6 @@ protected void consumeRecordComponentHeaderRightParen() {
 				0,
 				length);
 		typeDecl.recordComponents = recComps;
-		convertToFields(typeDecl, recComps);
 	} else {
 		typeDecl.recordComponents = ASTNode.NO_RECORD_COMPONENTS;
 	}
@@ -10813,414 +10186,11 @@ protected void consumeRecordComponentHeaderRightParen() {
 	}
 	resetModifiers();
 }
-private void convertToFields(TypeDeclaration typeDecl, RecordComponent[] recComps) {
-	int length = recComps.length;
-	FieldDeclaration[] fields = new FieldDeclaration[length];
-	int nFields = 0;
-	Set<String> argsSet = new HashSet<>();
-	for (int i = 0, max = recComps.length; i < max; i++) {
-		RecordComponent recComp = recComps[i];
-		String argName = new String(recComp.name);
-		if (TypeDeclaration.disallowedComponentNames.contains(argName)) {
-			problemReporter().recordIllegalComponentNameInRecord(recComp, typeDecl);
-			continue;
-		}
-		if (argsSet.contains(argName)) {
-			// flag the error at the place where duplicate params of methods would have been flagged.
-			continue;
-		}
-		if (recComp.type.getLastToken() == TypeConstants.VOID) {
-			problemReporter().recordComponentCannotBeVoid(recComp);
-			continue;
-		}
-		if (recComp.isVarArgs() && i < max - 1)
-			problemReporter().recordIllegalVararg(recComp, typeDecl);
-
-		argsSet.add(argName);
-		FieldDeclaration f = fields[nFields++] = createFieldDeclaration(recComp.name, recComp.sourceStart, recComp.sourceEnd);
-		f.bits = recComp.bits;
-		f.declarationSourceStart = recComp.declarationSourceStart;
-		f.declarationEnd = recComp.declarationEnd;
-		f.declarationSourceEnd = recComp.declarationSourceEnd;
-		f.endPart1Position = recComp.sourceEnd; //TODO BETA_JAVA14 - recheck
-		f.endPart2Position = recComp.declarationSourceEnd;
-		f.modifiers = ClassFileConstants.AccPrivate | ClassFileConstants.AccFinal;
-		// Note: JVMS 14 S 4.7.8 The Synthetic Attribute mandates do not mark Synthetic for Record compoents.
-		// hence marking this "explicitly" as implicit.
-		f.isARecordComponent = true;
-		/*
-		 * JLS 14 Sec 8.10.1 Record Header
-		 * The record header declares a number of record components. The record components
-		 * declare the fields of the record class. Each record component in the RecordHeader
-		 * declares one private final field in the record class whose name is same as the
-		 * Identifier in the record component.
-		 *
-		 * JLS 14 Sec 8.10.3 Record Components
-		 * For each record component appearing in the record component list:
-		 * An implicitly declared private final field with the same name as the record
-		 * component and the type as the declared type of the record component.
-		 */
-		f.modifiers |= ClassFileConstants.AccPrivate | ClassFileConstants.AccFinal;
-		f.modifiers |= ExtraCompilerModifiers.AccRecord;
-		f.modifiersSourceStart = recComp.modifiersSourceStart;
-		f.sourceStart = recComp.sourceStart;
-		f.sourceEnd = recComp.sourceEnd;
-		f.type = recComp.type;
-		/*
-		 * JLS 14 SEC 8.10.3 Item 1 says the following:
-		 *  "This field is annotated with the annotation that appears on the corresponding
-		 *  record component, if this annotation type is applicable to a field declaration
-		 *  or type context."
-		 *
-		 *  However, at this point there is no sufficient information to conclude the ElementType
-		 *  targeted by the annotation. Hence, do a blanket assignment for now and later (read binding
-		 *  time) weed out the irrelevant ones.
-		 */
-//		f.annotations = recComp.annotations;
-//		comp.annotations = null;
-		if ((recComp.bits & ASTNode.HasTypeAnnotations) != 0) {
-			f.bits |= ASTNode.HasTypeAnnotations;
-		}
-	}
-	if (nFields < fields.length) {
-		// Note: This happens only if there are errors in the code.
-		FieldDeclaration[] tmp = new FieldDeclaration[nFields];
-		System.arraycopy(fields	, 0, tmp, 0, nFields);
-		fields = tmp;
-	}
-	typeDecl.fields = fields;
-	typeDecl.nRecordComponents = fields.length;
-}
-protected void consumeRecordHeader() {
-	//RecordHeader ::= '(' RecordComponentsopt RecordComponentHeaderRightParen
-	//TODO: BETA_JAVA14_RECORD flag TypeDeclaration.RECORD_DECL ?
-}
 protected void consumeRecordComponentsopt() {
 	// RecordComponentsopt ::= $empty
 	pushOnAstLengthStack(0);
 }
-protected void consumeRecordComponents() {
-	// RecordComponents ::= RecordComponents ',' RecordComponent
-	optimizedConcatNodeLists();
-}
-// TODO: merge consumeFormalParameter and this method once record becomes a standard feature
-protected void consumeRecordComponent(boolean isVarArgs) {
-// RecordComponent ::= Modifiersopt Type VariableDeclaratorId
-//	VariableArityRecordComponent ::= Modifiersopt Type PushZeroTypeAnnotations '...' VariableDeclaratorId
-//	VariableArityRecordComponent ::= Modifiersopt Type @308... TypeAnnotations '...' VariableDeclaratorId
-// Note that there is a difference wrt VariableDeclaratorId wrt to the JLS 8.10.1 specification which specifies
-// 'identifier' - however this is identical to consumeFormalParameter where this error is caught and reported.
-	this.identifierLengthPtr--;
-	char[] identifierName = this.identifierStack[this.identifierPtr];
-	long namePositions = this.identifierPositionStack[this.identifierPtr--];
-	int extendedDimensions = this.intStack[this.intPtr--];
-	Annotation [][] annotationsOnExtendedDimensions = extendedDimensions == 0 ? null : getAnnotationsOnDimensions(extendedDimensions);
-	Annotation [] varArgsAnnotations = null;
-	int endOfEllipsis = 0;
-	int length;
-	int firstDimensions = 0;
-	if (isVarArgs) {
-		endOfEllipsis = this.intStack[this.intPtr--];
-		if ((length = this.typeAnnotationLengthStack[this.typeAnnotationLengthPtr--]) != 0) {
-			System.arraycopy(
-				this.typeAnnotationStack,
-				(this.typeAnnotationPtr -= length) + 1,
-				varArgsAnnotations = new Annotation[length],
-				0,
-				length);
-		}
-	}
-	firstDimensions = this.intStack[this.intPtr--];
-	TypeReference type = getTypeReference(firstDimensions);
-	if (isVarArgs || extendedDimensions != 0) {
-		if (isVarArgs) {
-			type = augmentTypeWithAdditionalDimensions(type, 1, varArgsAnnotations != null ? new Annotation[][] { varArgsAnnotations } : null, true);
-		}
-		if (extendedDimensions != 0) {
-			type = augmentTypeWithAdditionalDimensions(type, extendedDimensions, annotationsOnExtendedDimensions, false);
-		}
-		type.sourceEnd = type.isParameterizedTypeReference() ? this.endStatementPosition : this.endPosition;
-	}
-	if (isVarArgs) {
-		if (extendedDimensions == 0) {
-			type.sourceEnd = endOfEllipsis;
-		}
-		type.bits |= ASTNode.IsVarArgs; // set isVarArgs
-	}
-	int modifierPositions = this.intStack[this.intPtr--];
-	RecordComponent recordComponent;
-	recordComponent = createComponent(identifierName, namePositions, type,
-			this.intStack[this.intPtr--] & ~ClassFileConstants.AccDeprecated // modifiers
-			, modifierPositions);
-	recordComponent.declarationSourceStart = modifierPositions;
-	recordComponent.bits |= (type.bits & ASTNode.HasTypeAnnotations);
-	// consume annotations
-	if ((length = this.expressionLengthStack[this.expressionLengthPtr--]) != 0) {
-		System.arraycopy(
-			this.expressionStack,
-			(this.expressionPtr -= length) + 1,
-			recordComponent.annotations = new Annotation[length],
-			0,
-			length);
-		recordComponent.bits |= ASTNode.HasTypeAnnotations;
-		RecoveredType currentRecoveryType = this.currentRecoveryType();
-		if (currentRecoveryType != null)
-			currentRecoveryType.annotationsConsumed(recordComponent.annotations);
-	}
-	pushOnAstStack(recordComponent);
-
-	/* if incomplete record header, this.listLength counter will not have been reset,
-		indicating that some arguments are available on the stack */
-	this.listLength++;
-	if(isVarArgs) {
-		if (!this.statementRecoveryActivated &&
-				this.options.sourceLevel < ClassFileConstants.JDK1_5 &&
-				this.lastErrorEndPositionBeforeRecovery < this.scanner.currentPosition) {
-				problemReporter().invalidUsageOfVarargs(recordComponent);
-		} else if (!this.statementRecoveryActivated &&
-				extendedDimensions > 0) {
-			problemReporter().illegalExtendedDimensions(recordComponent);
-		}
-	} else {
-		if (!this.statementRecoveryActivated && extendedDimensions > 0)
-			problemReporter().recordIllegalExtendedDimensionsForRecordComponent(recordComponent);
-	}
-}
-protected void consumeRecordBody() {
-	// RecordBody ::= '{' RecordBodyDeclarationopt '}'
-	// do nothing
-}
-protected void consumeEmptyRecordBodyDeclaration() {
-	// RecordBodyDeclarationopt ::= $empty
-	//TODO: Throw an error for empty record?
-	pushOnAstLengthStack(0);
-}
-protected void consumeRecordBodyDeclarations() {
-	//	RecordBodyDeclarations ::= RecordBodyDeclaration
-	//	RecordBodyDeclarations ::= RecordBodyDeclarations RecordBodyDeclaration
-	concatNodeLists();
-}
-protected void consumeRecordBodyDeclaration() {
-	// RecordBodyDeclaration ::=  ClassBodyDeclaration
-//	consumeClassBodyDeclaration();
-}
-protected void consumeCompactConstructorDeclaration() {
-	// CompactConstructorDeclaration ::= CompactConstructorHeaderName MethodHeaderThrowsClauseopt MethodBody
-
-	//must provide a default constructor call when needed
-
-	int length;
-
-	// pop the position of the {  (body of the method) pushed in block decl
-	this.intPtr--;
-	this.intPtr--;
-
-	//statements
-	this.realBlockPtr--;
-	Statement[] statements = null;
-	if ((length = this.astLengthStack[this.astLengthPtr--]) != 0) {
-		this.astPtr -= length;
-		if (!this.options.ignoreMethodBodies) {
-			System.arraycopy(
-					this.astStack,
-					this.astPtr + 1,
-					statements = new Statement[length],
-					0,
-					length);
-		}
-	}
-
-	CompactConstructorDeclaration ccd = (CompactConstructorDeclaration) this.astStack[this.astPtr];
-	ccd.statements = statements;
-
-	if (!(this.diet && this.dietInt == 0)
-			&& statements == null
-			&& !containsComment(ccd.bodyStart, this.endPosition)) {
-		ccd.bits |= ASTNode.UndocumentedEmptyBlock;
-	}
-	ccd.constructorCall = SuperReference.implicitSuperConstructorCall();
-
-	//watch for } that could be given as a unicode ! ( u007D is '}' )
-	// store the this.endPosition (position just before the '}') in case there is
-	// a trailing comment behind the end of the method
-	ccd.bodyEnd = this.endPosition;
-	ccd.declarationSourceEnd = flushCommentsDefinedPriorTo(this.endStatementPosition);
-}
-protected void consumeCompactConstructorHeader() {
-//	CompactConstructorHeader ::= CompactConstructorHeaderName MethodHeaderThrowsClauseopt
-
-	// TODO: Ideally a consumeConstructorHeader should be ok; but if this is overridden and
-	// rParentPos is used (ref model), that is incorrect since rParentPos does not exist for CCH
-	AbstractMethodDeclaration method = (AbstractMethodDeclaration)this.astStack[this.astPtr];
-
-	if (this.currentToken == TokenNameLBRACE){
-		method.bodyStart = this.scanner.currentPosition;
-	}
-	// recovery
-	if (this.currentElement != null){
-		if (this.currentToken == TokenNameSEMICOLON){ // for invalid constructors
-			method.modifiers |= ExtraCompilerModifiers.AccSemicolonBody;
-			method.declarationSourceEnd = this.scanner.currentPosition-1;
-			method.bodyEnd = this.scanner.currentPosition-1;
-			if (this.currentElement.parseTree() == method && this.currentElement.parent != null) {
-				this.currentElement = this.currentElement.parent;
-			}
-		}
-		this.restartRecovery = true; // used to avoid branching back into the regular automaton
-	}
-}
-protected void consumeCompactConstructorHeaderName() {
-	// CompactConstructorHeaderName ::= Modifiersopt 'Identifier'
-
-	/* recovering - might be an empty message send */
-	if (this.currentElement != null){
-		if (this.lastIgnoredToken == TokenNamenew){ // was an allocation expression
-			this.lastCheckPoint = this.scanner.startPosition; // force to restart at this exact position
-			this.restartRecovery = true;
-			return;
-		}
-	}
-	CompactConstructorDeclaration ccd = new CompactConstructorDeclaration(this.compilationUnit.compilationResult);
-	populateCompactConstructor(ccd);
-}
-protected void consumeCompactConstructorHeaderNameWithTypeParameters() {
-	//  CompactConstructorHeaderName ::= Modifiersopt TypeParameters 'Identifier'
-	/* recovering - might be an empty message send */
-	if (this.currentElement != null){
-		if (this.lastIgnoredToken == TokenNamenew){ // was an allocation expression
-			this.lastCheckPoint = this.scanner.startPosition; // force to restart at this exact position
-			this.restartRecovery = true;
-			return;
-		}
-	}
-	CompactConstructorDeclaration ccd = new CompactConstructorDeclaration(this.compilationUnit.compilationResult);
-	helperConstructorHeaderNameWithTypeParameters(ccd);
-}
-protected void dispatchDeclarationIntoRecordDeclaration(int length) {
-	/* they are length on this.astStack that should go into
-	   methods fields constructors lists of the typeDecl
-
-	   Return if there is a constructor declaration in the methods declaration */
-
-
-	// Looks for the size of each array .
-
-	if (length == 0)
-		return;
-	int[] flag = new int[length + 1]; //plus one -- see <HERE>
-	int nFields = 0, size2 = 0, size3 = 0;
-	boolean hasAbstractMethods = false;
-	for (int i = length - 1; i >= 0; i--) {
-		ASTNode astNode = this.astStack[this.astPtr--];
-		if (astNode instanceof AbstractMethodDeclaration methodDeclaration) {
-			//methods and constructors have been regrouped into one single list
-			flag[i] = 2;
-			size2++;
-			if (methodDeclaration.isAbstract()) {
-				hasAbstractMethods = true;
-			}
-		} else if (astNode instanceof TypeDeclaration) {
-			flag[i] = 3;
-			size3++;
-		} else {
-			//field
-			flag[i] = 1;
-			nFields++;
-		}
-	}
-
-	//arrays creation
-	TypeDeclaration recordDecl = (TypeDeclaration) this.astStack[this.astPtr];
-	int nCreatedFields = recordDecl.fields != null ? recordDecl.fields.length : 0;
-	if (nFields != 0) {
-		FieldDeclaration[] tmp = new FieldDeclaration[(recordDecl.fields != null ? recordDecl.fields.length  : 0) + nFields];
-		if (recordDecl.fields != null)
-			System.arraycopy(
-					recordDecl.fields,
-					0,
-					tmp,
-					0,
-					recordDecl.fields.length);
-		recordDecl.fields = tmp;
-	}
-	if (size2 != 0) {
-		recordDecl.methods = new AbstractMethodDeclaration[size2];
-		if (hasAbstractMethods) recordDecl.bits |= ASTNode.HasAbstractMethods;
-	}
-	if (size3 != 0) {
-		recordDecl.memberTypes = new TypeDeclaration[size3];
-	}
-
-	//arrays fill up
-	nFields = nCreatedFields;
-	size2 = size3 = 0;
-	int flagI = flag[0], start = 0;
-	int length2;
-	for (int end = 0; end <= length; end++) //<HERE> the plus one allows to
-		{
-		if (flagI != flag[end]) //treat the last element as a ended flag.....
-			{ //array copy
-			switch (flagI) {
-				case 1 :
-					nFields += (length2 = end - start);
-					System.arraycopy(
-						this.astStack,
-						this.astPtr + start + 1,
-						recordDecl.fields,
-						nFields - length2,
-						length2);
-					break;
-				case 2 :
-					size2 += (length2 = end - start);
-					System.arraycopy(
-						this.astStack,
-						this.astPtr + start + 1,
-						recordDecl.methods,
-						size2 - length2,
-						length2);
-					break;
-				case 3 :
-					size3 += (length2 = end - start);
-					System.arraycopy(
-						this.astStack,
-						this.astPtr + start + 1,
-						recordDecl.memberTypes,
-						size3 - length2,
-						length2);
-					break;
-			}
-			flagI = flag[start = end];
-		}
-	}
-	checkForRecordMemberErrors(recordDecl, nCreatedFields);
-
-	if (recordDecl.memberTypes != null) {
-		for (int i = recordDecl.memberTypes.length - 1; i >= 0; i--) {
-			recordDecl.memberTypes[i].enclosingType = recordDecl;
-		}
-	}
-}
-private void checkForRecordMemberErrors(TypeDeclaration typeDecl, int nCreatedFields) {
-	if (typeDecl.fields == null)
-		return;
-	for (int i = nCreatedFields; i < typeDecl.fields.length; i++) {
-		FieldDeclaration f = typeDecl.fields[i];
-		if (f != null && !f.isStatic()) {
-			if (f instanceof Initializer initializer)
-				problemReporter().recordInstanceInitializerBlockInRecord(initializer);
-			else
-				problemReporter().recordNonStaticFieldDeclarationInRecord(f);
-		}
-	}
-	if (typeDecl.methods != null) {
-		for (AbstractMethodDeclaration method : typeDecl.methods) {
-			if ((method.modifiers & ClassFileConstants.AccNative) != 0) {
-				problemReporter().recordIllegalNativeModifierInRecord(method);
-			}
-		}
-	}
-}
-/* Java 14 preview - records - end*/
+/* Java 16 - Records - end */
 /**
  * Given the current comment stack, answer whether some comment is available in a certain exclusive range
  *
@@ -11252,7 +10222,16 @@ public MethodDeclaration convertToMethodDeclaration(ConstructorDeclaration c, Co
 	m.declarationSourceEnd = c.declarationSourceEnd;
 	m.declarationSourceStart = c.declarationSourceStart;
 	m.selector = c.selector;
-	m.statements = c.statements;
+	int length = c.statements != null ? c.statements.length : 0;
+	if (length > 0) {
+		if (c.statements[0] instanceof ExplicitConstructorCall) {
+			System.arraycopy(c.statements, 1, m.statements = new Statement[length - 1], 0, length - 1);
+		} else if (c.statements[length - 1] instanceof ExplicitConstructorCall) {
+			System.arraycopy(c.statements, 0, m.statements = new Statement[length - 1], 0, length - 1);
+		}
+	} else {
+		m.statements = c.statements;
+	}
 	m.modifiers = c.modifiers;
 	m.annotations = c.annotations;
 	m.arguments = c.arguments;
@@ -11265,6 +10244,8 @@ public MethodDeclaration convertToMethodDeclaration(ConstructorDeclaration c, Co
 }
 
 protected TypeReference augmentTypeWithAdditionalDimensions(TypeReference typeReference, int additionalDimensions, Annotation[][] additionalAnnotations, boolean isVarargs) {
+	if (isParsingJava10Plus() && typeReference instanceof SingleTypeReference singleTypeRef && CharOperation.equals(singleTypeRef.token, TypeConstants.VAR))
+		problemReporter().varLocalCannotBeArray(singleTypeRef);
 	return typeReference.augmentTypeWithAdditionalDimensions(additionalDimensions, additionalAnnotations, isVarargs);
 }
 
@@ -11587,22 +10568,14 @@ public int flushCommentsDefinedPriorTo(int position) {
 			break;
 		// move valid comment infos, overriding obsolete comment infos
 		case 2:
-			this.scanner.commentStarts[0] = this.scanner.commentStarts[index+1];
-			this.scanner.commentStops[0] = this.scanner.commentStops[index+1];
-			this.scanner.commentTagStarts[0] = this.scanner.commentTagStarts[index+1];
-			this.scanner.commentStarts[1] = this.scanner.commentStarts[index+2];
-			this.scanner.commentStops[1] = this.scanner.commentStops[index+2];
-			this.scanner.commentTagStarts[1] = this.scanner.commentTagStarts[index+2];
+			this.scanner.copyCommentInfo(0, index+1);
+			this.scanner.copyCommentInfo(1, index+2);
 			break;
 		case 1:
-			this.scanner.commentStarts[0] = this.scanner.commentStarts[index+1];
-			this.scanner.commentStops[0] = this.scanner.commentStops[index+1];
-			this.scanner.commentTagStarts[0] = this.scanner.commentTagStarts[index+1];
+			this.scanner.copyCommentInfo(0, index+1);
 			break;
 		default:
-			System.arraycopy(this.scanner.commentStarts, index + 1, this.scanner.commentStarts, 0, validCount);
-			System.arraycopy(this.scanner.commentStops, index + 1, this.scanner.commentStops, 0, validCount);
-			System.arraycopy(this.scanner.commentTagStarts, index + 1, this.scanner.commentTagStarts, 0, validCount);
+			this.scanner.copyAllCommentInfo(index+1, 0, validCount);
 	}
 	this.scanner.commentPtr = validCount - 1;
 	return position;
@@ -11628,7 +10601,7 @@ protected TypeReference getAnnotationType() {
 		return new QualifiedTypeReference(tokens, positions);
 	}
 }
-public int getFirstToken() {
+public TerminalToken getFirstToken() {
 	// the first token is a virtual token that
 	// allows the parser to parse several goals
 	// even if they aren't LALR(1)....
@@ -11715,7 +10688,7 @@ public void getMethodBodies(CompilationUnitDeclaration unit) {
 	CompilationResult compilationResult = unit.compilationResult;
 	char[] contents = this.readManager != null
 		? this.readManager.getContents(compilationResult.compilationUnit)
-		: compilationResult.compilationUnit.getContents();
+		: compilationResult.getContents();
 	this.scanner.setSource(contents, compilationResult);
 
 	if (this.javadocParser != null && this.javadocParser.checkDocComment) {
@@ -11778,10 +10751,18 @@ protected void annotateTypeReference(Wildcard ref) {
 		ref.bits |= (ref.bound.bits & ASTNode.HasTypeAnnotations);
 	}
 }
-protected TypeReference getTypeReference(int dim) {
-	/* build a Reference on a variable that may be qualified or not
-	 This variable is a type reference and dim will be its dimensions*/
-
+protected final TypeReference getTypeReference(int dim) {
+	TypeReference typeRef = constructTypeReference(dim);
+	if (isParsingJava10Plus() && typeRef instanceof ArrayTypeReference singleTypeRef && CharOperation.equals(singleTypeRef.token, TypeConstants.VAR)) {
+		if (singleTypeRef.isParameterizedTypeReference())
+			problemReporter().varCannotBeUsedWithTypeArguments(singleTypeRef);
+		if (singleTypeRef.dimensions() > 0)
+			problemReporter().varLocalCannotBeArray(singleTypeRef);
+	}
+	return typeRef;
+}
+/* Construct a TypeReference that may be qualified or not with dim as its dimensions*/
+protected TypeReference constructTypeReference(int dim) {
 	TypeReference ref;
 	Annotation [][] annotationsOnDimensions = null;
 	int length = this.identifierLengthStack[this.identifierLengthPtr--];
@@ -12093,12 +11074,6 @@ public void goForPackageDeclaration(boolean recordLineSeparators) {
 	this.firstToken = TokenNameQUESTION;
 	this.scanner.recordLineSeparator = recordLineSeparators;
 }
-public void goForRecordBodyDeclarations() {
-	//tells the scanner to go for any record body declarations parsing
-
-	this.firstToken = TokenNameMINUS;
-	this.scanner.recordLineSeparator = true;
-}
 public void goForTypeDeclaration() {
 	//tells the scanner to go for type (interface or class) declaration parsing
 
@@ -12181,14 +11156,12 @@ public void initialize(boolean parsingCompilationUnit) {
 	this.intPtr = -1;
 	this.nestedMethod[this.nestedType = 0] = 0; // need to reset for further reuse
 	this.switchNestingLevel = 0;
-	this.caseStartMap.clear();
 	this.variablesCounter[this.nestedType] = 0;
 	this.dimensions = 0 ;
 	this.realBlockPtr = -1;
 	this.compilationUnit = null;
 	this.referenceContext = null;
 	this.endStatementPosition = 0;
-	this.valueLambdaNestDepth = -1;
 
 	//remove objects from stack too, while the same parser/compiler couple is
 	//re-used between two compilations ....
@@ -12218,7 +11191,6 @@ public void initialize(boolean parsingCompilationUnit) {
 	this.scanner.checkNonExternalizedStringLiterals = parsingCompilationUnit && checkNLS;
 	this.scanner.checkUninternedIdentityComparison = parsingCompilationUnit && this.options.complainOnUninternedIdentityComparison;
 	this.scanner.lastPosition = -1;
-	this.scanner.caseStartPosition = -1;
 
 	resetModifiers();
 
@@ -12228,11 +11200,12 @@ public void initialize(boolean parsingCompilationUnit) {
 	this.restartRecovery = false;
 	this.hasReportedError = false;
 	this.recoveredStaticInitializerStart = 0;
-	this.lastIgnoredToken = -1;
+	this.lastIgnoredToken = TokenNameInvalid;
 	this.lastErrorEndPosition = -1;
 	this.lastErrorEndPositionBeforeRecovery = -1;
 	this.lastJavadocEnd = -1;
 	this.listLength = 0;
+	this.parsingRecordComponents = false;
 	this.listTypeParameterLength = 0;
 	this.lastPosistion = -1;
 
@@ -12283,9 +11256,9 @@ private void jumpOverType(){
 		this.scanner.diet = false; // quit jumping over method bodies
 
 		if(!isAnonymous) {
-			((RecoveryScanner)this.scanner).setPendingTokens(new int[]{TokenNameSEMICOLON, TokenNamebreak});
+			((RecoveryScanner)this.scanner).setPendingTokens(new TerminalToken[]{TokenNameSEMICOLON, TokenNamebreak});
 		} else {
-			((RecoveryScanner)this.scanner).setPendingTokens(new int[]{TokenNameIdentifier, TokenNameEQUAL, TokenNameIdentifier});
+			((RecoveryScanner)this.scanner).setPendingTokens(new TerminalToken[]{TokenNameIdentifier, TokenNameEQUAL, TokenNameIdentifier});
 		}
 
 		this.pendingRecoveredType = typeDeclaration;
@@ -12365,26 +11338,24 @@ protected boolean moveRecoveryCheckpoint() {
 
 	/* if about to restart, then no need to shift token */
 	if (this.restartRecovery){
-		this.lastIgnoredToken = -1;
+		this.lastIgnoredToken = TokenNameInvalid;
 		this.scanner.insideRecovery = true;
 		return true;
 	}
 
 	/* protect against shifting on an invalid token */
 	this.lastIgnoredToken = this.nextIgnoredToken;
-	this.nextIgnoredToken = -1;
+	this.nextIgnoredToken = TokenNameInvalid;
 	do {
 		try {
-			this.scanner.multiCaseLabelComma = false;
 			this.scanner.resetLookBack(); // stay clear of the voodoo in the present method
 			this.nextIgnoredToken = this.scanner.getNextNotFakedToken();
 		} catch(InvalidInputException e){
 			pos = this.scanner.currentPosition;
 		} finally {
 			this.scanner.resetLookBack(); // steer clear of the voodoo in the present method
-			this.scanner.multiCaseLabelComma = false;
 		}
-	} while (this.nextIgnoredToken < 0);
+	} while (this.nextIgnoredToken == TokenNameInvalid);
 
 	if (this.nextIgnoredToken == TokenNameEOF) { // no more recovery after this point
 		if (this.currentToken == TokenNameEOF) { // already tried one iteration on EOF
@@ -12524,7 +11495,7 @@ protected void optimizedConcatNodeLists() {
 	this.astLengthStack[--this.astLengthPtr]++;
 }
 @Override
-public boolean atConflictScenario(int token) {
+public boolean atConflictScenario(TerminalToken token) {
 
 	/* Answer true if the parser is at a configuration where the scanner must look ahead and help disambiguate between (a) '<' as an operator and '<' as the
 	   start of <type argument> and (b) the use of '(' in '(' expression ')' and '( type ')' and '(' lambda formal parameters ')'. (c) whether the token @
@@ -12554,15 +11525,17 @@ public boolean atConflictScenario(int token) {
 	if (this.unstackedAct == ERROR_ACTION) { // automaton is not running.
 		return false;
 	}
-	if (token != TokenNameAT) {
-		token = token == TokenNameLPAREN ? TokenNameBeginLambda : TokenNameBeginTypeArguments;
-	}
-
-	return automatonWillShift(token, this.unstackedAct);
+	return switch (token) {
+		case TokenNameLPAREN -> automatonWillShift(TokenNameBeginLambda, this.unstackedAct) || automatonWillShift(TokenNameBeginIntersectionCast, this.unstackedAct);
+		case TokenNameLESS -> automatonWillShift(TokenNameBeginTypeArguments, this.unstackedAct);
+		case TokenNameAT -> automatonWillShift(token, this.unstackedAct);
+		default -> throw new IllegalArgumentException("unexpected token "+token); //$NON-NLS-1$
+	};
 }
 /*main loop of the automat
 When a rule is reduced, the method consumeRule(int) is called with the number
-of the consumed rule. When a terminal is consumed, the method consumeToken(int) is
+of the consumed rule. When a terminal is consumed, the method
+consumeToken(TerminalToken) is
 called in order to remember (when needed) the consumed token */
 // (int)asr[asi(act)]
 // name[symbol_index[currentKind]]
@@ -12570,11 +11543,11 @@ protected void parse() {
 	if (DEBUG) System.out.println("-- ENTER INSIDE PARSE METHOD --");  //$NON-NLS-1$
 
 	if (DEBUG_AUTOMATON) {
-		System.out.println("- Start --------------------------------");  //$NON-NLS-1$
+		System.out.println("- Start -------------------------------- (" + original_state(START_STATE) + ")");  //$NON-NLS-1$ //$NON-NLS-2$
 	}
 
 	boolean isDietParse = this.diet;
-	int oldFirstToken = getFirstToken();
+	TerminalToken oldFirstToken = getFirstToken();
 	this.hasError = false;
 
 	this.hasReportedError = false;
@@ -12586,6 +11559,11 @@ protected void parse() {
 try {
 	this.scanner.setActiveParser(this);
 	ProcessTerminals : for (;;) {
+		if (Thread.currentThread().isInterrupted()) {
+            Thread.currentThread().interrupt();
+            throw new AbortCompilation(true, null); // fail silently
+        }
+
 		int stackLength = this.stack.length;
 		if (++this.stateStackTop >= stackLength) {
 			System.arraycopy(
@@ -12594,7 +11572,12 @@ try {
 				stackLength);
 		}
 		this.stack[this.stateStackTop] = act;
+		int oldAct = act;
 		this.unstackedAct = act = actFromTokenOrSynthetic(act);
+		if (DEBUG_AUTOMATON) {
+			if (act > NUM_RULES && act <= ERROR_ACTION)
+				System.out.println("Shift on " + this.currentToken + " from " + original_state(oldAct) + " to " + original_state(act));  //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		}
 		if (act == ERROR_ACTION || this.restartRecovery()) {
 			if (DEBUG_AUTOMATON) {
 				if (this.restartRecovery) {
@@ -12609,13 +11592,13 @@ try {
 				if (act == ERROR_ACTION)
 					this.hasError = true;
 			}
-			int previousToken = this.currentToken;
+			TerminalToken previousToken = this.currentToken;
 			switch (resumeOnSyntaxError()) {
 				case HALT:
 					act = ERROR_ACTION; // this is suspect, but goes quite some way back in time ...
 					break ProcessTerminals;
 				case RESTART:
-					if (act == ERROR_ACTION && previousToken != 0) this.lastErrorEndPosition = errorPos;
+					if (act == ERROR_ACTION && previousToken != TokenNameNotAToken) this.lastErrorEndPosition = errorPos;
 					act = START_STATE;
 					this.stateStackTop = -1;
 					this.currentToken = getFirstToken();
@@ -12631,11 +11614,6 @@ try {
 		}
 		if (act <= NUM_RULES) {
 			this.stateStackTop--;
-
-			if (DEBUG_AUTOMATON) {
-				System.out.print("Reduce       - "); //$NON-NLS-1$
-			}
-
 		} else if (act > ERROR_ACTION) { /* shift-reduce */
 			consumeToken(this.currentToken);
 			if (this.currentElement != null) {
@@ -12652,7 +11630,7 @@ try {
 					this.hasReportedError = true;
 				}
 				this.lastCheckPoint = this.scanner.currentPosition;
-				this.currentToken = 0;
+				this.currentToken = TokenNameNotAToken;
 				this.restartRecovery = true;
 			}
 			if(this.statementRecoveryActivated) {
@@ -12661,7 +11639,7 @@ try {
 			this.unstackedAct = act -= ERROR_ACTION;
 
 			if (DEBUG_AUTOMATON) {
-				System.out.print("Shift/Reduce - (" + name[terminal_index[this.currentToken]]+") ");  //$NON-NLS-1$  //$NON-NLS-2$
+				System.out.print("Shift/Reduce - (" + name[terminal_index[this.currentToken.tokenNumber()]]+") ");  //$NON-NLS-1$  //$NON-NLS-2$
 			}
 
 		} else {
@@ -12681,14 +11659,14 @@ try {
 						this.hasReportedError = true;
 					}
 					this.lastCheckPoint = this.scanner.currentPosition;
-					this.currentToken = 0;
+					this.currentToken = TokenNameNotAToken;
 					this.restartRecovery = true;
 				}
 				if(this.statementRecoveryActivated) {
 					jumpOverType();
 				}
 				if (DEBUG_AUTOMATON) {
-					System.out.println("Shift        - (" + name[terminal_index[this.currentToken]]+")");  //$NON-NLS-1$  //$NON-NLS-2$
+					System.out.println("Scanned: " + name[terminal_index[this.currentToken.tokenNumber()]]);  //$NON-NLS-1$
 				}
 				continue ProcessTerminals;
 			}
@@ -12697,29 +11675,24 @@ try {
 
 		// ProcessNonTerminals :
 		do { /* reduce */
-
-			if (DEBUG_AUTOMATON) {
-				System.out.println(name[non_terminal_index[lhs[act]]]);
-			}
-
 			this.stateStackTop -= (rhs[act] - 1);
 			this.unstackedAct = ntAction(this.stack[this.stateStackTop], lhs[act]);
 			consumeRule(act);
+			if (DEBUG_AUTOMATON) {
+				System.out.print("Reduce by rule " + act + " "); //$NON-NLS-1$ //$NON-NLS-2$
+				if (!DEBUG)
+					System.out.print(name[non_terminal_index[lhs[act]]]);
+			}
 			act = this.unstackedAct;
 
 			if (act == ACCEPT_ACTION) {
 				break ProcessTerminals;
 			}
-
-			if (DEBUG_AUTOMATON) {
-				if (act <= NUM_RULES) {
-					System.out.print("             - ");  //$NON-NLS-1$
-				}
-			}
-
 		} while (act <= NUM_RULES);
 
 		if (DEBUG_AUTOMATON) {
+			if (act <= ERROR_ACTION)
+				System.out.println("\nCurrently on " + original_state(act)); //$NON-NLS-1$
 			System.out.println("----------------------------------------");  //$NON-NLS-1$
 		}
 	}
@@ -12784,7 +11757,7 @@ try {
 protected boolean restartRecovery() {
 	return this.restartRecovery;
 }
-protected int fetchNextToken() throws InvalidInputException {
+protected TerminalToken fetchNextToken() throws InvalidInputException {
 	return this.scanner.getNextToken();
 }
 public void parse(ConstructorDeclaration cd, CompilationUnitDeclaration unit, boolean recordLineSeparator) {
@@ -12833,44 +11806,13 @@ public void parse(ConstructorDeclaration cd, CompilationUnitDeclaration unit, bo
 
 	//statements
 	cd.explicitDeclarations = this.realBlockStack[this.realBlockPtr--];
-	int length;
-	if (this.astLengthPtr > -1 && (length = this.astLengthStack[this.astLengthPtr--]) != 0) {
-		this.astPtr -= length;
-		if (!this.options.ignoreMethodBodies) {
-			if (this.astStack[this.astPtr + 1] instanceof ExplicitConstructorCall explicitCall)
-				//avoid a isSomeThing that would only be used here BUT what is faster between two alternatives ?
-				{
-				System.arraycopy(
-					this.astStack,
-					this.astPtr + 2,
-					cd.statements = new Statement[length - 1],
-					0,
-					length - 1);
-				cd.constructorCall = explicitCall;
-			} else { //need to add explicitly the super();
-				System.arraycopy(
-					this.astStack,
-					this.astPtr + 1,
-					cd.statements = new Statement[length],
-					0,
-					length);
-				cd.constructorCall = SuperReference.implicitSuperConstructorCall();
-			}
-		}
-	} else {
-		if (!this.options.ignoreMethodBodies) {
-			cd.constructorCall = SuperReference.implicitSuperConstructorCall();
-		}
-		if (!containsComment(cd.bodyStart, cd.bodyEnd)) {
-			cd.bits |= ASTNode.UndocumentedEmptyBlock;
-		}
+	int length = this.astLengthPtr > -1 ? this.astLengthStack[this.astLengthPtr--] : 0;
+	this.astPtr -= length;
+	if (!this.options.ignoreMethodBodies) {
+		cd.buildBody(this.astStack, this.astPtr + 1, length, this.options);
 	}
-
-	ExplicitConstructorCall explicitConstructorCall = cd.constructorCall;
-	if (explicitConstructorCall != null && explicitConstructorCall.sourceEnd == 0) {
-		explicitConstructorCall.sourceEnd = cd.sourceEnd;
-		explicitConstructorCall.sourceStart = cd.sourceStart;
-	}
+	if (length == 0 && !containsComment(cd.bodyStart, cd.bodyEnd))
+		cd.bits |= ASTNode.UndocumentedEmptyBlock;
 }
 // A P I
 
@@ -12944,6 +11886,21 @@ public CompilationUnitDeclaration parse(
 					compilationResult,
 					0);
 
+		var problemReporterContext = this.problemReporter.referenceContext;
+		this.problemReporter.referenceContext = this.referenceContext;
+		if (this.problemReporter != null && this.options != null && this.options.requestedSourceVersion != null && !this.options.requestedSourceVersion.isBlank()) {
+			try {
+				var requestedVersion = Version.parse(this.options.requestedSourceVersion);
+				var latestVersion = Version.parse(CompilerOptions.getLatestVersion());
+				if (requestedVersion.compareTo(latestVersion) > 0) {
+					this.problemReporter.tooRecentJavaVersion(requestedVersion.toString(), latestVersion.toString());
+				}
+			} catch (Exception ex) {
+				this.problemReporter.abortDueToInternalError(ex.getMessage());
+			}
+		}
+		this.problemReporter.referenceContext = problemReporterContext;
+
 		/* scanners initialization */
 		char[] contents;
 		try {
@@ -12952,6 +11909,7 @@ public CompilationUnitDeclaration parse(
 			problemReporter().cannotReadSource(this.compilationUnit, abortException, this.options.verbose);
 			contents = CharOperation.NO_CHAR; // pretend empty from thereon
 		}
+		compilationResult.cacheContents(contents);
 		this.scanner.setSource(contents);
 		this.compilationUnit.sourceEnd = this.scanner.source.length - 1;
 		if (end != -1) this.scanner.resetTo(start, end);
@@ -13102,23 +12060,12 @@ public void parse(MethodDeclaration md, CompilationUnitDeclaration unit) {
 	}
 }
 public ASTNode[] parseClassBodyDeclarations(char[] source, int offset, int length, CompilationUnitDeclaration unit) {
-	/* automaton initialization */
-	initialize();
-	goForClassBodyDeclarations();
-	return parseBodyDeclarations(source, offset, length, unit, TYPE_CLASS);
-}
-
-public ASTNode[] parseRecordBodyDeclarations(char[] source, int offset, int length, CompilationUnitDeclaration unit) {
-	/* automaton initialization */
-	initialize();
-	goForRecordBodyDeclarations();
-	return parseBodyDeclarations(source, offset, length, unit, TYPE_RECORD);
-}
-
-private ASTNode[] parseBodyDeclarations(char[] source, int offset, int length, CompilationUnitDeclaration unit, short classRecordType) {
 	boolean oldDiet = this.diet;
 	int oldInt = this.dietInt;
 	boolean oldTolerateDefaultClassMethods = this.tolerateDefaultClassMethods;
+	/* automaton initialization */
+	initialize();
+	goForClassBodyDeclarations();
 	/* scanner initialization */
 	this.scanner.setSource(source);
 	this.scanner.resetTo(offset, offset + length - 1);
@@ -13143,7 +12090,7 @@ private ASTNode[] parseBodyDeclarations(char[] source, int offset, int length, C
 	try {
 		this.diet = true;
 		this.dietInt = 0;
-		this.tolerateDefaultClassMethods = this.parsingJava8Plus;
+		this.tolerateDefaultClassMethods = true;
 		parse();
 	} catch (AbortCompilation ex) {
 		this.lastAct = ERROR_ACTION;
@@ -13158,24 +12105,19 @@ private ASTNode[] parseBodyDeclarations(char[] source, int offset, int length, C
 		if (!this.options.performMethodsFullRecovery && !this.options.performStatementsRecovery) {
 			return null;
 		}
-		// collect all body declaration inside the compilation unit except the default constructor and implicit  methods and fields for records
+		// collect all body declaration inside the compilation unit except the default constructor
 		final List bodyDeclarations = new ArrayList();
-		unit.ignoreFurtherInvestigation = false;
-		Predicate<MethodDeclaration> methodPred = classRecordType == TYPE_CLASS ?
-				mD -> !mD.isDefaultConstructor() : mD -> (mD.bits & ASTNode.IsImplicit) == 0;
-		Consumer<FieldDeclaration> fieldAction = classRecordType == TYPE_CLASS ?
-				fD -> bodyDeclarations.add(fD) : fD -> { if ((fD.bits & ASTNode.IsImplicit) == 0 ) bodyDeclarations.add(fD);} ;
 		ASTVisitor visitor = new ASTVisitor() {
 			@Override
 			public boolean visit(MethodDeclaration methodDeclaration, ClassScope scope) {
-				if (methodPred.test(methodDeclaration)) {
+				if (!methodDeclaration.isDefaultConstructor()) {
 					bodyDeclarations.add(methodDeclaration);
 				}
 				return false;
 			}
 			@Override
 			public boolean visit(FieldDeclaration fieldDeclaration, MethodScope scope) {
-				fieldAction.accept(fieldDeclaration);
+				bodyDeclarations.add(fieldDeclaration);
 				return false;
 			}
 			@Override
@@ -13184,6 +12126,7 @@ private ASTNode[] parseBodyDeclarations(char[] source, int offset, int length, C
 				return false;
 			}
 		};
+		unit.ignoreFurtherInvestigation = false;
 		unit.traverse(visitor, unit.scope);
 		unit.ignoreFurtherInvestigation = true;
 		result = (ASTNode[]) bodyDeclarations.toArray(new ASTNode[bodyDeclarations.size()]);
@@ -13244,7 +12187,7 @@ private ASTNode[] parseBodyDeclarations(char[] source, int offset, int length, C
 
 public Expression parseLambdaExpression(char[] source, int offset, int length, CompilationUnitDeclaration unit, boolean recordLineSeparators) {
 	this.haltOnSyntaxError = true; // unexposed/unshared object, no threading concerns.
-	this.reparsingLambdaExpression = true;
+	this.reparsingFunctionalExpression = true;
 	return parseExpression(source, offset, length, unit, recordLineSeparators);
 }
 
@@ -13271,14 +12214,11 @@ public char[][] parsePackageDeclaration(char[] source, CompilationResult result)
 	return this.compilationUnit.currentPackage == null ? null : this.compilationUnit.currentPackage.getImportName();
 
 }
+public Expression parseReferenceExpression(char[] source, int offset, int length, CompilationUnitDeclaration unit, boolean recordLineSeparators) {
+	this.reparsingFunctionalExpression = true;
+	return parseExpression(source, offset, length, unit, recordLineSeparators);
+}
 public Expression parseExpression(char[] source, int offset, int length, CompilationUnitDeclaration unit, boolean recordLineSeparators) {
-	return parseExpression(source, offset, length, unit, recordLineSeparators, false);
-}
-
-protected Expression parseEmbeddedExpression(Parser parser, char[] source, int offset, int length, CompilationUnitDeclaration unit, boolean recordLineSeparators) {
-	return parser.parseExpression(source, offset, length, unit, recordLineSeparators, true);
-}
-private Expression parseExpression(char[] source, int offset, int length, CompilationUnitDeclaration unit, boolean recordLineSeparators, boolean embeddedExpression) {
 
 	initialize();
 	goForExpression(recordLineSeparators);
@@ -13290,20 +12230,6 @@ private Expression parseExpression(char[] source, int offset, int length, Compil
 	this.scanner.setSource(source);
 	this.scanner.resetTo(offset, offset + length - 1);
 	try {
-		if (embeddedExpression) {
-			this.haltOnSyntaxError = true;
-			int nextToken;
-			try {
-				nextToken = this.scanner.getNextToken();
-			} catch(InvalidInputException iie) {
-				return null;
-			}
-			if (nextToken == TokenNameEOF) {
-				return new NullLiteral(offset, offset + length - 1);
-			} else {
-				this.scanner.resetTo(offset, offset + length - 1);
-			}
-		}
 		parse();
 	} catch (AbortCompilation ex) {
 		this.lastAct = ERROR_ACTION;
@@ -13443,13 +12369,8 @@ protected void pushIdentifier(char [] identifier, long position) {
 			stackLength);
 	}
 	this.identifierLengthStack[this.identifierLengthPtr] = 1;
-	if (this.parsingJava8Plus && !JavaFeature.UNNAMMED_PATTERNS_AND_VARS.isSupported(this.options) && identifier.length == 1 && identifier[0] == '_' && !this.processingLambdaParameterList) {
-		if (this.parsingJava22Plus) {
-			problemReporter().validateJavaFeatureSupport(JavaFeature.UNNAMMED_PATTERNS_AND_VARS, (int) (position >>> 32), (int) position);
-		} else {
-			problemReporter().illegalUseOfUnderscoreAsAnIdentifier((int) (position >>> 32), (int) position, this.parsingJava9Plus, false);
-		}
-	}
+	if (!JavaFeature.UNNAMMED_PATTERNS_AND_VARS.isSupported(this.options) && identifier.length == 1 && identifier[0] == '_' && !this.processingLambdaParameterList)
+		problemReporter().illegalUseOfUnderscoreAsAnIdentifier((int) (position >>> 32), (int) position, isParsingJava9Plus(), false);
 }
 protected void pushIdentifier() {
 	/*push the consumeToken on the identifier stack.
@@ -13910,7 +12831,7 @@ public void recoveryTokenCheck() {
 	this.ignoreNextOpeningBrace = false;
 }
 // A P I
-protected void reportSyntaxErrors(boolean isDietParse, int oldFirstToken) {
+protected void reportSyntaxErrors(boolean isDietParse, TerminalToken oldFirstToken) {
 	if(this.referenceContext instanceof MethodDeclaration methodDeclaration) {
 		if((methodDeclaration.bits & ASTNode.ErrorInSignature) != 0){
 			return;
@@ -14005,15 +12926,12 @@ protected void resetStacks() {
 	this.realBlockStack[this.realBlockPtr = 0] = 0;
 	this.recoveredStaticInitializerStart = 0;
 	this.listLength = 0;
+	this.parsingRecordComponents = false;
 	this.listTypeParameterLength = 0;
 
 	this.genericsIdentifiersLengthPtr = -1;
 	this.genericsLengthPtr = -1;
 	this.genericsPtr = -1;
-	this.valueLambdaNestDepth = -1;
-	this.recordNestedMethodLevels = new HashMap<>();
-	this.recordPatternSwitches = new HashMap<>();
-	this.recordNullSwitches = new HashMap<>();
 }
 /*
  * Reset context so as to resume to regular parse loop
@@ -14096,10 +13014,6 @@ protected int resumeOnSyntaxError() {
 	if (this.lastPosistion < this.scanner.currentPosition) {
 		this.lastPosistion = this.scanner.currentPosition;
 		this.scanner.lastPosition = this.scanner.currentPosition;
-		if (this.scanner.startPosition <= this.scanner.caseStartPosition) {
-			this.scanner.caseStartPosition = -1;
-		}
-
 	}
 
 	/* attempt to reset state in order to resume to parse loop */
@@ -14238,7 +13152,6 @@ public void copyState(Parser from) {
 	this.nestedType = parser.nestedType;
 	this.switchNestingLevel = parser.switchNestingLevel;
 	this.realBlockPtr = parser.realBlockPtr;
-	this.valueLambdaNestDepth = parser.valueLambdaNestDepth;
 
 	// Stacks.
 
@@ -14259,7 +13172,6 @@ public void copyState(Parser from) {
 	System.arraycopy(parser.intStack, 0, this.intStack = new int [length = parser.intStack.length], 0, length);
 	System.arraycopy(parser.nestedMethod, 0, this.nestedMethod = new int [length = parser.nestedMethod.length], 0, length);
 	System.arraycopy(parser.realBlockStack, 0, this.realBlockStack = new int [length = parser.realBlockStack.length], 0, length);
-	System.arraycopy(parser.stateStackLengthStack, 0, this.stateStackLengthStack = new int [length = parser.stateStackLengthStack.length], 0, length);
 	System.arraycopy(parser.variablesCounter, 0, this.variablesCounter = new int [length = parser.variablesCounter.length], 0, length);
 	System.arraycopy(parser.stack, 0, this.stack = new int [length = parser.stack.length], 0, length);
 	System.arraycopy(parser.stack, 0, this.stack = new int [length = parser.stack.length], 0, length);
@@ -14268,6 +13180,7 @@ public void copyState(Parser from) {
 	// Loose variables.
 
 	this.listLength = parser.listLength;
+	this.parsingRecordComponents = parser.parsingRecordComponents;
 	this.listTypeParameterLength = parser.listTypeParameterLength;
 	this.dimensions = parser.dimensions;
 	this.recoveredStaticInitializerStart = parser.recoveredStaticInitializerStart;
@@ -14280,7 +13193,7 @@ public void copyState(Parser from) {
 public int automatonState() {
 	return this.stack[this.stateStackTop];
 }
-public boolean automatonWillShift(int token, int lastAction) {
+public boolean automatonWillShift(TerminalToken token, int lastAction) {
 	if (lastAction == ERROR_ACTION) {
 		return false;
 	}
@@ -14305,7 +13218,7 @@ public boolean automatonWillShift(int token, int lastAction) {
 		}
 		highWaterMark = ++stackTop;
 		stackTopState = lastAction; // "push"
-		lastAction = tAction(lastAction, token); // can be looked up from a precomputed cache.
+		lastAction = tAction(lastAction, token.tokenNumber()); // can be looked up from a precomputed cache.
 		if (lastAction <= NUM_RULES) {
 			stackTop --;
 		    lastAction += ERROR_ACTION;
@@ -14317,18 +13230,39 @@ public boolean automatonWillShift(int token, int lastAction) {
 }
 
 @Override
-public boolean automatonWillShift(int token) {
+public boolean automatonWillShift(TerminalToken token) {
 	return automatonWillShift(token, this.unstackedAct);
 }
 
 @Override
 public boolean isParsingJava14() {
-	return this.parsingJava14Plus;
+	return isParsingJava14Plus();
 }
 @Override
 public boolean isParsingModuleDeclaration() {
 	// It can be a null in case of a Vanguard parser, which means no module to be dealt with.
-	return (this.parsingJava9Plus && this.compilationUnit != null && this.compilationUnit.isModuleInfo());
+	return (isParsingJava9Plus() && this.compilationUnit != null && this.compilationUnit.isModuleInfo());
+}
+
+protected boolean isParsingJava9Plus() {
+	return this.options != null && this.options.sourceLevel >= ClassFileConstants.JDK9;
+}
+
+protected boolean isParsingJava10Plus() {
+	return this.options != null && this.options.sourceLevel >= ClassFileConstants.JDK10;
+}
+
+protected boolean isParsingJava14Plus() {
+	return this.options != null && this.options.sourceLevel >= ClassFileConstants.JDK14;
+}
+
+protected boolean isParsingJava17Plus() {
+	return this.options != null && this.options.sourceLevel >= ClassFileConstants.JDK17;
+}
+
+protected boolean isPreviewEnabled() {
+	return this.options != null && this.options.sourceLevel == ClassFileConstants.getLatestJDKLevel()
+			&& this.options.enablePreviewFeatures;
 }
 }
 

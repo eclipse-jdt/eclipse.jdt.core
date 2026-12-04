@@ -17,8 +17,6 @@
  */
 package org.eclipse.jdt.core.tests.compiler.regression;
 
-import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
-
 import junit.framework.Test;
 
 @SuppressWarnings({ "rawtypes" })
@@ -180,7 +178,7 @@ public void test0600_reflection() {
 			"  }\n" +
 			"}\n"},
 		"",
-		this.complianceLevel <= ClassFileConstants.JDK1_5 ? "SUCCESS\n" + "FAILURE: IllegalAccessException" : "SUCCESS\n" + "SUCCESS",
+		"SUCCESS\n" + "SUCCESS",
 		"",
 		JavacTestOptions.EclipseJustification.EclipseBug126712
 	);
@@ -503,9 +501,7 @@ public void test1004_partial_rebuild() {
 		},
 		"X.field-X.staticField-X.method()-X.staticMethod()-");
 	String expectedOutput =
-		this.complianceLevel == ClassFileConstants.JDK1_3 ?
-			"X.field-X.staticField-Y.method()-X.staticMethod()-" :
-			"Y.field-Y.staticField-Y.method()-Y.staticMethod()-";
+		"Y.field-Y.staticField-Y.method()-Y.staticMethod()-";
 	this.runConformTest(
 		new String[] {
 			"p1/Y.java",

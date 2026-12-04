@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2004, 2022 IBM Corporation and others.
+ * Copyright (c) 2004, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -17,14 +17,13 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
-
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.core.compiler.InvalidInputException;
-import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
+import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.parser.AbstractCommentParser;
 import org.eclipse.jdt.internal.compiler.parser.Scanner;
 import org.eclipse.jdt.internal.compiler.parser.ScannerHelper;
-import org.eclipse.jdt.internal.compiler.parser.TerminalTokens;
+import org.eclipse.jdt.internal.compiler.parser.TerminalToken;
 
 /**
  * Internal parser used for decoding doc comments.
@@ -41,17 +40,7 @@ class DocCommentParser extends AbstractCommentParser {
 		super(null);
 		this.ast = ast;
 		this.scanner = scanner;
-		switch(this.ast.apiLevel()) {
-			case AST.JLS2_INTERNAL :
-				this.sourceLevel = ClassFileConstants.JDK1_3;
-				break;
-			case AST.JLS3_INTERNAL:
-				this.sourceLevel = ClassFileConstants.JDK1_5;
-				break;
-			default:
-				// AST.JLS4 for now
-				this.sourceLevel = ClassFileConstants.JDK1_7;
-		}
+		this.sourceLevel = CompilerOptions.getFirstSupportedJdkLevel();
 		this.checkDocComment = check;
 		this.kind = DOM_PARSER | TEXT_PARSE;
 	}
@@ -80,6 +69,9 @@ class DocCommentParser extends AbstractCommentParser {
 			commentParse();
 		}
 		this.docComment.setSourceRange(start, length);
+		if (this.ast.apiLevel >= AST.JLS23_INTERNAL) {
+			this.docComment.setMarkdown(this.markdown);
+		}
 		if (this.ast.apiLevel == AST.JLS2_INTERNAL) {
 			setComment(start, length);  // backward compatibility
 		}
@@ -259,6 +251,7 @@ class DocCommentParser extends AbstractCommentParser {
 		}
 		tagElement.setSourceRange(start, this.tagSourceEnd-start+1);
 		this.scanner.resetTo(position, this.javadocEnd);
+		this.markdownHelper.resetLineStart();
 	}
 
 	@Override
@@ -528,14 +521,20 @@ class DocCommentParser extends AbstractCommentParser {
 		}
 	}
 
+	@Override
+	protected void setSnippetInnerTagRange(Object tag, int start, int end) {
+		if (tag instanceof TagElement tagElement) {
+			tagElement.setSourceRange(start, end - start);
+		}
+	}
 
 	@Override
-	protected Object createTypeReference(int primitiveToken, boolean canBeModule) {
+	protected Object createTypeReference(TerminalToken primitiveToken, boolean canBeModule) {
 		return createTypeReference(primitiveToken);
 	}
 
 	@Override
-	protected Object createTypeReference(int primitiveToken) {
+	protected Object createTypeReference(TerminalToken primitiveToken) {
 		int size = this.identifierLengthStack[this.identifierLengthPtr];
 		String[] identifiers = new String[size];
 		int pos = this.identifierPtr - size + 1;
@@ -543,35 +542,35 @@ class DocCommentParser extends AbstractCommentParser {
 			identifiers[i] = new String(this.identifierStack[pos+i]);
 		}
 		ASTNode typeRef = null;
-		if (primitiveToken == -1) {
+		if (primitiveToken == TerminalToken.TokenNameInvalid) {
 			typeRef = this.ast.internalNewName(identifiers);
 		} else {
 			switch (primitiveToken) {
-				case TerminalTokens.TokenNamevoid :
+				case TokenNamevoid :
 					typeRef = this.ast.newPrimitiveType(PrimitiveType.VOID);
 					break;
-				case TerminalTokens.TokenNameboolean :
+				case TokenNameboolean :
 					typeRef = this.ast.newPrimitiveType(PrimitiveType.BOOLEAN);
 					break;
-				case TerminalTokens.TokenNamebyte :
+				case TokenNamebyte :
 					typeRef = this.ast.newPrimitiveType(PrimitiveType.BYTE);
 					break;
-				case TerminalTokens.TokenNamechar :
+				case TokenNamechar :
 					typeRef = this.ast.newPrimitiveType(PrimitiveType.CHAR);
 					break;
-				case TerminalTokens.TokenNamedouble :
+				case TokenNamedouble :
 					typeRef = this.ast.newPrimitiveType(PrimitiveType.DOUBLE);
 					break;
-				case TerminalTokens.TokenNamefloat :
+				case TokenNamefloat :
 					typeRef = this.ast.newPrimitiveType(PrimitiveType.FLOAT);
 					break;
-				case TerminalTokens.TokenNameint :
+				case TokenNameint :
 					typeRef = this.ast.newPrimitiveType(PrimitiveType.INT);
 					break;
-				case TerminalTokens.TokenNamelong :
+				case TokenNamelong :
 					typeRef = this.ast.newPrimitiveType(PrimitiveType.LONG);
 					break;
-				case TerminalTokens.TokenNameshort :
+				case TokenNameshort :
 					typeRef = this.ast.newPrimitiveType(PrimitiveType.SHORT);
 					break;
 				default:
@@ -644,7 +643,7 @@ class DocCommentParser extends AbstractCommentParser {
 	}
 
 	@Override
-	protected Object createModuleTypeReference(int primitiveToken, int  moduleRefTokenCount) {
+	protected Object createModuleTypeReference(TerminalToken primitiveToken, int  moduleRefTokenCount) {
 		int size = this.identifierLengthStack[this.identifierLengthPtr];
 		ModuleQualifiedName moduleRef= null;
 		Name typeRef= null;
@@ -665,7 +664,7 @@ class DocCommentParser extends AbstractCommentParser {
 			moduleRef= createModuleReference(moduleRefTokenCount);
 			pos = this.identifierPtr+moduleRefTokenCount - size + 1;
 
-			if (primitiveToken == -1) {
+			if (primitiveToken == TerminalToken.TokenNameInvalid) {
 				typeRef = this.ast.internalNewName(identifiers);
 				// Update ref for whole name
 				int start = (int) (this.identifierPositionStack[pos] >>> 32);
@@ -719,11 +718,117 @@ class DocCommentParser extends AbstractCommentParser {
 	}
 
 	@Override
+	protected boolean parseMarkdownLinks(int previousPosition) throws InvalidInputException {
+		boolean valid = false;
+		// The markdown links can come in single [] or pair of [] with no space between them
+		// We are here after we have seen [
+		// Look for closing ] and then an option [
+		// immediately without any other characters, including whitespace
+		// If there are two [], then the first one becomes the link text
+		// and the second one is the reference
+		// in case of just one [], then that is the reference
+		int start = this.index;
+		char currentChar = readChar();
+		int tStart = previousPosition;
+		int tEnd = -1;
+		loop: while (this.index < this.scanner.eofPosition) {
+			switch(currentChar) {
+				case '\\':
+					char c = peekChar();
+					if (c == '[' || c == ']') {
+						readChar();
+					}
+					break;
+				case ')':
+					if (peekChar() == '\n' || peekChar() == ' ') {
+						valid = parseMarkdownLinkTags(true, start, previousPosition, tStart, tEnd);
+						break loop;
+					}
+					break;
+				case ']':
+					if ((peekChar() == '[' ) || peekChar() == '(') {
+						tStart = start;
+						tEnd = this.index - 1;
+						currentChar = readChar();
+						start = this.index;
+					} else if (peekChar() != ']') {
+						valid = parseMarkdownLinkTags(false, start, previousPosition, tStart, tEnd);
+						break loop;
+					}
+					break;
+				case '\r':
+				case '\n':
+					return false;
+				default:
+					break;
+			}
+			currentChar = readChar();
+		}
+		this.markdownHelper.resetLineStart();
+		return valid;
+	}
+
+	private boolean parseMarkdownLinkTags(boolean refFlag, int start, int previousPosition, int tStart, int tEnd ) throws InvalidInputException {
+		boolean valid = false;
+		int eofBkup = this.scanner.eofPosition;
+		this.scanner.eofPosition = this.index - 1;
+		this.scanner.resetTo(start, this.javadocEnd);
+		boolean oldInlineTagStarted= this.inlineTagStarted;
+		int oldInlineTagStart= this.inlineTagStart;
+		this.inlineTagStarted = true;
+		this.inlineTagStart = previousPosition;
+		this.tagValue = TAG_LINK_VALUE;
+		this.parsingMarkdownLink = true;
+		int indexBkup = this.index;
+		if (refFlag)
+			valid = parseURLReference(this.scanner.startPosition - 1, false);
+		else
+			valid = parseReference(true);
+
+		// Reset flag immediately after parsing is complete to prevent state leakage to the rest of the comment
+		this.parsingMarkdownLink = false;
+		this.index = indexBkup;
+		// This creates a two level structure. The @link tag is added to
+		// another tag element, which gets added to the astStack
+		// Both tag elements must get the same source range.
+		TagElement previousTag = (TagElement) this.astStack[this.astPtr];
+		int parentStart = previousTag.getStartPosition();
+		previousTag.setSourceRange(parentStart, this.index - parentStart);
+		List fragments = previousTag.fragments();
+		int size = fragments.size();
+		if (size == 0) {
+			// no existing fragment => just add the element
+			TagElement inlineTag = this.ast.newTagElement();
+			fragments.add(inlineTag);
+			previousTag = inlineTag;
+		} else {
+			// If last fragment is a tag, then use it as previous tag
+			ASTNode lastFragment = (ASTNode) fragments.get(size-1);
+			if (lastFragment.getNodeType() == ASTNode.TAG_ELEMENT) {
+				lastFragment.setSourceRange(lastFragment.getStartPosition(), this.index - previousPosition);
+				previousTag = (TagElement) lastFragment;
+			}
+		}
+		if (tEnd != -1) {
+			TextElement text = this.ast.newTextElement();
+			text.setText(new String( this.source, tStart, tEnd-tStart));
+			text.setSourceRange(tStart, tEnd-tStart);
+			previousTag.fragments().add(0, text);
+		}
+		this.tagValue = NO_TAG_VALUE;
+		this.inlineTagStarted = oldInlineTagStarted;
+		this.inlineTagStart = oldInlineTagStarted ? oldInlineTagStart : -1;
+		this.scanner.eofPosition = eofBkup;
+		return valid;
+	}
+
+	@Override
 	protected boolean parseTag(int previousPosition) throws InvalidInputException {
+		this.markdownHelper.resetLineStart();
 
 		// Read tag name
 		int currentPosition = this.index;
-		int token = readTokenAndConsume();
+		TerminalToken token = readTokenAndConsume();
 		char[] tagName = CharOperation.NO_CHAR;
 		if (currentPosition == this.scanner.startPosition) {
 			this.tagSourceStart = this.scanner.getCurrentTokenStartPosition();
@@ -736,7 +841,7 @@ class DocCommentParser extends AbstractCommentParser {
 		// Try to get tag name other than java identifier
 		// (see bug https://bugs.eclipse.org/bugs/show_bug.cgi?id=51660)
 		if (this.scanner.currentCharacter != ' ' && !ScannerHelper.isWhitespace(this.scanner.currentCharacter)) {
-			tagNameToken: while (token != TerminalTokens.TokenNameEOF && this.index < this.scanner.eofPosition) {
+			tagNameToken: while (token != TerminalToken.TokenNameEOF && this.index < this.scanner.eofPosition) {
 				int length = tagName.length;
 				// !, ", #, %, &, ', -, :, <, >, * chars and spaces are not allowed in tag names
 				switch (this.scanner.currentCharacter) {
@@ -785,7 +890,7 @@ class DocCommentParser extends AbstractCommentParser {
 		this.tagValue = NO_TAG_VALUE;
 		boolean valid = true;
 		switch (token) {
-			case TerminalTokens.TokenNameIdentifier :
+			case TokenNameIdentifier :
 				switch (tagName[0]) {
 					case 'c':
 						if (length == TAG_CATEGORY_LENGTH && CharOperation.equals(TAG_CATEGORY, tagName)) {
@@ -854,7 +959,7 @@ class DocCommentParser extends AbstractCommentParser {
 								valid = false;
 							} else {
 								this.tagValue = TAG_SNIPPET_VALUE;
-								valid = parseSnippet();
+								valid = this.markdown ? parseSnippetForMarkdown() : parseSnippet();
 							}
 						} else {
 							this.tagValue = TAG_OTHERS_VALUE;
@@ -884,7 +989,7 @@ class DocCommentParser extends AbstractCommentParser {
 						}
 					break;
 					case 'v':
-						if (this.sourceLevel >= ClassFileConstants.JDK1_5 && length == TAG_VALUE_LENGTH && CharOperation.equals(TAG_VALUE, tagName)) {
+						if (length == TAG_VALUE_LENGTH && CharOperation.equals(TAG_VALUE, tagName)) {
 							this.tagValue = TAG_VALUE_VALUE;
 							if (this.inlineTagStarted) {
 								valid = parseReference();
@@ -901,67 +1006,69 @@ class DocCommentParser extends AbstractCommentParser {
 						createTag();
 				}
 				break;
-			case TerminalTokens.TokenNamereturn :
+			case TokenNamereturn :
 				this.tagValue = TAG_RETURN_VALUE;
 				valid = parseReturn();
 				break;
-			case TerminalTokens.TokenNamethrows :
+			case TokenNamethrows :
 				this.tagValue = TAG_THROWS_VALUE;
 				valid = parseThrows();
 				break;
-			case TerminalTokens.TokenNameabstract:
-			case TerminalTokens.TokenNameassert:
-			case TerminalTokens.TokenNameboolean:
-			case TerminalTokens.TokenNamebreak:
-			case TerminalTokens.TokenNamebyte:
-			case TerminalTokens.TokenNamecase:
-			case TerminalTokens.TokenNamecatch:
-			case TerminalTokens.TokenNamechar:
-			case TerminalTokens.TokenNameclass:
-			case TerminalTokens.TokenNamecontinue:
-			case TerminalTokens.TokenNamedefault:
-			case TerminalTokens.TokenNamedo:
-			case TerminalTokens.TokenNamedouble:
-			case TerminalTokens.TokenNameelse:
-			case TerminalTokens.TokenNameextends:
-			case TerminalTokens.TokenNamefalse:
-			case TerminalTokens.TokenNamefinal:
-			case TerminalTokens.TokenNamefinally:
-			case TerminalTokens.TokenNamefloat:
-			case TerminalTokens.TokenNamefor:
-			case TerminalTokens.TokenNameif:
-			case TerminalTokens.TokenNameimplements:
-			case TerminalTokens.TokenNameimport:
-			case TerminalTokens.TokenNameinstanceof:
-			case TerminalTokens.TokenNameint:
-			case TerminalTokens.TokenNameinterface:
-			case TerminalTokens.TokenNamelong:
-			case TerminalTokens.TokenNamenative:
-			case TerminalTokens.TokenNamenew:
-			case TerminalTokens.TokenNamenull:
-			case TerminalTokens.TokenNamepackage:
-			case TerminalTokens.TokenNameprivate:
-			case TerminalTokens.TokenNameprotected:
-			case TerminalTokens.TokenNamepublic:
-			case TerminalTokens.TokenNameshort:
-			case TerminalTokens.TokenNamestatic:
-			case TerminalTokens.TokenNamestrictfp:
-			case TerminalTokens.TokenNamesuper:
-			case TerminalTokens.TokenNameswitch:
-			case TerminalTokens.TokenNamesynchronized:
-			case TerminalTokens.TokenNamethis:
-			case TerminalTokens.TokenNamethrow:
-			case TerminalTokens.TokenNametransient:
-			case TerminalTokens.TokenNametrue:
-			case TerminalTokens.TokenNametry:
-			case TerminalTokens.TokenNamevoid:
-			case TerminalTokens.TokenNamevolatile:
-			case TerminalTokens.TokenNamewhile:
-			case TerminalTokens.TokenNameenum :
-			case TerminalTokens.TokenNameconst :
-			case TerminalTokens.TokenNamegoto :
+			case TokenNameabstract:
+			case TokenNameassert:
+			case TokenNameboolean:
+			case TokenNamebreak:
+			case TokenNamebyte:
+			case TokenNamecase:
+			case TokenNamecatch:
+			case TokenNamechar:
+			case TokenNameclass:
+			case TokenNamecontinue:
+			case TokenNamedefault:
+			case TokenNamedo:
+			case TokenNamedouble:
+			case TokenNameelse:
+			case TokenNameextends:
+			case TokenNamefalse:
+			case TokenNamefinal:
+			case TokenNamefinally:
+			case TokenNamefloat:
+			case TokenNamefor:
+			case TokenNameif:
+			case TokenNameimplements:
+			case TokenNameimport:
+			case TokenNameinstanceof:
+			case TokenNameint:
+			case TokenNameinterface:
+			case TokenNamelong:
+			case TokenNamenative:
+			case TokenNamenew:
+			case TokenNamenull:
+			case TokenNamepackage:
+			case TokenNameprivate:
+			case TokenNameprotected:
+			case TokenNamepublic:
+			case TokenNameshort:
+			case TokenNamestatic:
+			case TokenNamestrictfp:
+			case TokenNamesuper:
+			case TokenNameswitch:
+			case TokenNamesynchronized:
+			case TokenNamethis:
+			case TokenNamethrow:
+			case TokenNametransient:
+			case TokenNametrue:
+			case TokenNametry:
+			case TokenNamevoid:
+			case TokenNamevolatile:
+			case TokenNamewhile:
+			case TokenNameenum :
+			case TokenNameconst :
+			case TokenNamegoto :
 				this.tagValue = TAG_OTHERS_VALUE;
 				createTag();
+				break;
+			default:
 				break;
 		}
 		this.textStart = this.index;
@@ -1010,7 +1117,7 @@ class DocCommentParser extends AbstractCommentParser {
 		TagElement seeTag = this.ast.newTagElement();
 		ASTNode node = (ASTNode) statement;
 		seeTag.fragments().add(node);
-		int end = node.getStartPosition()+node.getLength()-1;
+		int end = node.getStartPosition()+node.getLength();
 		if (this.inlineTagStarted) {
 			seeTag.setSourceRange(this.inlineTagStart, end-this.inlineTagStart+1);
 			switch (this.tagValue) {
@@ -1033,11 +1140,19 @@ class DocCommentParser extends AbstractCommentParser {
 				previousTag = (TagElement) this.astStack[this.astPtr];
 				previousStart = previousTag.getStartPosition();
 			}
+			if (previousTag.fragments.size() > 0 && this.tagValue == TAG_LINK_VALUE) {
+				ASTNode lastNode= (ASTNode)previousTag.fragments.get(previousTag.fragments.size() - 1);
+				if (lastNode instanceof TagElement lastTag && lastTag.getTagName().equals(TagElement.TAG_RETURN)) {
+					previousTag= lastTag;
+					previousStart= lastTag.getStartPosition();
+
+				}
+			}
 			previousTag.fragments().add(seeTag);
 			previousTag.setSourceRange(previousStart, end-previousStart+1);
 		} else {
 			seeTag.setTagName(TagElement.TAG_SEE);
-			seeTag.setSourceRange(this.tagSourceStart, end-this.tagSourceStart+1);
+			seeTag.setSourceRange(this.tagSourceStart, end-this.tagSourceStart);
 			pushOnAstStack(seeTag, true);
 		}
 		return true;
@@ -1045,6 +1160,7 @@ class DocCommentParser extends AbstractCommentParser {
 
 	@Override
 	protected void pushText(int start, int end) {
+		start = this.markdownHelper.getTextStart(start);
 
 		// Create text element
 		TextElement text = this.ast.newTextElement();
@@ -1080,6 +1196,15 @@ class DocCommentParser extends AbstractCommentParser {
 					previousStart = previousTag.getStartPosition();
 				}
 			}
+		} else {
+			if (TagElement.TAG_RETURN.equals(previousTag.getTagName())
+					&& this.source[previousStart] == '{') {
+				// previous tag is a completed inline return tag so don't add text to it
+				previousTag = this.ast.newTagElement();
+				previousTag.setSourceRange(start, end-start);
+				previousStart= start;
+				pushOnAstStack(previousTag, true);
+			}
 		}
 
 		// Add the text
@@ -1090,12 +1215,16 @@ class DocCommentParser extends AbstractCommentParser {
 
 	@Override
 	protected void pushSnippetText(char[] text, int start, int end, boolean addNewLine, Object snippetTag) {
-		pushSnippetText(text, start, end, addNewLine, snippetTag, false);
+		pushSnippetText(text, start, end, addNewLine, snippetTag, false, this.markdown);
 	}
 
 	private void pushSnippetText(char[] text, int start, int end, boolean addNewLine, Object snippetTag, boolean isExternalSnippet) {
+		pushSnippetText(text, start, end, addNewLine, snippetTag, isExternalSnippet, false);
+	}
+
+	private void pushSnippetText(char[] text, int start, int end, boolean addNewLine, Object snippetTag, boolean isExternalSnippet, boolean isMarkdown) {
 		// Create text element
-		String textToBeAdded= new String( text, start, end-start);
+		String textToBeAdded= new String( text, start, end-start).stripTrailing();
 		AbstractTextElement textElem= null;
 		if (isExternalSnippet && textToBeAdded.indexOf("*/") > 0) { //$NON-NLS-1$
 			textElem = this.ast.newJavaDocTextElement();
@@ -1109,7 +1238,7 @@ class DocCommentParser extends AbstractCommentParser {
 			if (addNewLine) {
 				textToBeAdded += System.lineSeparator();
 			}
-		} else if (isExternalSnippet){
+		} else if (isExternalSnippet || isMarkdown) {
 			if (addNewLine) {
 				textToBeAdded += System.lineSeparator();
 			}

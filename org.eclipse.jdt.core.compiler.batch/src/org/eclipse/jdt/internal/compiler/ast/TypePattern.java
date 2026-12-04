@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2021, 2023 IBM Corporation and others.
+ * Copyright (c) 2021, 2024 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -18,17 +18,12 @@ import org.eclipse.jdt.internal.compiler.codegen.BranchLabel;
 import org.eclipse.jdt.internal.compiler.codegen.CodeStream;
 import org.eclipse.jdt.internal.compiler.flow.FlowContext;
 import org.eclipse.jdt.internal.compiler.flow.FlowInfo;
-import org.eclipse.jdt.internal.compiler.lookup.Binding;
-import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
-import org.eclipse.jdt.internal.compiler.lookup.ExtraCompilerModifiers;
-import org.eclipse.jdt.internal.compiler.lookup.LocalVariableBinding;
-import org.eclipse.jdt.internal.compiler.lookup.RecordComponentBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ReferenceBinding;
-import org.eclipse.jdt.internal.compiler.lookup.TagBits;
-import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.TypeVariableBinding;
+import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
+import org.eclipse.jdt.internal.compiler.impl.Constant;
+import org.eclipse.jdt.internal.compiler.impl.JavaFeature;
+import org.eclipse.jdt.internal.compiler.lookup.*;
 
-public class TypePattern extends Pattern {
+public class TypePattern extends Pattern implements IGenerateTypeCheck {
 
 	public LocalDeclaration local;
 
@@ -74,23 +69,14 @@ public class TypePattern extends Pattern {
 			return patternInfo; // exclude anonymous blokes from flow analysis.
 
 		patternInfo.markAsDefinitelyAssigned(this.local.binding);
-		if (!this.isTotalTypeNode) {
-			// non-total type patterns create a nonnull local:
-			patternInfo.markAsDefinitelyNonNull(this.local.binding);
-		} else {
-			// total type patterns inherit the nullness of the value being switched over, unless ...
-			if (flowContext.associatedNode instanceof SwitchStatement swStmt) {
-				int nullStatus = swStmt.containsNull
-						? FlowInfo.NON_NULL // ... null is handled in a separate case
-						: swStmt.expression.nullStatus(patternInfo, flowContext);
-				patternInfo.markNullStatus(this.local.binding, nullStatus);
-			}
-		}
+		if (this.getEnclosingPattern() == null)
+			patternInfo.markAsDefinitelyNonNull(this.local.binding); // can't say the same for members of a record being deconstructed.
 		return patternInfo;
 	}
 
 	@Override
 	public void generateCode(BlockScope currentScope, CodeStream codeStream, BranchLabel patternMatchLabel, BranchLabel matchFailLabel) {
+		generateTestingConversion(currentScope, codeStream);
 		if (isUnnamed()) {
 			if (this.getEnclosingPattern() == null || this.isTotalTypeNode) {
 				switch (this.local.binding.type.id) {
@@ -103,29 +89,127 @@ public class TypePattern extends Pattern {
 				}
 			} // else we don't value on stack.
 		} else {
+
 			if (!this.isTotalTypeNode) {
-				codeStream.checkcast(this.local.binding.type);
+				boolean checkCast = TypeBinding.notEquals(this.local.binding.type, this.outerExpressionType) &&
+											(JavaFeature.PRIMITIVES_IN_PATTERNS.isSupported(currentScope.compilerOptions()) ? !this.local.binding.type.isBaseType() : true);
+				if (checkCast)
+					codeStream.checkcast(this.local.binding.type);
 			}
 			this.local.generateCode(currentScope, codeStream);
 		}
 	}
 
+	public void generateTypeCheck(BlockScope scope, CodeStream codeStream) {
+		generateTypeCheck(this.outerExpressionType, getType(), scope, codeStream,
+				findPrimitiveConversionRoute(this.resolvedType, this.accessorMethod.returnType, scope));
+	}
+
 	@Override
-	public boolean dominates(Pattern p) {
+	public void setPatternIsTotalType() {
+		this.isTotalTypeNode = true;
+	}
+
+	public void generateTestingConversion(BlockScope scope, CodeStream codeStream) {
+		TypeBinding provided = this.outerExpressionType;
+		TypeBinding expected = this.resolvedType;
+		PrimitiveConversionRoute route = findPrimitiveConversionRoute(expected, provided, scope);
+		switch (route) {
+			case IDENTITY_CONVERSION:
+				// Do nothing
+				break;
+			case WIDENING_PRIMITIVE_CONVERSION:
+			case NARROWING_PRIMITVE_CONVERSION:
+			case WIDENING_AND_NARROWING_PRIMITIVE_CONVERSION:
+				this.computeConversion(scope, expected, provided);
+				codeStream.generateImplicitConversion(this.implicitConversion);
+				break;
+			case BOXING_CONVERSION:
+			case BOXING_CONVERSION_AND_WIDENING_REFERENCE_CONVERSION: // widening needs no conversion :)
+				codeStream.generateBoxingConversion(provided.id);
+				break;
+			case WIDENING_REFERENCE_AND_UNBOXING_COVERSION:
+				codeStream.generateUnboxingConversion(expected.id);
+				break;
+			case WIDENING_REFERENCE_AND_UNBOXING_COVERSION_AND_WIDENING_PRIMITIVE_CONVERSION:
+				int rhsUnboxed = TypeIds.box2primitive(provided.superclass().id);
+				codeStream.generateUnboxingConversion(rhsUnboxed);
+				this.computeConversion(scope, expected, TypeBinding.wellKnownBaseType(rhsUnboxed));
+				codeStream.generateImplicitConversion(this.implicitConversion);
+				break;
+			case NARROWING_AND_UNBOXING_CONVERSION:
+				TypeBinding boxType = scope.environment().computeBoxingType(expected);
+				codeStream.checkcast(boxType);
+				codeStream.generateUnboxingConversion(expected.id);
+				break;
+			case UNBOXING_CONVERSION:
+				codeStream.generateUnboxingConversion(expected.id);
+				break;
+			case UNBOXING_AND_WIDENING_PRIMITIVE_CONVERSION:
+				this.computeConversion(scope, expected, provided);
+				codeStream.generateImplicitConversion(this.implicitConversion);
+				break;
+			case NO_CONVERSION_ROUTE:
+			default:
+				break;
+		}
+	}
+
+	@Override
+	public boolean isUnconditional(TypeBinding t, Scope scope) {
+		// §14.30.3: A type pattern that declares a pattern variable of a type S is unconditional for a type T
+		// 			 if there is a testing conversion that is unconditionally exact (5.7.2) from |T| to |S|.
+		// §5.7.2 lists:
+		// * an identity conversion
+		// * an exact widening primitive conversion
+		// * a widening reference conversion
+		// * a boxing conversion
+		// * a boxing conversion followed by a widening reference conversion
+		if (TypeBinding.equalsEquals(t, this.resolvedType))
+			return true;
+		PrimitiveConversionRoute route = findPrimitiveConversionRoute(this.resolvedType, t, scope);
+		return switch(route) {
+			case IDENTITY_CONVERSION,
+				BOXING_CONVERSION,
+				BOXING_CONVERSION_AND_WIDENING_REFERENCE_CONVERSION
+				-> true;
+			case WIDENING_PRIMITIVE_CONVERSION -> BaseTypeBinding.isExactWidening(this.resolvedType.id, t.id);
+			case NO_CONVERSION_ROUTE -> { // a widening reference conversion?
+				if (!this.resolvedType.isPrimitiveOrBoxedPrimitiveType() || !t.isPrimitiveOrBoxedPrimitiveType()) {
+					yield t.isCompatibleWith(this.resolvedType);
+				} else {
+					yield false;
+				}
+			}
+			default -> false;
+		};
+	}
+
+	@Override
+	public boolean dominates(Pattern p, Scope scope) {
 		if (!isUnguarded())
 			return false;
 		if (p.resolvedType == null || this.resolvedType == null)
 			return false;
-		return p.resolvedType.erasure().isSubtypeOf(this.resolvedType.erasure(), false);
+
+		if (p.resolvedType.isSubtypeOf(this.resolvedType, false))
+			return true;
+
+		if (this.getEnclosingPattern() == null && isUnconditional(this.outerExpressionType, scope))
+			return true;
+
+		return p.resolvedType.erasure().findSuperTypeOriginatingFrom(this.resolvedType.erasure()) != null;
 	}
 
 	@Override
 	public TypeBinding resolveType(BlockScope scope) {
+		this.constant = Constant.NotAConstant;
 		if (this.resolvedType != null)
 			return this.resolvedType;
 
 		Pattern enclosingPattern = this.getEnclosingPattern();
-		if (this.local.type == null || this.local.type.isTypeNameVar(scope)) {
+		boolean varTypedLocal = false;
+		if (this.local.type == null || (varTypedLocal = this.local.type.isTypeNameVar(scope))) {
 			if (enclosingPattern instanceof RecordPattern) {
 				// 14.30.1: The type of a pattern variable declared in a nested type pattern is determined as follows ...
 				ReferenceBinding recType = (ReferenceBinding) enclosingPattern.resolvedType;
@@ -142,13 +226,18 @@ public class TypePattern extends Pattern {
 							this.local.type.resolvedType = this.resolvedType;
 					}
 				}
+			} else if (varTypedLocal) {
+				this.local.type.resolveType(scope, true); // trigger complaint
 			}
 		}
-		this.local.resolve(scope, true);
+		this.local.resolve(scope);
 		if (this.local.binding != null) {
 			this.local.binding.modifiers |= ExtraCompilerModifiers.AccOutOfFlowScope; // start out this way, will be BlockScope.include'd when definitely assigned
-			if (enclosingPattern != null)
-				this.local.binding.useFlag = LocalVariableBinding.USED; // syntactically required even if untouched
+			CompilerOptions compilerOptions = scope.compilerOptions();
+			if (!JavaFeature.UNNAMMED_PATTERNS_AND_VARS.isSupported(compilerOptions.sourceLevel, compilerOptions.enablePreviewFeatures)) {
+				if (enclosingPattern != null)
+					this.local.binding.useFlag = LocalVariableBinding.USED; // syntactically required even if untouched
+			}
 			if (this.local.type != null)
 				this.resolvedType = this.local.binding.type;
 		}

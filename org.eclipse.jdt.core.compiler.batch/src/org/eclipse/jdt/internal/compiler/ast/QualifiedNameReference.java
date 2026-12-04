@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2024 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -37,25 +37,7 @@ import org.eclipse.jdt.internal.compiler.flow.FlowContext;
 import org.eclipse.jdt.internal.compiler.flow.FlowInfo;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.impl.Constant;
-import org.eclipse.jdt.internal.compiler.lookup.Binding;
-import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
-import org.eclipse.jdt.internal.compiler.lookup.ClassScope;
-import org.eclipse.jdt.internal.compiler.lookup.FieldBinding;
-import org.eclipse.jdt.internal.compiler.lookup.LocalVariableBinding;
-import org.eclipse.jdt.internal.compiler.lookup.MethodBinding;
-import org.eclipse.jdt.internal.compiler.lookup.MethodScope;
-import org.eclipse.jdt.internal.compiler.lookup.MissingTypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ProblemFieldBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ProblemReasons;
-import org.eclipse.jdt.internal.compiler.lookup.ProblemReferenceBinding;
-import org.eclipse.jdt.internal.compiler.lookup.ReferenceBinding;
-import org.eclipse.jdt.internal.compiler.lookup.Scope;
-import org.eclipse.jdt.internal.compiler.lookup.SourceTypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.SyntheticMethodBinding;
-import org.eclipse.jdt.internal.compiler.lookup.TagBits;
-import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.TypeIds;
-import org.eclipse.jdt.internal.compiler.lookup.VariableBinding;
+import org.eclipse.jdt.internal.compiler.lookup.*;
 import org.eclipse.jdt.internal.compiler.problem.ProblemSeverities;
 
 public class QualifiedNameReference extends NameReference {
@@ -84,17 +66,15 @@ public FlowInfo analyseAssignment(BlockScope currentScope, FlowContext flowConte
 	// determine the rank until which we now we do not need any actual value for the field access
 	int otherBindingsCount = this.otherBindings == null ? 0 : this.otherBindings.length;
 	boolean needValue = otherBindingsCount == 0 || !this.otherBindings[0].isStatic();
-	boolean complyTo14 = currentScope.compilerOptions().complianceLevel >= ClassFileConstants.JDK1_4;
 	FieldBinding lastFieldBinding = null;
 	switch (this.bits & ASTNode.RestrictiveFlagMASK) {
 		case Binding.FIELD : // reading a field
 			lastFieldBinding = (FieldBinding) this.binding;
-			if (needValue || complyTo14) {
-				manageSyntheticAccessIfNecessary(currentScope, lastFieldBinding, 0, flowInfo);
-			}
+			manageSyntheticAccessIfNecessary(currentScope, lastFieldBinding, 0, flowInfo);
 			// check if final blank field
 			if (lastFieldBinding.isBlankFinal()
 				    && this.otherBindings != null // the last field binding is only assigned
+				    && this.indexOfFirstFieldBinding == 1 // JLS 16: Type.field is not checked, only a simple name
 	 				&& currentScope.needBlankFinalFieldInitializationCheck(lastFieldBinding)) {
 				FlowInfo fieldInits = flowContext.getInitsForFinalBlankInitializationCheck(lastFieldBinding.declaringClass.original(), flowInfo);
 				if (!fieldInits.isDefinitelyAssigned(lastFieldBinding)) {
@@ -117,6 +97,9 @@ public FlowInfo analyseAssignment(BlockScope currentScope, FlowContext flowConte
 			} else if (localBinding.useFlag == LocalVariableBinding.UNUSED) {
 				localBinding.useFlag = LocalVariableBinding.FAKE_USED;
 			}
+			if ((this.bits & (IsCapturedOuterLocal | IsUsedInPatternGuard)) != 0) {
+				localBinding.checkEffectiveFinality(currentScope, this);
+			}
 			if (needValue) {
 				checkInternalNPE(currentScope, flowContext, flowInfo, true);
 			}
@@ -131,22 +114,14 @@ public FlowInfo analyseAssignment(BlockScope currentScope, FlowContext flowConte
 		for (int i = 0; i < otherBindingsCount-1; i++) {
 			lastFieldBinding = this.otherBindings[i];
 			needValue = !this.otherBindings[i+1].isStatic();
-			if (needValue || complyTo14) {
-				manageSyntheticAccessIfNecessary(currentScope, lastFieldBinding, i + 1, flowInfo);
-			}
+			manageSyntheticAccessIfNecessary(currentScope, lastFieldBinding, i + 1, flowInfo);
 		}
 		lastFieldBinding = this.otherBindings[otherBindingsCount-1];
 	}
 
 	if (isCompound) {
-		if (otherBindingsCount == 0
-				&& lastFieldBinding.isBlankFinal()
-				&& currentScope.needBlankFinalFieldInitializationCheck(lastFieldBinding)) {
-			FlowInfo fieldInits = flowContext.getInitsForFinalBlankInitializationCheck(lastFieldBinding.declaringClass, flowInfo);
-			if (!fieldInits.isDefinitelyAssigned(lastFieldBinding)) {
-				currentScope.problemReporter().uninitializedBlankFinalField(lastFieldBinding, this);
-			}
-		}
+		// no definite assignment check: the compound assignment reads a field through a qualified name, such as
+		// Type.field, and JLS 16 only checks a simple name (or this.field)
 		manageSyntheticAccessIfNecessary(currentScope, lastFieldBinding, otherBindingsCount, flowInfo);
 	}
 
@@ -196,12 +171,9 @@ public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext, Fl
 	int otherBindingsCount = this.otherBindings == null ? 0 : this.otherBindings.length;
 
 	boolean needValue = otherBindingsCount == 0 ? valueRequired : !this.otherBindings[0].isStatic();
-	boolean complyTo14 = currentScope.compilerOptions().complianceLevel >= ClassFileConstants.JDK1_4;
 	switch (this.bits & ASTNode.RestrictiveFlagMASK) {
 		case Binding.FIELD : // reading a field
-			if (needValue || complyTo14) {
-				manageSyntheticAccessIfNecessary(currentScope, (FieldBinding) this.binding, 0, flowInfo);
-			}
+			manageSyntheticAccessIfNecessary(currentScope, (FieldBinding) this.binding, 0, flowInfo);
 			FieldBinding fieldBinding = (FieldBinding) this.binding;
 			if (this.indexOfFirstFieldBinding == 1) { // was an implicit reference to the first field binding
 				// check if reading a final blank field
@@ -224,6 +196,9 @@ public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext, Fl
 			} else if (localBinding.useFlag == LocalVariableBinding.UNUSED) {
 				localBinding.useFlag = LocalVariableBinding.FAKE_USED;
 			}
+			if ((this.bits & (IsCapturedOuterLocal | IsUsedInPatternGuard)) != 0) {
+				localBinding.checkEffectiveFinality(currentScope, this);
+			}
 	}
 	if (needValue) {
 		checkInternalNPE(currentScope, flowContext, flowInfo, true);
@@ -235,9 +210,7 @@ public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext, Fl
 	if (this.otherBindings != null) {
 		for (int i = 0; i < otherBindingsCount; i++) {
 			needValue = i < otherBindingsCount-1 ? !this.otherBindings[i+1].isStatic() : valueRequired;
-			if (needValue || complyTo14) {
-				manageSyntheticAccessIfNecessary(currentScope, this.otherBindings[i], i + 1, flowInfo);
-			}
+			manageSyntheticAccessIfNecessary(currentScope, this.otherBindings[i], i + 1, flowInfo);
 		}
 	}
 	return flowInfo;
@@ -376,7 +349,7 @@ public void generateCode(BlockScope currentScope, CodeStream codeStream, boolean
 												&& this.otherBindings == null; // could be dup: next.next.next
 				TypeBinding requiredGenericCast = getGenericCast(this.otherBindings == null ? 0 : this.otherBindings.length);
 				if (valueRequired
-						|| (!isFirst && currentScope.compilerOptions().complianceLevel >= ClassFileConstants.JDK1_4)
+						|| (!isFirst)
 						|| ((this.implicitConversion & TypeIds.UNBOXING) != 0)
 						|| requiredGenericCast != null) {
 					int lastFieldPc = codeStream.position;
@@ -566,7 +539,6 @@ public FieldBinding generateReadSequence(BlockScope currentScope, CodeStream cod
 	FieldBinding lastFieldBinding;
 	TypeBinding lastGenericCast;
 	TypeBinding lastReceiverType;
-	boolean complyTo14 = currentScope.compilerOptions().complianceLevel >= ClassFileConstants.JDK1_4;
 
 	switch (this.bits & ASTNode.RestrictiveFlagMASK) {
 		case Binding.FIELD :
@@ -594,8 +566,7 @@ public FieldBinding generateReadSequence(BlockScope currentScope, CodeStream cod
 			lastGenericCast = null;
 			LocalVariableBinding localBinding = (LocalVariableBinding) this.binding;
 			lastReceiverType = localBinding.type;
-			// checkEffectiveFinality() returns if it's outer local
-			boolean capturedInOuter = checkEffectiveFinality(localBinding, currentScope);
+			boolean capturedInOuter = (this.bits & ASTNode.IsCapturedOuterLocal) != 0;
 			if (!needValue) break; // no value needed
 			// regular local variable read
 			Constant localConstant = localBinding.constant();
@@ -637,7 +608,7 @@ public FieldBinding generateReadSequence(BlockScope currentScope, CodeStream cod
 						codeStream.generateConstant(fieldConstant, 0);
 					}
 				} else {
-					if (needValue || (i > 0 && complyTo14) || lastGenericCast != null) {
+					if (needValue || (i > 0) || lastGenericCast != null) {
 						MethodBinding accessor = this.syntheticReadAccessors == null ? null : this.syntheticReadAccessors[i];
 						if (accessor == null) {
 							TypeBinding constantPoolDeclaringClass = CodeStream.getConstantPoolDeclaringClass(currentScope, lastFieldBinding, lastReceiverType, i == 0 && this.indexOfFirstFieldBinding == 1);
@@ -932,7 +903,7 @@ public void manageSyntheticAccessIfNecessary(BlockScope currentScope, FieldBindi
 
 @Override
 public Constant optimizedBooleanConstant() {
-	if (this.binding.isValidBinding() && this.resolvedType != null) {
+	if (this.resolvedType != null && this.binding.isValidBinding()) {
 		switch (this.resolvedType.id) {
 			case T_boolean :
 			case T_JavaLangBoolean :
@@ -1015,6 +986,8 @@ public TypeBinding reportError(BlockScope scope) {
 		scope.problemReporter().invalidField(this, (FieldBinding) this.binding);
 	} else if (this.binding instanceof ProblemReferenceBinding || this.binding instanceof MissingTypeBinding) {
 		scope.problemReporter().invalidType(this, (TypeBinding) this.binding);
+	} else if (this.binding instanceof ProblemLocalVariableBinding plvb && plvb.problemId() == ProblemReasons.NonStaticReferenceInStaticContext) {
+		scope.problemReporter().recordStaticReferenceToOuterLocalVariable(plvb.closestMatch, this);
 	} else {
 		scope.problemReporter().unresolvableReference(this, this.binding);
 	}
@@ -1036,14 +1009,13 @@ public TypeBinding resolveType(BlockScope scope) {
 					this.bits &= ~ASTNode.RestrictiveFlagMASK; // clear bits
 					this.bits |= Binding.LOCAL;
 					LocalVariableBinding local = (LocalVariableBinding) this.binding;
-					if (!local.isFinal() && (this.bits & ASTNode.IsCapturedOuterLocal) != 0) {
-						if (scope.compilerOptions().sourceLevel < ClassFileConstants.JDK1_8) // for 8, defer till effective finality could be ascertained.
-							scope.problemReporter().cannotReferToNonFinalOuterLocal((LocalVariableBinding) this.binding, this);
-					}
 					if (local.type != null && (local.type.tagBits & TagBits.HasMissingType) != 0) {
 						// only complain if field reference (for local, its type got flagged already)
 						return null;
 					}
+
+					checkLocalStaticClassVariables(scope, local);
+
 					this.resolvedType = getOtherFieldBindings(scope);
 					if (this.resolvedType != null && (this.resolvedType.tagBits & TagBits.HasMissingType) != 0) {
 						FieldBinding lastField = this.otherBindings[this.otherBindings.length - 1];
@@ -1070,7 +1042,7 @@ public TypeBinding resolveType(BlockScope scope) {
 								&& methodScope.lastVisibleFieldID >= 0
 								&& fieldBinding.id >= methodScope.lastVisibleFieldID
 								&& (!fieldBinding.isStatic() || methodScope.isStatic)) {
-							if (methodScope.insideTypeAnnotation && fieldBinding.id == methodScope.lastVisibleFieldID) {
+							if (methodScope.insideTypeDeclarationAnnotations && fieldBinding.id == methodScope.lastVisibleFieldID) {
 								// false alarm, location is NOT a field initializer but the value in a memberValuePair
 							} else {
 								scope.problemReporter().forwardReference(this, this.indexOfFirstFieldBinding-1, fieldBinding);
@@ -1098,8 +1070,8 @@ public TypeBinding resolveType(BlockScope scope) {
 						}
 					} else {
 						boolean inStaticContext = scope.methodScope().isStatic;
-						if (this.inPreConstructorContext)
-							scope.problemReporter().errorExpressionInPreConstructorContext(this);
+						if (scope.isInsideEarlyConstructionContext(fieldBinding.declaringClass, false))
+							scope.problemReporter().fieldReadInEarlyConstructionContext(this.tokens[0], this.sourceStart, (int) (this.sourcePositions[0]>>>32));
 						if (this.indexOfFirstFieldBinding == 1) {
 							if (scope.compilerOptions().getSeverity(CompilerOptions.UnqualifiedFieldAccess) != ProblemSeverities.Ignore) {
 								scope.problemReporter().unqualifiedFieldAccess(this, fieldBinding);
@@ -1208,4 +1180,5 @@ public VariableBinding nullAnnotatedVariableBinding(boolean supportTypeAnnotatio
 	}
 	return null;
 }
+
 }

@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2017, 2023 IBM Corporation.
+ * Copyright (c) 2017, 2024 IBM Corporation.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -24,7 +24,6 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-
 import javax.annotation.processing.Filer;
 import javax.annotation.processing.Messager;
 import javax.annotation.processing.ProcessingEnvironment;
@@ -33,29 +32,18 @@ import javax.annotation.processing.SupportedAnnotationTypes;
 import javax.annotation.processing.SupportedSourceVersion;
 import javax.lang.model.AnnotatedConstruct;
 import javax.lang.model.SourceVersion;
-import javax.lang.model.element.AnnotationMirror;
-import javax.lang.model.element.AnnotationValue;
-import javax.lang.model.element.Element;
-import javax.lang.model.element.ElementKind;
-import javax.lang.model.element.ExecutableElement;
-import javax.lang.model.element.Modifier;
-import javax.lang.model.element.ModuleElement;
+import javax.lang.model.element.*;
 import javax.lang.model.element.ModuleElement.Directive;
 import javax.lang.model.element.ModuleElement.DirectiveKind;
 import javax.lang.model.element.ModuleElement.ExportsDirective;
 import javax.lang.model.element.ModuleElement.ProvidesDirective;
 import javax.lang.model.element.ModuleElement.RequiresDirective;
-import javax.lang.model.element.NestingKind;
-import javax.lang.model.element.PackageElement;
-import javax.lang.model.element.TypeElement;
-import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.NoType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
 import javax.tools.JavaFileObject;
-
 import org.eclipse.jdt.compiler.apt.tests.processors.base.BaseProcessor;
 import org.eclipse.jdt.compiler.apt.tests.processors.util.TestDirectiveVisitor;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
@@ -73,6 +61,8 @@ public class Java9ElementProcessor extends BaseProcessor {
 	boolean reportSuccessAlready = true;
 	RoundEnvironment roundEnv = null;
 	Messager _messager = null;
+	boolean isJre26;
+	boolean isJre23;
 	boolean isJre20;
 	boolean isJre19;
 	boolean isJre18;
@@ -109,6 +99,12 @@ public class Java9ElementProcessor extends BaseProcessor {
 								this.isJre19 = true;
 								if (current >= ClassFileConstants.MAJOR_VERSION_20) {
 									this.isJre20 = true;
+									if (current >= ClassFileConstants.MAJOR_VERSION_23) {
+										this.isJre23 = true;
+										if (current >= ClassFileConstants.MAJOR_VERSION_26) {
+											this.isJre26 = true;
+										}
+									}
 								}
 							}
 						}
@@ -515,7 +511,8 @@ public class Java9ElementProcessor extends BaseProcessor {
 		assertNotNull("java.base module null", base);
 		List<? extends Directive> directives = base.getDirectives();
 		List<Directive> filterDirective = filterDirective(directives, DirectiveKind.USES);
-		int modCount =  (this.isJre11 || this.isJre12) ? 33 : (this.isJre18 ? (this.isJre20 ? 36 : 35) : 34);
+		int modCount = (this.isJre26 ? 34 : 
+			(this.isJre11 || this.isJre12) ? 33 : (this.isJre18 ? (this.isJre20 ? (this.isJre23 ? 35 : 36) : 35) : 34));
 		assertEquals("incorrect no of uses", modCount, filterDirective.size());
 	}
 	/*
@@ -532,7 +529,7 @@ public class Java9ElementProcessor extends BaseProcessor {
 		assertNotNull("java.base module null", base);
 		List<? extends Directive> directives = base.getDirectives();
 		List<Directive> filterDirective = filterDirective(directives, DirectiveKind.PROVIDES);
-		assertEquals("incorrect no of provides", (isJre17 ? (this.isJavac ? 4 : 2) : 1), filterDirective.size());
+		assertEquals("incorrect no of provides", ((isJre17 && !isJre23) ? (this.isJavac ? 4 : 2) : 1), filterDirective.size());
 		ProvidesDirective provides = (ProvidesDirective) filterDirective.get(0);
 		assertEquals("incorrect service name", "java.nio.file.spi.FileSystemProvider", provides.getService().getQualifiedName().toString());
 		List<? extends TypeElement> implementations = provides.getImplementations();
@@ -546,7 +543,7 @@ public class Java9ElementProcessor extends BaseProcessor {
 		TypeMirror asType = base.asType();
 		assertNotNull("module type should not be null", asType);
 		assertEquals("incorrect type kind", TypeKind.MODULE, asType.getKind());
-		assertEquals("must be a NoType", (asType instanceof NoType));
+		assertTrue("must be a NoType", (asType instanceof NoType));
 	}
 	public void testModuleTypeMirror2() {
 		ModuleElement base = _elementUtils.getModuleElement("mod.a");
@@ -959,7 +956,7 @@ public class Java9ElementProcessor extends BaseProcessor {
 		List<? extends Element> elements = module.getEnclosedElements();
 		assertEquals("incorrect no of elements", 2, elements.size());
 		List<Element> packages = filterElements(elements, ElementKind.PACKAGE);
-//		ECJ fails the following tests. 
+//		ECJ fails the following tests.
 		for (Element element : packages) {
 			Element enclosingElement = element.getEnclosingElement();
 			assertNotNull("module should not be null", enclosingElement);
@@ -1109,7 +1106,7 @@ public class Java9ElementProcessor extends BaseProcessor {
 		assertEndsWith("Incorrect path", fo.toUri().toString(), expectedUri);
 		if (!this.binary) {
 			Element anotherCls = null;
-			Element anotherInt = null;		
+			Element anotherInt = null;
 			for (Element e : this.roundEnv.getRootElements()) {
 				if ("AnotherClass".equals(e.getSimpleName().toString())) {
 					anotherCls = e;
@@ -1134,7 +1131,7 @@ public class Java9ElementProcessor extends BaseProcessor {
 		JavaFileObject fileObject = _elementUtils.getFileObjectOf(topType);
 		String topTypeName = "TypeWithManyElements";
 		if (!fileObject.getName().contains(topTypeName)) {
-			reportError("Incorrect FileObject name. Expected to contain " + topTypeName + 
+			reportError("Incorrect FileObject name. Expected to contain " + topTypeName +
 					" but was " + fileObject.getName());
 		}
 		List<ExecutableElement> constructors = ElementFilter.constructorsIn(topType.getEnclosedElements());
@@ -1144,7 +1141,7 @@ public class Java9ElementProcessor extends BaseProcessor {
 		for (VariableElement field : fields) {
 			fileObject = _elementUtils.getFileObjectOf(field);
 			if (!fileObject.getName().contains(topTypeName)) {
-				reportError("Incorrect FileObject name. Expected to contain " + topTypeName + 
+				reportError("Incorrect FileObject name. Expected to contain " + topTypeName +
 						" but was " + fileObject.getName());
 			}
 		}
@@ -1152,7 +1149,7 @@ public class Java9ElementProcessor extends BaseProcessor {
 		for (ExecutableElement constructor : constructors) {
 			fileObject = _elementUtils.getFileObjectOf(constructor);
 			if (!fileObject.getName().contains(topTypeName)) {
-				reportError("Incorrect FileObject name. Expected to contain " + topTypeName + 
+				reportError("Incorrect FileObject name. Expected to contain " + topTypeName +
 					" but was " + fileObject.getName());
 			}
 		}
@@ -1160,14 +1157,14 @@ public class Java9ElementProcessor extends BaseProcessor {
 		for (ExecutableElement method : methods) {
 			fileObject = _elementUtils.getFileObjectOf(method);
 			if (!fileObject.getName().contains(topTypeName)) {
-				reportError("Incorrect FileObject name. Expected to contain " + topTypeName + 
+				reportError("Incorrect FileObject name. Expected to contain " + topTypeName +
 						" but was " + fileObject.getName());
 			}
 			List<? extends VariableElement> methodParams = method.getParameters();
 			for (VariableElement param : methodParams) {
 				JavaFileObject fileObjectForParam = _elementUtils.getFileObjectOf(param);
 				if (!fileObjectForParam.getName().contains(topTypeName)) {
-					reportError("Incorrect FileObject name. Expected to contain " + topTypeName + 
+					reportError("Incorrect FileObject name. Expected to contain " + topTypeName +
 							" but was " + fileObject.getName());
 				}
 			}
@@ -1177,10 +1174,10 @@ public class Java9ElementProcessor extends BaseProcessor {
 	public void testDeeplyNestedTypes() {
 		final String topmost = "xyz.MultiNestedType";
 		TypeElement topTypeElement = _elementUtils.getTypeElement(topmost);
-		TypeElement[] types = { topTypeElement, 
+		TypeElement[] types = { topTypeElement,
 				_elementUtils.getTypeElement("xyz.NestedRecord"),
-				_elementUtils.getTypeElement("xyz.NestedEnum"), 
-				_elementUtils.getTypeElement("xyz.NestedTypes") 
+				_elementUtils.getTypeElement("xyz.NestedEnum"),
+				_elementUtils.getTypeElement("xyz.NestedTypes")
 		};
 		_elementUtils.getFileObjectOf(topTypeElement);
 		for (TypeElement element : types) {
@@ -1193,7 +1190,7 @@ public class Java9ElementProcessor extends BaseProcessor {
 		for (TypeElement t : types) {
 			String topTypeName = _elementUtils.getOutermostTypeElement(t).getSimpleName().toString();
 			if (!_elementUtils.getFileObjectOf(t).getName().contains(topTypeName)) {
-				reportError("Incorrect FileObject name. Expected to contain " + topTypeName + 
+				reportError("Incorrect FileObject name. Expected to contain " + topTypeName +
 						" but was " + _elementUtils.getFileObjectOf(t));
 			}
 			validateInnerElements(t);
@@ -1314,11 +1311,6 @@ public class Java9ElementProcessor extends BaseProcessor {
 			buf.append(msg);
 			buf.append(", expected " + expected + " but was " + actual);
 			reportError(buf.toString());
-		}
-	}
-	public void assertEquals(Object expected, Object actual) {
-		if (expected != actual) {
-
 		}
 	}
 	private void verifyAnnotations(AnnotatedConstruct construct, String[] annots) {

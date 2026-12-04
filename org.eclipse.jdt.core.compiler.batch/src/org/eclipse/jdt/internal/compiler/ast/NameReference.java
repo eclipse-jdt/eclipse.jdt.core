@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2024 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -19,13 +19,11 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.ast;
 
-import java.util.function.Predicate;
-
 import org.eclipse.jdt.internal.compiler.ASTVisitor;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.codegen.CodeStream;
 import org.eclipse.jdt.internal.compiler.impl.Constant;
 import org.eclipse.jdt.internal.compiler.lookup.*;
-import org.eclipse.jdt.internal.compiler.problem.AbortMethod;
 
 public abstract class NameReference extends Reference implements InvocationSite {
 
@@ -42,6 +40,36 @@ public abstract class NameReference extends Reference implements InvocationSite 
 	//no changeClass in java.
 public NameReference() {
 	this.bits |= Binding.TYPE | Binding.VARIABLE; // restrictiveFlag
+}
+
+protected void checkLocalStaticClassVariables(BlockScope scope, VariableBinding variable) {
+	// Only check for static methods accessing outer locals in Java 16+ (when static methods in local classes are allowed)
+	if (scope.compilerOptions().sourceLevel < ClassFileConstants.JDK16)
+		return;
+
+	// Compile-time constant variables are inlined and can be legally accessed from a static
+	// context (e.g. an annotation on a local class, or a static method of a local class), so
+	// they are not subject to the outer-local reference restriction of JLS 8.1.3.
+	if (variable.constant(scope) != Constant.NotAConstant)
+		return;
+	// Check if we're in a local type (either static local class OR non-static local class with static method)
+	if (this.actualReceiverType.isLocalType()) {
+		MethodScope currentMethodScope = scope instanceof MethodScope ? (MethodScope) scope : scope.enclosingMethodScope();
+		// Check if either the local class is static OR the current method is static
+		boolean inStaticContext = this.actualReceiverType.isStatic() || (currentMethodScope != null && currentMethodScope.isStatic);
+
+		if (inStaticContext &&
+				(variable.modifiers & ClassFileConstants.AccStatic) == 0 &&
+				(this.bits & ASTNode.IsCapturedOuterLocal) != 0) {
+			BlockScope declaringScope = ((LocalVariableBinding) this.binding).declaringScope;
+			MethodScope declaringMethodScope = declaringScope instanceof MethodScope ? (MethodScope)declaringScope :
+				declaringScope.enclosingMethodScope();
+			ClassScope declaringClassScope = declaringMethodScope != null ? declaringMethodScope.classScope() : null;
+			ClassScope currentClassScope = currentMethodScope != null ? currentMethodScope.classScope() : null;
+			if (declaringClassScope != currentClassScope)
+				scope.problemReporter().recordStaticReferenceToOuterLocalVariable((LocalVariableBinding)variable, this);
+		}
+	}
 }
 
 /**
@@ -140,29 +168,6 @@ public void setFieldIndex(int index){
 public abstract String unboundReferenceErrorName();
 
 public abstract char[][] getName();
-
-/* Called during code generation to ensure that outer locals's effectively finality is guaranteed.
-   Aborts if constraints are violated. Due to various complexities, this check is not conveniently
-   implementable in resolve/analyze phases.
-   Another quirk here is this method tells the clients whether the below condition is true
-     (this.bits & ASTNode.IsCapturedOuterLocal) != 0
-*/
-public boolean checkEffectiveFinality(VariableBinding localBinding, Scope scope) {
-	Predicate<VariableBinding> test = local -> (!localBinding.isFinal() && !localBinding.isEffectivelyFinal());
-	if ((this.bits & ASTNode.IsCapturedOuterLocal) != 0) {
-		if (test.test(localBinding)) {
-			scope.problemReporter().cannotReferToNonEffectivelyFinalOuterLocal(localBinding, this);
-			throw new AbortMethod(scope.referenceCompilationUnit().compilationResult, null);
-		}
-		return true;
-	} else if ((this.bits & ASTNode.IsUsedInPatternGuard) != 0) {
-		if (test.test(localBinding)) {
-			scope.problemReporter().cannotReferToNonFinalLocalInGuard(localBinding, this);
-			throw new AbortMethod(scope.referenceCompilationUnit().compilationResult, null);
-		}
-	}
-	return false;
-}
 
 @Override
 public boolean isType() {

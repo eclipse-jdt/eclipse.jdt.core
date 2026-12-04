@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2016, 2021 IBM Corporation and others.
+ * Copyright (c) 2016, 2025 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -14,6 +14,7 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.lookup;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
@@ -25,13 +26,11 @@ import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.env.IModuleAwareNameEnvironment;
 import org.eclipse.jdt.internal.compiler.env.IUpdatableModule;
 import org.eclipse.jdt.internal.compiler.util.HashtableOfPackage;
-import org.eclipse.jdt.internal.compiler.util.SimpleLookupTable;
 import org.eclipse.jdt.internal.compiler.util.SimpleSetOfCharArray;
 
 /**
@@ -71,6 +70,10 @@ public class ModuleBinding extends Binding implements IUpdatableModule {
 		@Override
 		public ModuleBinding[] getAllRequiredModules() {
 			return Binding.NO_MODULES;
+		}
+		@Override
+		public boolean reads(ModuleBinding otherModule) {
+			return true;
 		}
 		@Override
 		public boolean canAccess(PackageBinding pkg) {
@@ -141,13 +144,12 @@ public class ModuleBinding extends Binding implements IUpdatableModule {
 	private SimpleSetOfCharArray packageNames;
 	public int modifiers;
 	public LookupEnvironment environment;
-	public long tagBits;
 	public int defaultNullness = NO_NULL_DEFAULT;
 	ModuleBinding[] requiredModules = null;
 	boolean isAuto = false;
 	private final boolean[] isComplete = new boolean[UpdateKind.values().length];
 	private Set<ModuleBinding> transitiveRequires;
-	SimpleLookupTable storedAnnotations = null;
+	Map<Binding, AnnotationHolder> storedAnnotations = null;
 
 	/**
 	 * Packages declared in this module (indexed by qualified name).
@@ -469,7 +471,7 @@ public class ModuleBinding extends Binding implements IUpdatableModule {
 		}
 		ModuleBinding javaBase = this.environment.javaBaseModule();
 																			// add java.base?
-		if (!CharOperation.equals(this.moduleName, TypeConstants.JAVA_BASE)	// ... not if this *is* java.base
+		if (!CharOperation.equals(this.moduleName, TypeConstants.JAVA_DOT_BASE)	// ... not if this *is* java.base
 				&& javaBase != null 										// ... nor when java.base is absent
 				&& javaBase != this.environment.UnNamedModule)				// ..... or faked by the unnamed module
 		{
@@ -595,13 +597,17 @@ public class ModuleBinding extends Binding implements IUpdatableModule {
 						}
 					} else {
 						// visible but foreign (when current is unnamed or auto):
+						List<PackageBinding> bindings = new ArrayList<>();
 						for (char[] declaringModuleName : declaringModuleNames) {
 							ModuleBinding declaringModule = this.environment.root.getModule(declaringModuleName);
 							if (declaringModule != null) {
 								PlainPackageBinding declaredPackage = declaringModule.getDeclaredPackage(fullFlatName);
-								binding = SplitPackageBinding.combine(declaredPackage, binding, this);
+								if (declaredPackage != null)
+									bindings.add(declaredPackage);
 							}
 						}
+						if (!bindings.isEmpty())
+							binding = SplitPackageBinding.combineAll(bindings, this);
 					}
 				}
 			}
@@ -664,15 +670,18 @@ public class ModuleBinding extends Binding implements IUpdatableModule {
 	}
 
 	PackageBinding combineWithPackagesFromOtherRelevantModules(PackageBinding currentBinding, char[][] compoundName, char[][] declaringModuleNames) {
-		for (ModuleBinding moduleBinding : otherRelevantModules(declaringModuleNames)) {
-			PlainPackageBinding nextBinding = moduleBinding.getDeclaredPackage(CharOperation.concatWith(compoundName, '.'));
-			currentBinding = SplitPackageBinding.combine(nextBinding, currentBinding, this);
-		}
-		return currentBinding;
+		char[] packageName = CharOperation.concatWith(compoundName, '.');
+		List<PackageBinding> bindings = otherRelevantModules(declaringModuleNames).stream()
+				.map(m -> m.getDeclaredPackage(packageName))
+				.collect(Collectors.toList());
+		if (bindings.isEmpty())
+			return currentBinding;
+		bindings.add(currentBinding);
+		return SplitPackageBinding.combineAll(bindings, this);
 	}
 
 	List<ModuleBinding> otherRelevantModules(char[][] declaringModuleNames) {
-		if (isUnnamed() && declaringModuleNames != null) {
+		if ((isUnnamed() || isAutomatic()) && declaringModuleNames != null) {
 			// unnamed module reads all named modules,
 			// so all modules declaring the given package are relevant:
 			return Arrays.stream(declaringModuleNames)
@@ -855,17 +864,17 @@ public class ModuleBinding extends Binding implements IUpdatableModule {
 		getAnnotationTagBits(); // ensure annotations are initialized
 		return this.defaultNullness;
 	}
-	SimpleLookupTable storedAnnotations(boolean forceInitialize, boolean forceStore) {
+	Map<Binding, AnnotationHolder> storedAnnotations(boolean forceInitialize, boolean forceStore) {
 
 		if (forceInitialize && this.storedAnnotations == null) {
 			if (!this.environment.globalOptions.storeAnnotations && !forceStore)
 				return null; // not supported during this compile
-			this.storedAnnotations = new SimpleLookupTable(3);
+			this.storedAnnotations = new HashMap<>();
 		}
 		return this.storedAnnotations;
 	}
 	public AnnotationHolder retrieveAnnotationHolder(Binding binding, boolean forceInitialization) {
-		SimpleLookupTable store = storedAnnotations(forceInitialization, false);
+		Map<Binding, AnnotationHolder> store = storedAnnotations(forceInitialization, false);
 		return store == null ? null : (AnnotationHolder) store.get(binding);
 	}
 
@@ -880,11 +889,11 @@ public class ModuleBinding extends Binding implements IUpdatableModule {
 	}
 	void storeAnnotationHolder(Binding binding, AnnotationHolder holder) {
 		if (holder == null) {
-			SimpleLookupTable store = storedAnnotations(false, false);
+			Map<Binding, AnnotationHolder> store = storedAnnotations(false, false);
 			if (store != null)
-				store.removeKey(binding);
+				store.remove(binding);
 		} else {
-			SimpleLookupTable store = storedAnnotations(true, false);
+			Map<Binding, AnnotationHolder> store = storedAnnotations(true, false);
 			if (store != null)
 				store.put(binding, holder);
 		}
@@ -893,17 +902,26 @@ public class ModuleBinding extends Binding implements IUpdatableModule {
 	void storeAnnotations(Binding binding, AnnotationBinding[] annotations, boolean forceStore) {
 		AnnotationHolder holder = null;
 		if (annotations == null || annotations.length == 0) {
-			SimpleLookupTable store = storedAnnotations(false, forceStore);
+			Map<Binding, AnnotationHolder> store = storedAnnotations(false, forceStore);
 			if (store != null)
-				holder = (AnnotationHolder) store.get(binding);
+				holder = store.get(binding);
 			if (holder == null) return; // nothing to delete
 		} else {
-			SimpleLookupTable store = storedAnnotations(true, forceStore);
+			Map<Binding, AnnotationHolder> store = storedAnnotations(true, forceStore);
 			if (store == null) return; // not supported
-			holder = (AnnotationHolder) store.get(binding);
+			holder = store.get(binding);
 			if (holder == null)
 				holder = new AnnotationHolder();
 		}
 		storeAnnotationHolder(binding, holder.setAnnotations(annotations));
+	}
+	public boolean reads(ModuleBinding otherModule) {
+		if (otherModule == this)
+			return true;
+		for (ModuleBinding required : getAllRequiredModules()) {
+			if (required == otherModule)
+				return true;
+		}
+		return false;
 	}
 }

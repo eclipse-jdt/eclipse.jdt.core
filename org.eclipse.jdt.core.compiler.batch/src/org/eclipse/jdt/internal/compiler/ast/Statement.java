@@ -44,15 +44,13 @@ package org.eclipse.jdt.internal.compiler.ast;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.ASTVisitor;
 import org.eclipse.jdt.internal.compiler.ast.NullAnnotationMatching.CheckMode;
-import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
-import org.eclipse.jdt.internal.compiler.codegen.*;
-import org.eclipse.jdt.internal.compiler.flow.*;
-import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
+import org.eclipse.jdt.internal.compiler.codegen.BranchLabel;
+import org.eclipse.jdt.internal.compiler.codegen.CodeStream;
+import org.eclipse.jdt.internal.compiler.flow.FlowContext;
+import org.eclipse.jdt.internal.compiler.flow.FlowInfo;
 import org.eclipse.jdt.internal.compiler.lookup.*;
 
 public abstract class Statement extends ASTNode {
-
-	public boolean inPreConstructorContext = false;
 
 	/**
 	 * Answers true if the if is identified as a known coding pattern which
@@ -104,23 +102,6 @@ public boolean completesByContinue() {
 	return false;
 }
 
-/**
- * Switch Expression analysis: *Assuming* this is reachable, analyze if this completes normally
- *  i.e control flow can reach the textually next statement, as per JLS 14 Sec 14.22
- *  For blocks, we don't perform intra-reachability analysis.
- *  Note: delinking this from a similar (opposite) {@link #doesNotCompleteNormally()} since that was
- *  coded for a specific purpose of Lambda Shape Analysis.
- */
-public boolean canCompleteNormally() {
-	return true;
-}
-/**
- * The equivalent function of completesByContinue - implements both the rules concerning continue with
- * and without a label.
- */
-public boolean continueCompletes() {
-	return false;
-}
 	public static final int NOT_COMPLAINED = 0;
 	public static final int COMPLAINED_FAKE_REACHABLE = 1;
 	public static final int COMPLAINED_UNREACHABLE = 2;
@@ -130,8 +111,7 @@ protected void analyseArguments(BlockScope currentScope, FlowContext flowContext
 {
 	// compare actual null-status against parameter annotations of the called method:
 	if (arguments != null) {
-		CompilerOptions compilerOptions = currentScope.compilerOptions();
-		if (compilerOptions.sourceLevel >= ClassFileConstants.JDK1_7 && methodBinding.isPolymorphic())
+		if (methodBinding.isPolymorphic())
 			return;
 		boolean considerTypeAnnotations = currentScope.environment().usesNullTypeAnnotations();
 		boolean hasJDK15FlowAnnotations = methodBinding.parameterFlowBits != null;
@@ -192,12 +172,11 @@ void analyseOneArgument18(BlockScope currentScope, FlowContext flowContext, Flow
 		ce.internalAnalyseOneArgument18(currentScope, flowContext, expectedType, ce.valueIfTrue, flowInfo, ce.ifTrueNullStatus, expectedNonNullness, originalExpected);
 		ce.internalAnalyseOneArgument18(currentScope, flowContext, expectedType, ce.valueIfFalse, flowInfo, ce.ifFalseNullStatus, expectedNonNullness, originalExpected);
 		return;
-	} else 	if (argument instanceof SwitchExpression && argument.isPolyExpression()) {
-		SwitchExpression se = (SwitchExpression) argument;
-		for (int i = 0; i < se.resultExpressions.size(); i++) {
+	} else 	if (argument instanceof SwitchExpression se && se.isPolyExpression()) {
+		for (Expression rExpression : se.resultExpressions()) {
 			se.internalAnalyseOneArgument18(currentScope, flowContext, expectedType,
-					se.resultExpressions.get(i), flowInfo,
-					se.resultExpressionNullStatus.get(i), expectedNonNullness, originalExpected);
+					rExpression, flowInfo,
+					rExpression.nullStatus(flowInfo, flowContext), expectedNonNullness, originalExpected);
 		}
 		return;
 	}
@@ -212,7 +191,8 @@ void internalAnalyseOneArgument18(BlockScope currentScope, FlowContext flowConte
 	// here we consume special case information generated in the ctor of ParameterizedGenericMethodBinding (see there):
 	int statusFromAnnotatedNull = expectedNonNullness == Boolean.TRUE ? nullStatus : 0;
 
-	NullAnnotationMatching annotationStatus = NullAnnotationMatching.analyse(expectedType, argument.resolvedType, nullStatus);
+	TypeBinding providedType = argument.invocationArgumentType(argument.resolvedType, expectedType, currentScope);
+	NullAnnotationMatching annotationStatus = NullAnnotationMatching.analyse(expectedType, providedType, null, null, nullStatus, argument, CheckMode.COMPATIBLE, false);
 
 	if (!annotationStatus.isAnyMismatch() && statusFromAnnotatedNull != 0)
 		expectedType = originalExpected; // to avoid reports mentioning '@NonNull null'!
@@ -227,9 +207,11 @@ void internalAnalyseOneArgument18(BlockScope currentScope, FlowContext flowConte
 			expectedType = env.createNonNullAnnotatedType(expectedType);
 		}
 		flowContext.recordNullityMismatch(currentScope, argument, argument.resolvedType, expectedType, flowInfo, nullStatus, annotationStatus);
+	} else if (annotationStatus.wantToReport()) {
+		annotationStatus.report(currentScope);
 	}
 }
-/* package */ void checkAgainstNullAnnotation(BlockScope scope, FlowContext flowContext, FlowInfo flowInfo, Expression expr) {
+/* package */ void checkAgainstNullAnnotation(BlockScope scope, FlowContext flowContext, FlowInfo flowInfo, Expression expr, boolean localFlow) {
 	int nullStatus = expr.nullStatus(flowInfo, flowContext);
 	long tagBits;
 	MethodBinding methodBinding = null;
@@ -243,7 +225,7 @@ void internalAnalyseOneArgument18(BlockScope currentScope, FlowContext flowConte
 		return;
 	}
 	if (useTypeAnnotations) {
-		checkAgainstNullTypeAnnotation(scope, methodBinding.returnType, expr, flowContext, flowInfo);
+		checkAgainstNullTypeAnnotation(scope, methodBinding.returnType, expr, flowContext, flowInfo, localFlow);
 	} else if (nullStatus != FlowInfo.NON_NULL) {
 		// if we can't prove non-null check against declared null-ness of the enclosing method:
 		if ((tagBits & TagBits.AnnotationNonNull) != 0) {
@@ -251,29 +233,30 @@ void internalAnalyseOneArgument18(BlockScope currentScope, FlowContext flowConte
 		}
 	}
 }
-
 protected void checkAgainstNullTypeAnnotation(BlockScope scope, TypeBinding requiredType, Expression expression, FlowContext flowContext, FlowInfo flowInfo) {
+	checkAgainstNullTypeAnnotation(scope, requiredType, expression, flowContext, flowInfo, true);
+}
+protected void checkAgainstNullTypeAnnotation(BlockScope scope, TypeBinding requiredType, Expression expression, FlowContext flowContext, FlowInfo flowInfo, boolean localFlow) {
 	if (expression instanceof ConditionalExpression && expression.isPolyExpression()) {
 		// drill into both branches using existing nullStatus per branch:
 		ConditionalExpression ce = (ConditionalExpression) expression;
-		internalCheckAgainstNullTypeAnnotation(scope, requiredType, ce.valueIfTrue, ce.ifTrueNullStatus, flowContext, flowInfo);
-		internalCheckAgainstNullTypeAnnotation(scope, requiredType, ce.valueIfFalse, ce.ifFalseNullStatus, flowContext, flowInfo);
+		internalCheckAgainstNullTypeAnnotation(scope, requiredType, ce.valueIfTrue, ce.ifTrueNullStatus, flowContext, flowInfo, localFlow);
+		internalCheckAgainstNullTypeAnnotation(scope, requiredType, ce.valueIfFalse, ce.ifFalseNullStatus, flowContext, flowInfo, localFlow);
 		return;
-	} else 	if (expression instanceof SwitchExpression && expression.isPolyExpression()) {
-		SwitchExpression se = (SwitchExpression) expression;
-		for (int i = 0; i < se.resultExpressions.size(); i++) {
+	} else 	if (expression instanceof SwitchExpression se && se.isPolyExpression()) {
+		for (Expression rExpression : se.resultExpressions()) {
 			internalCheckAgainstNullTypeAnnotation(scope, requiredType,
-					se.resultExpressions.get(i),
-					se.resultExpressionNullStatus.get(i), flowContext, flowInfo);
+					rExpression,
+					rExpression.nullStatus(flowInfo, flowContext), flowContext, flowInfo, localFlow);
 		}
 		return;
 	}
 	int nullStatus = expression.nullStatus(flowInfo, flowContext);
-	internalCheckAgainstNullTypeAnnotation(scope, requiredType, expression, nullStatus, flowContext, flowInfo);
+	internalCheckAgainstNullTypeAnnotation(scope, requiredType, expression, nullStatus, flowContext, flowInfo, localFlow);
 }
 private void internalCheckAgainstNullTypeAnnotation(BlockScope scope, TypeBinding requiredType, Expression expression,
-		int nullStatus, FlowContext flowContext, FlowInfo flowInfo) {
-	NullAnnotationMatching annotationStatus = NullAnnotationMatching.analyse(requiredType, expression.resolvedType, null, null, nullStatus, expression, CheckMode.COMPATIBLE);
+		int nullStatus, FlowContext flowContext, FlowInfo flowInfo, boolean localFlow) {
+	NullAnnotationMatching annotationStatus = NullAnnotationMatching.analyse(requiredType, expression.resolvedType, null, null, nullStatus, expression, CheckMode.COMPATIBLE, localFlow);
 	if (annotationStatus.isDefiniteMismatch()) {
 		scope.problemReporter().nullityMismatchingTypeAnnotation(expression, expression.resolvedType, requiredType, annotationStatus);
 	} else {
@@ -283,6 +266,33 @@ private void internalCheckAgainstNullTypeAnnotation(BlockScope scope, TypeBindin
 			flowContext.recordNullityMismatch(scope, expression, expression.resolvedType, requiredType, flowInfo, nullStatus, annotationStatus);
 		}
 	}
+}
+
+/**
+ * Returns the immediately enclosing switch expression (carried by closest blockScope),
+ */
+public SwitchExpression enclosingSwitchExpression(Scope current) {
+	boolean implicitYield = this instanceof YieldStatement yield && yield.isImplicit;
+	do {
+		switch(current.kind) {
+			case Scope.METHOD_SCOPE :
+			case Scope.CLASS_SCOPE :
+			case Scope.COMPILATION_UNIT_SCOPE :
+			case Scope.MODULE_SCOPE :
+				return null;
+			case Scope.BLOCK_SCOPE: {
+				BlockScope bs = (BlockScope) current;
+				if (bs.enclosingCase != null) {
+					if (bs.enclosingCase.swich instanceof SwitchExpression se)
+						return se;
+					if (implicitYield)
+						return null; // do not ascend to enclosing: implicit yield always binds to closest switch{expression|statement}
+				}
+				break;
+			}
+		}
+	} while ((current = current.parent) != null);
+	return null;
 }
 
 /**
@@ -316,13 +326,32 @@ public boolean breaksOut(final char[] label) {
 		public boolean visit(SwitchStatement switchStatement, BlockScope skope) { return label != null; }
 
 		@Override
+		public boolean visit(Block block, BlockScope scope) {
+			if ((block.bits & BlockShouldEndDead) != 0) { // switch rule blocks don't fall through and have an implicit break unless they dead-end already.
+				Statement ultimateStatement = block.statements == null ? null : block.statements[block.statements.length - 1];
+				if (ultimateStatement == null || // empty switch rule block - ought to end with an implicit break;
+					    ultimateStatement.breaksOut(label) || // ends with explicit break;
+							!ultimateStatement.doesNotCompleteNormally()) { // ought to end with an implicit break;
+					this.breaksOut = true;
+					return false;
+				}
+			}
+			return super.visit(block, scope);
+		}
+
+		@Override
 		public boolean visit(BreakStatement breakStatement, BlockScope skope) {
+			if (breakStatement.label != null && !CharOperation.equals(label, breakStatement.label)) {
+				return false;
+			}
 			if (label == null || CharOperation.equals(label,  breakStatement.label))
 				this.breaksOut = true;
 	    	return false;
 	    }
 		@Override
 		public boolean visit(YieldStatement yieldStatement, BlockScope skope) {
+			if (yieldStatement.isImplicit && yieldStatement.switchExpression == null) // implicit yield in a switch rule with a statement expression implies an implicit break;
+				this.breaksOut = true;
 	    	return false;
 	    }
 		public boolean breaksOut() {
@@ -360,8 +389,7 @@ public int complainIfUnreachable(FlowInfo flowInfo, BlockScope scope, int previo
 			this.bits &= ~ASTNode.IsReachable;
 		if (flowInfo == FlowInfo.DEAD_END) {
 			if (previousComplaintLevel < COMPLAINED_UNREACHABLE) {
-				if (!this.doNotReportUnreachable())
-					scope.problemReporter().unreachableCode(this);
+				scope.problemReporter().unreachableCode(this);
 				if (endOfBlock)
 					scope.checkUnclosedCloseables(flowInfo, null, null, null);
 			}
@@ -378,9 +406,6 @@ public int complainIfUnreachable(FlowInfo flowInfo, BlockScope scope, int previo
 	return previousComplaintLevel;
 }
 
-protected boolean doNotReportUnreachable() {
-	return false;
-}
 /**
  * Generate invocation arguments, considering varargs methods
  */
@@ -450,12 +475,20 @@ public boolean isBoxingCompatible(TypeBinding expressionType, TypeBinding target
 	return expressionType.isBaseType()  // narrowing then boxing ? Only allowed for some target types see 362279
 		&& !targetType.isBaseType()
 		&& !targetType.isTypeVariable()
-		&& scope.compilerOptions().sourceLevel >= org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants.JDK1_5 // autoboxing
 		&& (targetType.id == TypeIds.T_JavaLangByte || targetType.id == TypeIds.T_JavaLangShort || targetType.id == TypeIds.T_JavaLangCharacter)
 		&& expression.isConstantValueOfTypeAssignableToType(expressionType, scope.environment().computeBoxingType(targetType));
 }
 
 public boolean isEmptyBlock() {
+	return false;
+}
+
+public boolean isImplicitSuper() {
+	return false;
+}
+
+// for switch statement
+public boolean isTrulyExpression() {
 	return false;
 }
 
