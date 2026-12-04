@@ -900,21 +900,23 @@ public class EqualExpression extends BinaryExpression {
 	}
 
 	/**
-	 * Answers whether the static type is a wrapper class or {@link Number}. A type variable or capture is judged
-	 * by its class bound, an intersection by its components.
+	 * Answers whether the static type is a wrapper class or {@link Number} (or {@link String} if {@code string}).
+	 * A type variable or capture is judged by its class bound, an intersection by its components.
 	 */
-	private static boolean isWrapperOrNumber(TypeBinding type) {
+	private static boolean hasDubiousStaticType(TypeBinding type, boolean string) {
 		if (type instanceof TypeVariableBinding typeVariable) {
 			ReferenceBinding classBound = typeVariable.superclass();
-			return classBound != null && TypeBinding.notEquals(classBound, typeVariable) && isWrapperOrNumber(classBound);
+			return classBound != null && TypeBinding.notEquals(classBound, typeVariable) && hasDubiousStaticType(classBound, string);
 		}
 		if (type instanceof IntersectionTypeBinding18 intersection) {
 			for (ReferenceBinding component : intersection.intersectingTypes) {
-				if (isWrapperOrNumber(component))
+				if (hasDubiousStaticType(component, string))
 					return true;
 			}
 			return false;
 		}
+		if (string)
+			return type.id == TypeIds.T_JavaLangString;
 		return type.isBoxedPrimitiveType()
 				|| (type instanceof ReferenceBinding referenceType
 						&& CharOperation.equals(referenceType.compoundName, TypeConstants.JAVA_LANG_NUMBER));
@@ -929,9 +931,9 @@ public class EqualExpression extends BinaryExpression {
 	private boolean isDubiousReferenceComparison(TypeBinding leftType, TypeBinding rightType) {
 		if (leftType == TypeBinding.NULL || rightType == TypeBinding.NULL)
 			return false; // comparing with null is a deliberate reference comparison
-		if (isWrapperOrNumber(leftType) || isWrapperOrNumber(rightType))
+		if (hasDubiousStaticType(leftType, false) || hasDubiousStaticType(rightType, false))
 			return true;
-		return leftType.erasure().id == TypeIds.T_JavaLangString && rightType.erasure().id == TypeIds.T_JavaLangString
+		return hasDubiousStaticType(leftType, true) && hasDubiousStaticType(rightType, true)
 				&& (this.left.constant == Constant.NotAConstant || this.right.constant == Constant.NotAConstant);
 	}
 

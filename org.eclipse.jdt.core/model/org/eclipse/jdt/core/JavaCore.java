@@ -1711,8 +1711,8 @@ public final class JavaCore extends Plugin {
 	 * <code>!=</code> compares two references where the static type of at least one operand is a wrapper class
 	 * ({@link Boolean}, {@link Byte}, {@link Short}, {@link Character}, {@link Integer}, {@link Long},
 	 * {@link Float} or {@link Double}) or {@link Number}, or where both operands have static type {@link String}.
-	 * For type variables and wildcard captures their erasure is used. Such a comparison tests object identity,
-	 * not the value, as in:</p>
+	 * A type variable or wildcard capture is judged by its class bound, an intersection type by its components.
+	 * Such a comparison tests object identity, not the value, as in:</p>
 	 * <pre>
 	 * Long a = 1234L, b = 1234L;
 	 * boolean same = a == b; // compares references, not values

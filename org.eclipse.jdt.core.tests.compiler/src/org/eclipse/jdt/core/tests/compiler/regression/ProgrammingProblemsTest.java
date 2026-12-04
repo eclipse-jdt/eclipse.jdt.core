@@ -4559,7 +4559,7 @@ public void testGH2176_boundsConstantsAndIncompatibleOperands() {
 }
 
 //https://github.com/eclipse-jdt/eclipse.jdt.core/issues/2176
-//wrappers behind inferred intersections, captures with a class bound, and intersection casts
+//wrappers and strings behind inferred intersections, captures with a class bound, and intersection casts
 public void testGH2176_intersectionsAndCaptures() {
 	Runner runner = new Runner();
 	runner.customOptions = getCompilerOptions();
@@ -4570,10 +4570,13 @@ public void testGH2176_intersectionsAndCaptures() {
 			import java.util.List;
 			abstract class C {
 				interface Box<T extends Number> { T get(); }
+				interface Pair<S, T extends S> { T get(); }
 				abstract <T extends Number & Comparable<T>> T read(String key);
 				boolean c1() { return read("left") == read("right"); }
 				boolean c2(Box<? extends Comparable<?>> b) { return b.get() == b.get(); }
-				boolean c4(Object o) { return (Integer & java.io.Serializable) o == o; }
+				boolean c3(Object o) { return (Integer & java.io.Serializable) o == o; }
+				boolean c4(Pair<String, ? extends java.io.Serializable> p) { return p.get() == p.get(); }
+				boolean c5(Pair<Integer, ? extends java.io.Serializable> p) { return p.get() == p.get(); }
 				boolean no1(List<? super Integer> l, Object o) { return l.get(0) == o; }
 				<O extends Object & java.io.Serializable> boolean no2(O a, O b) { return a == b; }
 				<T> boolean no3(T a, T b) { return a == b; }
@@ -4584,20 +4587,30 @@ public void testGH2176_intersectionsAndCaptures() {
 	runner.expectedCompilerLog =
 		"""
 		----------
-		1. ERROR in C.java (at line 5)
+		1. ERROR in C.java (at line 6)
 			boolean c1() { return read("left") == read("right"); }
 			                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 		Dubious operand types for '==': capture-Y#0-of T extends Comparable<capture-Y#0-of T>&Number and capture-Y#0-of T extends Comparable<capture-Y#0-of T>&Number are references
 		----------
-		2. ERROR in C.java (at line 6)
+		2. ERROR in C.java (at line 7)
 			boolean c2(Box<? extends Comparable<?>> b) { return b.get() == b.get(); }
 			                                                    ^^^^^^^^^^^^^^^^^^
 		Dubious operand types for '==': capture#1-of ? extends Comparable<?> and capture#3-of ? extends Comparable<?> are references
 		----------
-		3. ERROR in C.java (at line 7)
-			boolean c4(Object o) { return (Integer & java.io.Serializable) o == o; }
+		3. ERROR in C.java (at line 8)
+			boolean c3(Object o) { return (Integer & java.io.Serializable) o == o; }
 			                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 		Dubious operand types for '==': Integer & Serializable and Object are references
+		----------
+		4. ERROR in C.java (at line 9)
+			boolean c4(Pair<String, ? extends java.io.Serializable> p) { return p.get() == p.get(); }
+			                                                                    ^^^^^^^^^^^^^^^^^^
+		Dubious operand types for '==': capture#5-of ? extends Serializable and capture#6-of ? extends Serializable are references
+		----------
+		5. ERROR in C.java (at line 10)
+			boolean c5(Pair<Integer, ? extends java.io.Serializable> p) { return p.get() == p.get(); }
+			                                                                     ^^^^^^^^^^^^^^^^^^
+		Dubious operand types for '==': capture#7-of ? extends Serializable and capture#8-of ? extends Serializable are references
 		----------
 		""";
 	runner.javacTestOptions = JavacTestOptions.Excuse.EclipseWarningConfiguredAsError;
