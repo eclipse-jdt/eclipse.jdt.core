@@ -1705,12 +1705,22 @@ public final class JavaCore extends Plugin {
 	public static final String COMPILER_PB_UNLIKELY_EQUALS_ARGUMENT_TYPE = PLUGIN_ID + ".compiler.problem.unlikelyEqualsArgumentType"; //$NON-NLS-1$
 
 	/**
-	 * Compiler option ID: Reporting an equal comparison with dubious reference types, i.e. wrapper types (Integer, Long) for primitives (int, resp. long) and Strings.
+	 * Compiler option ID: Reporting a reference comparison of wrapper objects or strings.
 	 * <p>
-	 * When enabled, the compiler will issue an error or a warning if a comparison
-	 * is involving wrapper type (or String) operands (e.g <code>'1234L == 5678L'</code>).</p>
+	 * When enabled, the compiler will issue an error or a warning when the operator <code>==</code> or <code>!=</code>
+	 * compares two references where at least one operand is an instance of a wrapper class
+	 * ({@link Boolean}, {@link Byte}, {@link Short}, {@link Character}, {@link Integer}, {@link Long},
+	 * {@link Float} or {@link Double}) or of {@link Number}, or where both operands are {@link String}s.
+	 * Such a comparison tests object identity, not the value, as in:</p>
+	 * <pre>
+	 * Long a = 1234L, b = 1234L;
+	 * boolean same = a == b; // compares references, not values
+	 * </pre>
 	 * <p>
-	 * This warning can be suppressed using {@code @SuppressWarnings("reference-comparison")}.
+	 * No problem is reported when one operand is <code>null</code>, or when one operand has a primitive type,
+	 * because then the wrapper is unboxed and the values are compared.</p>
+	 * <p>
+	 * This problem can be suppressed using {@code @SuppressWarnings("reference-comparison")}.</p>
 	 * <dl>
 	 * <dt>Option id:</dt><dd><code>"org.eclipse.jdt.core.compiler.problem.dubiousReferenceComparison"</code></dd>
 	 * <dt>Possible values:</dt><dd><code>{ "error", "warning", "info", "ignore" }</code></dd>
