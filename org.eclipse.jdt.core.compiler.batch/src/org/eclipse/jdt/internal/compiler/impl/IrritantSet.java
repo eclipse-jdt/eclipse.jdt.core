@@ -206,9 +206,6 @@ public class IrritantSet {
 
 		UNLIKELY_ARGUMENT_TYPE
 			.set(CompilerOptions.UnlikelyEqualsArgumentType);
-
-		DUBIOUS_REFERENCE_COMPARISON
-			.set(CompilerOptions.DubiousReferenceComparison);
 	}
 	// Internal state
 

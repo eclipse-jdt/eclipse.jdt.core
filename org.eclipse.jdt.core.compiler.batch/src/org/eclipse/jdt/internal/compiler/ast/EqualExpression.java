@@ -903,6 +903,24 @@ public class EqualExpression extends BinaryExpression {
 						&& CharOperation.equals(referenceType.compoundName, TypeConstants.JAVA_LANG_NUMBER));
 	}
 
+	/**
+	 * Answers whether a valid reference comparison compares a wrapper object (or {@link Number}) with any other
+	 * reference, or two strings that are not both compile-time constants (those are interned, JLS 3.10.5).
+	 * Type variables, captures and intersections are judged by their erasure.
+	 * Arrays are not checked: they have no value equality ({@code equals()} is identity), and comparing an
+	 * array to a sentinel such as an empty-array constant is an established idiom.
+	 */
+	private boolean isDubiousReferenceComparison(TypeBinding leftType, TypeBinding rightType) {
+		if (leftType == TypeBinding.NULL || rightType == TypeBinding.NULL)
+			return false; // comparing with null is a deliberate reference comparison
+		TypeBinding leftErasure = leftType.erasure();
+		TypeBinding rightErasure = rightType.erasure();
+		if (isWrapperOrNumber(leftErasure) || isWrapperOrNumber(rightErasure))
+			return true;
+		return leftErasure.id == TypeIds.T_JavaLangString && rightErasure.id == TypeIds.T_JavaLangString
+				&& (this.left.constant == Constant.NotAConstant || this.right.constant == Constant.NotAConstant);
+	}
+
 	@Override
 	public TypeBinding resolveType(BlockScope scope) {
 
@@ -933,20 +951,6 @@ public class EqualExpression extends BinaryExpression {
 			if (rightType != TypeBinding.NULL && rightType.isBaseType()) {
 				leftType = scope.environment().computeBoxingType(leftType);
 			}
-		}
-
-		// Check for dubious comparisons of references: a wrapper object (or Number) against any other
-		// reference, or two strings. When one operand is primitive (or a calculation, e.g. x1 == (x2 + 1)),
-		// the wrapper has been unboxed above and values are compared, so nothing is reported.
-		// When comparing a reference to null the developer is aware of comparing references.
-		// Arrays are not checked: they have no value equality (equals() is identity), and comparing an
-		// array to a sentinel such as an empty-array constant is an established idiom.
-		if (leftType != TypeBinding.NULL && rightType != TypeBinding.NULL
-				&& ((isWrapperOrNumber(leftType) && !rightType.isPrimitiveType())
-					|| (isWrapperOrNumber(rightType) && !leftType.isPrimitiveType())
-					|| (leftType.id == TypeIds.T_JavaLangString && rightType.id == TypeIds.T_JavaLangString)))
-		{
-			scope.problemReporter().dubiousComparison(this, operatorToString(), leftType, rightType);
 		}
 
 		// both base type
@@ -1001,6 +1005,9 @@ public class EqualExpression extends BinaryExpression {
 				computeConstant(leftType, rightType);
 			} else {
 				this.constant = Constant.NotAConstant;
+			}
+			if (isDubiousReferenceComparison(leftType, rightType)) {
+				scope.problemReporter().dubiousComparison(this, operatorToString(), leftType, rightType);
 			}
 			TypeBinding objectType = scope.getJavaLangObject();
 			this.left.computeConversion(scope, objectType, leftType);

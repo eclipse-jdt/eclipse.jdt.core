@@ -2342,7 +2342,7 @@ void setSourceStart(int sourceStart);
 	int UnlikelyCollectionMethodArgumentType = 1200;
 	/** @since 3.13 */
 	int UnlikelyEqualsArgumentType = 1201;
-	/** @since 3.38 */
+	/** @since 3.48 */
 	int DubiousReferenceComparison = 1202;
 
 	/* Local-Variable Type Inference */

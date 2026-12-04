@@ -1707,18 +1707,20 @@ public final class JavaCore extends Plugin {
 	/**
 	 * Compiler option ID: Reporting a reference comparison of wrapper objects or strings.
 	 * <p>
-	 * When enabled, the compiler will issue an error or a warning when the operator <code>==</code> or <code>!=</code>
-	 * compares two references where at least one operand is an instance of a wrapper class
+	 * When enabled, the compiler will issue an error, a warning or an info when the operator <code>==</code> or
+	 * <code>!=</code> compares two references where the static type of at least one operand is a wrapper class
 	 * ({@link Boolean}, {@link Byte}, {@link Short}, {@link Character}, {@link Integer}, {@link Long},
-	 * {@link Float} or {@link Double}) or of {@link Number}, or where both operands are {@link String}s.
-	 * Such a comparison tests object identity, not the value, as in:</p>
+	 * {@link Float} or {@link Double}) or {@link Number}, or where both operands have static type {@link String}.
+	 * For type variables and wildcard captures their erasure is used. Such a comparison tests object identity,
+	 * not the value, as in:</p>
 	 * <pre>
 	 * Long a = 1234L, b = 1234L;
 	 * boolean same = a == b; // compares references, not values
 	 * </pre>
 	 * <p>
-	 * No problem is reported when one operand is <code>null</code>, or when one operand has a primitive type,
-	 * because then the wrapper is unboxed and the values are compared.</p>
+	 * No problem is reported when one operand is <code>null</code>, when one operand has a primitive type
+	 * (the wrapper is unboxed and the values are compared), or when both operands are constant strings
+	 * (which are interned).</p>
 	 * <p>
 	 * This problem can be suppressed using {@code @SuppressWarnings("reference-comparison")}.</p>
 	 * <dl>
@@ -1726,7 +1728,7 @@ public final class JavaCore extends Plugin {
 	 * <dt>Possible values:</dt><dd><code>{ "error", "warning", "info", "ignore" }</code></dd>
 	 * <dt>Default:</dt><dd><code>"info"</code></dd>
 	 * </dl>
-	 * @since 3.38
+	 * @since 3.49
 	 * @category CompilerOptionID
 	 */
 	public static final String COMPILER_PB_DUBIOUS_REFERENCE_COMPARISON = PLUGIN_ID + ".compiler.problem.dubiousReferenceComparison"; //$NON-NLS-1$

@@ -13567,7 +13567,7 @@ public void testGitHub2176WarningEnabled(){
 }
 
 /**
- * Test case for enabling the dubious reference comparison warning.
+ * Test case for disabling the dubious reference comparison problem.
  */
 public void testGitHub2176WarningDisabled(){
 	this.runConformTest(
