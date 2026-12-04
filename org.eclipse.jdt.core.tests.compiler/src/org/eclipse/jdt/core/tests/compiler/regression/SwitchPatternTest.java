@@ -9689,8 +9689,6 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3559
 	// Boolean switch inconsistency between ECJ and javac
 	public void testIssue3559() throws Exception {
-		if (this.complianceLevel > ClassFileConstants.JDK23) // 21-23 testing is good enough
-			return;
 		runNegativeTest(
 			new String[] {
 				"X.java",

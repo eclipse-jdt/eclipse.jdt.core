@@ -8671,4 +8671,195 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				"NoopB");
 	}
 
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5848
+	// ECJ crashes when a cast switch expression is assigned to an unused local
+	public void testIssue5848() {
+		Map<String, String> compilerOptions = getCompilerOptions();
+		compilerOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.DISABLED);
+		runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+						    static int k = 3;
+
+						    static int g() {
+						        int x = (int) (switch (k) { case 0 -> 1L; default -> 2L; });
+						        return 7;
+						    }
+
+						    public static void main(String[] args) {
+						        System.out.println(g());
+						    }
+						}
+						"""
+				},
+				"7",
+				compilerOptions
+				);
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5832
+	// Internal compiler error for an unused local initialized with a cast switch expression
+	public void testIssue5832() {
+		Map<String, String> compilerOptions = getCompilerOptions();
+		compilerOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.DISABLED);
+		runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+
+						        static long narrow(int i) {
+						                int unused = (int) switch (i) { default -> 1.5; };
+						                Object o = (Object) switch (i) { default -> 1.5; };
+						                byte b = (byte) switch (i) { default -> 1; };
+						                return (long) switch (i) { default -> i; };
+						        }
+
+						        public static void main(String[] args) {
+						                narrow(1);
+						                System.out.println("ok");
+						        }
+						}
+						"""
+				},
+				"ok",
+				compilerOptions
+				);
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5832
+	// Internal compiler error for an unused local initialized with a cast switch expression
+	public void testIssue5832_2() {
+		Map<String, String> compilerOptions = getCompilerOptions();
+		compilerOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.DISABLED);
+		runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+						        static void widen(int i) {
+						                long unused = (long) switch (i) { default -> i; };
+						        }
+
+						        public static void main(String[] args) {
+						                widen(1);
+						                System.out.println("ok");
+						        }
+						}
+						"""
+				},
+				"ok",
+				compilerOptions
+				);
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5832
+	// Internal compiler error for an unused local initialized with a cast switch expression
+	public void testIssue5832_3() { // test compound assignment scenario
+		Map<String, String> compilerOptions = getCompilerOptions();
+		compilerOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.DISABLED);
+		runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+						        static void m(int i) {
+						                long e = 0;
+						                e += switch (i) {
+						                        default -> 1;
+						                };
+						                e += switch (i) {
+						                        default -> 1L;
+						                };
+						                double v = 1;
+						                v *= switch (i) {
+												default -> 1F;
+				                		};
+										int j = switch (i) { default -> 1; };
+				                		j += switch (i) { default -> 1; };
+						        }
+
+						        public static void main(String[] args) {
+						                m(1);
+						                System.out.println("ok");
+						        }
+						}
+						"""
+				},
+				"ok",
+				compilerOptions
+				);
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5832
+	// Internal compiler error for an unused local initialized with a cast switch expression
+	public void testIssue5832_4() { // test compound assignment scenario
+		Map<String, String> compilerOptions = getCompilerOptions();
+		compilerOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.DISABLED);
+		runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+						        static long m(int i) {
+						                long total = 0;
+						                total += switch (i) {
+						                        default -> {
+						                                long e = 0;
+						                                e += switch (i) {
+						                                        default -> 1;
+						                                };
+						                                yield 1;
+						                        }
+						                };
+						                int unused = (int) switch (i) { default -> 1L; };
+						                return total;
+						        }
+
+						        public static void main(String[] args) {
+						                System.out.println(m(1));
+						        }
+						}
+						"""
+				},
+				"1",
+				compilerOptions
+				);
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5832
+	// Internal compiler error for an unused local initialized with a cast switch expression
+	public void testIssue5832_5() { // test compound assignment scenario
+		Map<String, String> compilerOptions = getCompilerOptions();
+		compilerOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.DISABLED);
+		runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+						        public static void main(String[] args) {
+						                int i = args.length;
+						                System.out.println(switch (i) {
+						                        case 0 -> {
+						                                double v = 1;
+						                                v *= switch (i) {
+						                                        default -> 1F;
+						                                };
+						                                yield 0;
+						                        }
+						                        default -> 1;
+						                });
+						                System.out.println("ok");
+						        }
+						}
+						"""
+				},
+				"0\n" +
+				"ok",
+				compilerOptions
+				);
+	}
+
 }
