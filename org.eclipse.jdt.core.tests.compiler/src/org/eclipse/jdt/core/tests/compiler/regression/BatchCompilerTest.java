@@ -840,8 +840,7 @@ public void test012b(){
         "      deprecation        + deprecation outside deprecated code\n" +
         "      discouraged        + use of types matching a discouraged access rule\n" +
         "      dubiousReferenceComparison\n" +
-        "                         + dubious reference comparison of primitive wrappers\n" +
-        "                           or strings\n" +
+        "                           == or != on wrapper objects, Number or strings\n" +
         "      emptyBlock           undocumented empty block\n" +
         "      enumIdentifier       ''enum'' used as identifier\n" +
         "      enumSwitch           incomplete enum switch\n" +
