@@ -1235,6 +1235,530 @@ public void testGH1382_singleName() throws Exception {
 	assertContainsClassConstant(result, "api/Constants$C3");
 }
 
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5822
+// ECJ incorrectly skips evaluation of boolean XOR and OR operands
+public void testGH5822_xorIf() {
+	runConformTest(new String[] { "X.java", """
+		public class X {
+			static StringBuilder log = new StringBuilder();
+			static boolean c(boolean v) { log.append('c'); return v; }
+			static boolean y(boolean v) { log.append('y'); return v; }
+			static boolean f(boolean c, boolean y) {
+				if ((c(c) && false) ^ y(y)) return true;
+				return false;
+			}
+			static void run(boolean c, boolean y) {
+				log.setLength(0);
+				f(c, y);
+				System.out.println(log);
+			}
+			public static void main(String[] args) {
+				run(false, true);
+				run(true, true);
+				run(true, false);
+				run(false, false);
+			}
+		}
+		""" }, "cy\ncy\ncy\ncy");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5822
+// ECJ incorrectly skips evaluation of boolean XOR and OR operands
+public void testGH5822_xorReversed() {
+	runConformTest(new String[] { "X.java", """
+		public class X {
+			static StringBuilder log = new StringBuilder();
+			static boolean c(boolean v) { log.append('c'); return v; }
+			static boolean y(boolean v) { log.append('y'); return v; }
+			static boolean f(boolean c, boolean y) {
+				if (y(y) ^ (c(c) && false)) return true;
+				return false;
+			}
+			static void run(boolean c, boolean y) {
+				log.setLength(0);
+				f(c, y);
+				System.out.println(log);
+			}
+			public static void main(String[] args) {
+				run(false, true);
+				run(true, true);
+				run(true, false);
+				run(false, false);
+			}
+		}
+		""" }, "yc\nyc\nyc\nyc");
+}
+
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5822
+// ECJ incorrectly skips evaluation of boolean XOR and OR operands
+public void testGH5822_xorTrueIf() {
+	runConformTest(new String[] { "X.java", """
+		public class X {
+			static StringBuilder log = new StringBuilder();
+			static boolean c(boolean v) { log.append('c'); return v; }
+			static boolean y(boolean v) { log.append('y'); return v; }
+			static boolean f(boolean c, boolean y) {
+				if ((c(c) || true) ^ y(y)) return true;
+				return false;
+			}
+			static void run(boolean c, boolean y) {
+				log.setLength(0);
+				boolean r = f(c, y);
+				System.out.println(log + ":" + r);
+			}
+			public static void main(String[] args) {
+				run(false, true);
+				run(true, true);
+				run(true, false);
+				run(false, false);
+			}
+		}
+		""" }, "cy:false\ncy:false\ncy:true\ncy:true");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5822
+// ECJ incorrectly skips evaluation of boolean XOR and OR operands
+public void testGH5822_xorTrueReversed() {
+	runConformTest(new String[] { "X.java", """
+		public class X {
+			static StringBuilder log = new StringBuilder();
+			static boolean c(boolean v) { log.append('c'); return v; }
+			static boolean y(boolean v) { log.append('y'); return v; }
+			static boolean f(boolean c, boolean y) {
+				if (y(y) ^ (c(c) || true)) return true;
+				return false;
+			}
+			static void run(boolean c, boolean y) {
+				log.setLength(0);
+				boolean r = f(c, y);
+				System.out.println(log + ":" + r);
+			}
+			public static void main(String[] args) {
+				run(false, true);
+				run(true, true);
+				run(true, false);
+				run(false, false);
+			}
+		}
+		""" }, "yc:false\nyc:false\nyc:true\nyc:true");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5822
+// ECJ incorrectly skips evaluation of boolean XOR and OR operands
+public void testGH5822_xorTrueTernaryAndNegation() {
+	runConformTest(new String[] { "X.java", """
+		public class X {
+			static StringBuilder log = new StringBuilder();
+			static boolean c(boolean v) { log.append('c'); return v; }
+			static boolean y(boolean v) { log.append('y'); return v; }
+			static int f(boolean c, boolean y) {
+				return ((c(c) || true) ^ y(y)) ? 1 : 0;
+			}
+			static boolean g(boolean c, boolean y) {
+				if (!(y(y) ^ (c(c) || true))) return true;
+				return false;
+			}
+			static void runF(boolean c, boolean y) {
+				log.setLength(0);
+				int r = f(c, y);
+				System.out.print(log + ":" + r + " ");
+			}
+			static void runG(boolean c, boolean y) {
+				log.setLength(0);
+				boolean r = g(c, y);
+				System.out.print(log + ":" + r + " ");
+			}
+			public static void main(String[] args) {
+				runF(false, true); runF(true, true); runF(true, false); runF(false, false);
+				System.out.println();
+				runG(false, true); runG(true, true); runG(true, false); runG(false, false);
+				System.out.println();
+			}
+		}
+		""" }, "cy:0 cy:0 cy:1 cy:1 \nyc:true yc:true yc:false yc:false");
+}
+
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5822
+// ECJ incorrectly skips evaluation of boolean XOR and OR operands
+public void testGH5822_orFalseIf() {
+	runConformTest(new String[] { "X.java", """
+		public class X {
+			static StringBuilder log = new StringBuilder();
+			static boolean c(boolean v) { log.append('c'); return v; }
+			static boolean y(boolean v) { log.append('y'); return v; }
+			static boolean f(boolean c, boolean y) {
+				if ((c(c) && false) | y(y)) return true;
+				return false;
+			}
+			static void run(boolean c, boolean y) {
+				log.setLength(0);
+				boolean r = f(c, y);
+				System.out.println(log + ":" + r);
+			}
+			public static void main(String[] args) {
+				run(false, true);
+				run(true, true);
+				run(true, false);
+				run(false, false);
+			}
+		}
+		""" }, "cy:true\ncy:true\ncy:false\ncy:false");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5822
+// ECJ incorrectly skips evaluation of boolean XOR and OR operands
+public void testGH5822_orFalseReversed() {
+	runConformTest(new String[] { "X.java", """
+		public class X {
+			static StringBuilder log = new StringBuilder();
+			static boolean c(boolean v) { log.append('c'); return v; }
+			static boolean y(boolean v) { log.append('y'); return v; }
+			static boolean f(boolean c, boolean y) {
+				if (y(y) | (c(c) && false)) return true;
+				return false;
+			}
+			static void run(boolean c, boolean y) {
+				log.setLength(0);
+				boolean r = f(c, y);
+				System.out.println(log + ":" + r);
+			}
+			public static void main(String[] args) {
+				run(false, true);
+				run(true, true);
+				run(true, false);
+				run(false, false);
+			}
+		}
+		""" }, "yc:true\nyc:true\nyc:false\nyc:false");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5822
+// ECJ incorrectly skips evaluation of boolean XOR and OR operands
+public void testGH5822_orTrueWhile() {
+	runConformTest(new String[] { "X.java", """
+		public class X {
+			static StringBuilder log = new StringBuilder();
+			static boolean c(boolean v) { log.append('c'); return v; }
+			static boolean y(boolean v) { log.append('y'); return v; }
+			static boolean f(boolean c, boolean y) {
+				boolean r = false;
+				while ((c(c) || true) | y(y)) { r = true; break; }
+				return r;
+			}
+			static void run(boolean c, boolean y) {
+				log.setLength(0);
+				boolean r = f(c, y);
+				System.out.println(log + ":" + r);
+			}
+			public static void main(String[] args) {
+				run(false, true);
+				run(true, true);
+				run(true, false);
+				run(false, false);
+			}
+		}
+		""" }, "cy:true\ncy:true\ncy:true\ncy:true");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5822
+// ECJ incorrectly skips evaluation of boolean XOR and OR operands
+public void testGH5822_orTrueReversed() {
+	runConformTest(new String[] { "X.java", """
+		public class X {
+			static StringBuilder log = new StringBuilder();
+			static boolean c(boolean v) { log.append('c'); return v; }
+			static boolean y(boolean v) { log.append('y'); return v; }
+			static boolean f(boolean c, boolean y) {
+				if (y(y) | (c(c) || true)) return true;
+				return false;
+			}
+			static void run(boolean c, boolean y) {
+				log.setLength(0);
+				boolean r = f(c, y);
+				System.out.println(log + ":" + r);
+			}
+			public static void main(String[] args) {
+				run(false, true);
+				run(true, true);
+				run(true, false);
+				run(false, false);
+			}
+		}
+		""" }, "yc:true\nyc:true\nyc:true\nyc:true");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5822
+// ECJ incorrectly skips evaluation of boolean XOR and OR operands
+public void testGH5822_orTernaryAndNegation() {
+	runConformTest(new String[] { "X.java", """
+		public class X {
+			static StringBuilder log = new StringBuilder();
+			static boolean c(boolean v) { log.append('c'); return v; }
+			static boolean y(boolean v) { log.append('y'); return v; }
+			static int f(boolean c, boolean y) {
+				return ((c(c) || true) | y(y)) ? 1 : 0;
+			}
+			static boolean g(boolean c, boolean y) {
+				if (!(y(y) | (c(c) && false))) return true;
+				return false;
+			}
+			static void runF(boolean c, boolean y) {
+				log.setLength(0);
+				int r = f(c, y);
+				System.out.print(log + ":" + r + " ");
+			}
+			static void runG(boolean c, boolean y) {
+				log.setLength(0);
+				boolean r = g(c, y);
+				System.out.print(log + ":" + r + " ");
+			}
+			public static void main(String[] args) {
+				runF(false, true); runF(true, true); runF(true, false); runF(false, false);
+				System.out.println();
+				runG(false, true); runG(true, true); runG(true, false); runG(false, false);
+				System.out.println();
+			}
+		}
+		""" }, "cy:1 cy:1 cy:1 cy:1 \nyc:false yc:false yc:true yc:true");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5822
+// ECJ incorrectly skips evaluation of boolean AND operands when one side folds to a constant
+public void testGH5822_andFalseIf() {
+	runConformTest(new String[] { "X.java", """
+		public class X {
+			static StringBuilder log = new StringBuilder();
+			static boolean c(boolean v) { log.append('c'); return v; }
+			static boolean y(boolean v) { log.append('y'); return v; }
+			static boolean f(boolean c, boolean y) {
+				if ((c(c) && false) & y(y)) return true;
+				return false;
+			}
+			static void run(boolean c, boolean y) {
+				log.setLength(0);
+				boolean r = f(c, y);
+				System.out.println(log + ":" + r);
+			}
+			public static void main(String[] args) {
+				run(false, true);
+				run(true, true);
+				run(true, false);
+				run(false, false);
+			}
+		}
+		""" }, "cy:false\ncy:false\ncy:false\ncy:false");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5822
+// ECJ incorrectly skips evaluation of boolean AND operands when one side folds to a constant
+public void testGH5822_andFalseReversed() {
+	runConformTest(new String[] { "X.java", """
+		public class X {
+			static StringBuilder log = new StringBuilder();
+			static boolean c(boolean v) { log.append('c'); return v; }
+			static boolean y(boolean v) { log.append('y'); return v; }
+			static boolean f(boolean c, boolean y) {
+				if (y(y) & (c(c) && false)) return true;
+				return false;
+			}
+			static void run(boolean c, boolean y) {
+				log.setLength(0);
+				boolean r = f(c, y);
+				System.out.println(log + ":" + r);
+			}
+			public static void main(String[] args) {
+				run(false, true);
+				run(true, true);
+				run(true, false);
+				run(false, false);
+			}
+		}
+		""" }, "yc:false\nyc:false\nyc:false\nyc:false");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5822
+// ECJ incorrectly skips evaluation of boolean AND operands when one side folds to a constant
+public void testGH5822_andTrueIf() {
+	runConformTest(new String[] { "X.java", """
+		public class X {
+			static StringBuilder log = new StringBuilder();
+			static boolean c(boolean v) { log.append('c'); return v; }
+			static boolean y(boolean v) { log.append('y'); return v; }
+			static boolean f(boolean c, boolean y) {
+				if ((c(c) || true) & y(y)) return true;
+				return false;
+			}
+			static void run(boolean c, boolean y) {
+				log.setLength(0);
+				boolean r = f(c, y);
+				System.out.println(log + ":" + r);
+			}
+			public static void main(String[] args) {
+				run(false, true);
+				run(true, true);
+				run(true, false);
+				run(false, false);
+			}
+		}
+		""" }, "cy:true\ncy:true\ncy:false\ncy:false");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5822
+// ECJ incorrectly skips evaluation of boolean AND operands when one side folds to a constant
+public void testGH5822_andTrueReversed() {
+	runConformTest(new String[] { "X.java", """
+		public class X {
+			static StringBuilder log = new StringBuilder();
+			static boolean c(boolean v) { log.append('c'); return v; }
+			static boolean y(boolean v) { log.append('y'); return v; }
+			static boolean f(boolean c, boolean y) {
+				if (y(y) & (c(c) || true)) return true;
+				return false;
+			}
+			static void run(boolean c, boolean y) {
+				log.setLength(0);
+				boolean r = f(c, y);
+				System.out.println(log + ":" + r);
+			}
+			public static void main(String[] args) {
+				run(false, true);
+				run(true, true);
+				run(true, false);
+				run(false, false);
+			}
+		}
+		""" }, "yc:true\nyc:true\nyc:false\nyc:false");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5822
+// ECJ incorrectly skips evaluation of boolean AND operands when one side folds to a constant
+public void testGH5822_andTernaryAndNegation() {
+	runConformTest(new String[] { "X.java", """
+		public class X {
+			static StringBuilder log = new StringBuilder();
+			static boolean c(boolean v) { log.append('c'); return v; }
+			static boolean y(boolean v) { log.append('y'); return v; }
+			static int f(boolean c, boolean y) {
+				return ((c(c) && false) & y(y)) ? 1 : 0;
+			}
+			static boolean g(boolean c, boolean y) {
+				if (!(y(y) & (c(c) || true))) return true;
+				return false;
+			}
+			static void runF(boolean c, boolean y) {
+				log.setLength(0);
+				int r = f(c, y);
+				System.out.print(log + ":" + r + " ");
+			}
+			static void runG(boolean c, boolean y) {
+				log.setLength(0);
+				boolean r = g(c, y);
+				System.out.print(log + ":" + r + " ");
+			}
+			public static void main(String[] args) {
+				runF(false, true); runF(true, true); runF(true, false); runF(false, false);
+				System.out.println();
+				runG(false, true); runG(true, true); runG(true, false); runG(false, false);
+				System.out.println();
+			}
+		}
+		""" }, "cy:0 cy:0 cy:0 cy:0 \nyc:false yc:false yc:true yc:true");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5840
+// ECJ incorrectly skips evaluation of boolean AND operands when one side folds to a constant
+public void testIssue5840() {
+	runConformTest(new String[] { "X.java",
+			"""
+			public class X {
+			        static int calls;
+
+			        static boolean f() {
+			                calls++;
+			                return true;
+			        }
+
+			        static void report(String shape, Object result) {
+			                System.out.println(shape + ": " + result + ", calls=" + calls);
+			                calls = 0;
+			        }
+
+			        public static void main(String[] args) {
+			                boolean b = args.length == 0;
+			                int n = 0;
+			                while (b ^ (f() || true)) {
+			                        if (++n == 3) {
+			                                break;
+			                        }
+			                }
+			                report("while (b ^ (f() || true))", n + " iterations");
+
+			                report("(f() && f()) & false ? 1 : 2", (f() && f()) & false ? 1 : 2);
+
+			                report("!b | (f() && false) ? 1 : 2", !b | (f() && false) ? 1 : 2);
+
+			                String taken = "not taken";
+			                if (!b | (f() ? false : false)) {
+			                        taken = "taken";
+			                }
+			                report("if (!b | (f() ? false : false))", taken);
+			        }
+			}
+			"""},
+			"while (b ^ (f() || true)): 0 iterations, calls=1\n" +
+			"(f() && f()) & false ? 1 : 2: 2, calls=2\n" +
+			"!b | (f() && false) ? 1 : 2: 2, calls=1\n" +
+			"if (!b | (f() ? false : false)): not taken, calls=1");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5841
+// (x instanceof T && false) ^ f() as a condition takes the false branch without evaluating f() when the instanceof fails
+public void testIssue5841() {
+	runConformTest(new String[] { "X.java",
+			"""
+			public class X {
+			        static int calls;
+
+			        static boolean f() {
+			                calls++;
+			                return true;
+			        }
+
+			        public static void main(String[] args) {
+			                Object a = null;
+			                if ((a instanceof String && false) ^ f()) {
+			                        System.out.print("taken ");
+			                }
+			                System.out.println("calls=" + calls);
+			        }
+			}
+			"""},
+			"taken calls=1");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5833
+// ClassCastException in OperandStack for an array access with a conditional like (true ^ (b & false)) ? 1 : 0
+public void testIssue5833() {
+	runConformTest(new String[] { "X.java",
+			"""
+			public class X {
+			        static void store(boolean b, int[] v) {
+			                v[0] = (true ^ (b & false)) ? 1 : 0;
+			        }
+
+			        static int load(boolean b, int[] v) {
+			                return v[(true ^ (b & false)) ? 1 : 0];
+			        }
+
+			        public static void main(String[] args) {
+			                int[] v = {0, 2};
+			                store(false, v);
+			                System.out.println(v[0] + " " + load(false, v));
+			        }
+			}
+			"""},
+			"1 2");
+}
 public void testGH1382_qualifiedName() throws Exception {
 	this.runConformTest(
 		new String[] {
