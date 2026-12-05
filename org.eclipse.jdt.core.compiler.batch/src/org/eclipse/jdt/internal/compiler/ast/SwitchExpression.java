@@ -309,13 +309,14 @@ public class SwitchExpression extends SwitchStatement implements IPolyExpression
 		super.generateCode(currentScope, codeStream);
 		if (this.jvmStackVolatile)
 			releaseStackSpillSlots(codeStream);
+		if (!this.isPolyExpression())
+			codeStream.generateImplicitConversion(this.implicitConversion);
 		if (!valueRequired) { // switch expression result discarded (saved to a variable that is not used.)
 			switch(postConversionType(currentScope).id) {
 				case TypeIds.T_long, TypeIds.T_double -> codeStream.pop2();
 				default -> codeStream.pop();
 			}
-		} else if (!this.isPolyExpression())
-			codeStream.generateImplicitConversion(this.implicitConversion);
+		}
 	}
 
 	@Override
