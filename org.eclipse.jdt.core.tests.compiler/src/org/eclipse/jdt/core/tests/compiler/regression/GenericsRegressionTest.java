@@ -6166,7 +6166,12 @@ public void testBug543526() {
 	};
 	runner.expectedCompilerLog =
 			"----------\n" +
-			"1. ERROR in C.java (at line 3)\n" +
+			"1. ERROR in C.java (at line 2)\n" +
+			"	<T extends CharSequence & java.util.List<T>> boolean m(T x) {\n" +
+			"	 ^\n" +
+			"The default method isEmpty() inherited from CharSequence conflicts with another method inherited from List<T>\n" +
+			"----------\n" +
+			"2. ERROR in C.java (at line 3)\n" +
 			"	return x instanceof String;\n" +
 			"	       ^^^^^^^^^^^^^^^^^^^\n" +
 			"Incompatible conditional operand types T and String\n" +
@@ -6183,7 +6188,14 @@ public void testBug543526b() {
 			"	}\n" +
 			"}\n"
 	};
-	runner.runConformTest();
+	runner.expectedCompilerLog =
+			"----------\n" +
+			"1. ERROR in C.java (at line 2)\n" +
+			"	<T extends CharSequence & java.util.List<T>> boolean m(T x) {\n" +
+			"	 ^\n" +
+			"The default method isEmpty() inherited from CharSequence conflicts with another method inherited from List<T>\n" +
+			"----------\n";
+	runner.runNegativeTest(); // was incorrectly a conform test earlier.
 }
 public void testBug552388() {
 	runNegativeTest(
