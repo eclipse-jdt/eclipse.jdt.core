@@ -8862,4 +8862,33 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				);
 	}
 
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5849
+	// ECJ emits false operand stack warning after code-generation restart
+	public void testIssue5849() {
+		Map<String, String> compilerOptions = getCompilerOptions();
+		compilerOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.DISABLED);
+		String [] source = new String[] {
+				"X.java",
+				"""
+				public class X {
+					static int k = 3;
+
+					static int g() {
+						int x = 1;
+						x += switch (k) { case 0 -> 1; default -> 2; };
+						int n = 0;
+						do { n++; } while (--x > 0);
+						return n;
+					}
+
+					public static void main(String[] a) {
+						System.out.println(g());
+					}
+				}
+				"""
+		};
+		runWarningTest(source, "", compilerOptions);
+		runConformTest(source, "3", compilerOptions);
+	}
+
 }
