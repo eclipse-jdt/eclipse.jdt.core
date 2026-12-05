@@ -113,7 +113,7 @@ public class CompilerInvocationTests extends AbstractRegressionTest {
 				String token = CompilerOptions.warningTokenFromIrritant(irritant);
 				if (token != null) {
 					matcher.put(token, token);
-					assertTrue(CompilerOptions.warningTokenToIrritants(token) != null);
+					assertNotNull("Token " + token + " should be in CompilerOptions", CompilerOptions.warningTokenToIrritants(token));
 				}
 			}
 		}
@@ -125,7 +125,7 @@ public class CompilerInvocationTests extends AbstractRegressionTest {
 		assertEquals(allTokens.length, matcher.size());
 		for (int i = 0; i < length; i++) {
 			Object object = matcher.get(allTokens[i]);
-			assertNotNull(object);
+			assertNotNull("token " + allTokens[i] + " should be found", object);
 		}
 	}
 
@@ -455,6 +455,7 @@ public void test011_problem_categories() {
 		expectedProblemAttributes.put("DisallowedTargetForAnnotation", new ProblemAttributes(CategorizedProblem.CAT_TYPE));
 		expectedProblemAttributes.put("DisallowedExplicitThisParameter", new ProblemAttributes(CategorizedProblem.CAT_SYNTAX));
 		expectedProblemAttributes.put("DiscouragedReference", new ProblemAttributes(CategorizedProblem.CAT_RESTRICTION));
+		expectedProblemAttributes.put("DubiousReferenceComparison", new ProblemAttributes(CategorizedProblem.CAT_POTENTIAL_PROGRAMMING_PROBLEM));
 		expectedProblemAttributes.put("DuplicateAnnotation", new ProblemAttributes(CategorizedProblem.CAT_TYPE));
 		expectedProblemAttributes.put("DuplicateAnnotationNotMarkedRepeatable", new ProblemAttributes(CategorizedProblem.CAT_TYPE));
 		expectedProblemAttributes.put("DuplicateAnnotationMember", new ProblemAttributes(CategorizedProblem.CAT_INTERNAL));
@@ -1609,6 +1610,7 @@ public void test012_compiler_problems_tuning() {
 		expectedProblemAttributes.put("DisallowedTargetForAnnotation", SKIP);
 		expectedProblemAttributes.put("DisallowedTargetForContainerAnnotationType", SKIP);
 		expectedProblemAttributes.put("DiscouragedReference", new ProblemAttributes(JavaCore.COMPILER_PB_DISCOURAGED_REFERENCE));
+		expectedProblemAttributes.put("DubiousReferenceComparison", new ProblemAttributes(JavaCore.COMPILER_PB_DUBIOUS_REFERENCE_COMPARISON));
 		expectedProblemAttributes.put("DuplicateAnnotation", SKIP);
 		expectedProblemAttributes.put("DuplicateAnnotationNotMarkedRepeatable", SKIP);
 		expectedProblemAttributes.put("DuplicateAnnotationMember", SKIP);
