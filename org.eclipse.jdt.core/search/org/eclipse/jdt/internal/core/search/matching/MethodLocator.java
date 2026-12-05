@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2019 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -18,9 +18,13 @@ package org.eclipse.jdt.internal.core.search.matching;
 
 import static org.eclipse.jdt.internal.core.JavaModelManager.trace;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.eclipse.core.resources.IResource;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.jdt.core.Flags;
@@ -28,6 +32,7 @@ import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaElement;
 import org.eclipse.jdt.core.IMethod;
 import org.eclipse.jdt.core.IType;
+import org.eclipse.jdt.core.ITypeHierarchy;
 import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.core.Signature;
 import org.eclipse.jdt.core.compiler.CharOperation;
@@ -58,6 +63,10 @@ public char[][][] allSuperDeclaringTypeNames;
 private char[][][] samePkgSuperDeclaringTypeNames;
 
 protected MatchLocator matchLocator;
+// names of the types that a missing type must have to be related to the focus, null when not known
+private Set<String> relatedTypeNames;
+private Set<String> relatedMissingTypeSimpleNames;
+private boolean relatedTypeNamesComputed;
 //method declarations which parameters verification fail
 private Map<ASTNode, Boolean> methodDeclarationsWithInvalidParam = new HashMap<>();
 
@@ -798,7 +807,7 @@ public int resolveLevel(Binding binding) {
 protected int resolveLevel(MessageSend messageSend) {
 	MethodBinding method = messageSend.binding;
 	if (method == null) {
-		return INACCURATE_MATCH;
+		return resolveLevelForUnboundMessageSend(messageSend);
 	}
 	if (messageSend.resolvedType == null) {
 		// Closest match may have different argument numbers when ProblemReason is NotFound
@@ -806,7 +815,8 @@ protected int resolveLevel(MessageSend messageSend) {
 		// see bug https://bugs.eclipse.org/bugs/show_bug.cgi?id=97322
 		int argLength = messageSend.arguments == null ? 0 : messageSend.arguments.length;
 		if (this.pattern.parameterSimpleNames == null || argLength == this.pattern.parameterSimpleNames.length) {
-			return INACCURATE_MATCH;
+			// the method is not found, for example because a super type of the receiver is missing
+			return resolveLevelForUnboundMessageSend(messageSend);
 		}
 		return IMPOSSIBLE_MATCH;
 	}
@@ -844,6 +854,161 @@ protected int resolveLevel(MessageSend messageSend) {
 		declaringLevel = resolveLevelForType(this.pattern.declaringSimpleName, this.pattern.declaringQualification, method.declaringClass);
 	}
 	return (methodLevel & MATCH_LEVEL_MASK) > (declaringLevel & MATCH_LEVEL_MASK) ? declaringLevel : methodLevel; // return the weaker match
+}
+
+/*
+ * The message send has no method binding, or the method is not found. This occurs for example when
+ * the receiver is a field whose type has a type argument that is missing from the class path, such
+ * as a ThreadLocal<TransactionManager> without the JTA jar: the receiver does not resolve, but its
+ * static type is known. When that type is not the declaring type of the pattern, a subtype
+ * of it or a super type that declares the method, then the message send cannot invoke the searched
+ * method. A type in the hierarchy of the receiver can be missing from the class path. Such a type
+ * is related to the searched method only when it has the name of a type in the hierarchy of the
+ * declaring type, or of a super type of it that is missing too.
+ */
+private int resolveLevelForUnboundMessageSend(MessageSend messageSend) {
+	if (this.pattern.declaringSimpleName == null && this.pattern.declaringQualification == null) {
+		return INACCURATE_MATCH; // any declaring type will do, but the method itself is unknown
+	}
+	if (messageSend.receiver == null || messageSend.receiver.resolvedType == null) {
+		return INACCURATE_MATCH;
+	}
+	if (messageSend instanceof JavadocMessageSend) {
+		return INACCURATE_MATCH; // a reference in a comment with a wrong type name, which a rename can fix
+	}
+	if (messageSend.receiver instanceof ThisReference thisReference && thisReference.isImplicitThis()) {
+		return INACCURATE_MATCH; // the method can also come from an enclosing type
+	}
+	TypeBinding receiverType = messageSend.receiver.resolvedType;
+	if (receiverType.isTypeVariable() || receiverType.isIntersectionType18() || receiverType.isCapture()
+			|| receiverType.isWildcard()) {
+		return INACCURATE_MATCH; // erasure does not tell all the types the receiver can have
+	}
+	if (!(receiverType.erasure() instanceof ReferenceBinding type)) {
+		return INACCURATE_MATCH;
+	}
+	if (this.allSuperDeclaringTypeNames == null) {
+		return INACCURATE_MATCH;
+	}
+	return isRelatedType(type, messageSend.selector, new HashSet<>()) ? INACCURATE_MATCH : IMPOSSIBLE_MATCH;
+}
+
+/*
+ * Returns whether the given type or one of its super types is the declaring type of the pattern, or
+ * a super type of it that declares a method with the given name and the searched number of
+ * parameters, or a missing type that can be related to the searched method. Returns true too when
+ * the super types are not known.
+ */
+private boolean isRelatedType(ReferenceBinding type, char[] selector, Set<ReferenceBinding> visited) {
+	if (type == null || !visited.add(type)) {
+		return false;
+	}
+	if (type instanceof MissingTypeBinding || !type.isValidBinding()) {
+		// its super types are not known, and a name check of the pattern gives a potential match for any missing type
+		return isRelatedMissingType(type);
+	}
+	if (resolveLevelForType(this.pattern.declaringSimpleName, this.pattern.declaringQualification, type) != IMPOSSIBLE_MATCH) {
+		return true;
+	}
+	if (isTypeInSuperDeclaringTypeNames(type.compoundName) && declaresPatternMethod(type, selector)) {
+		return true; // may be a call of an overridden super method
+	}
+	if (isRelatedType(type.superclass(), selector, visited)) {
+		return true;
+	}
+	ReferenceBinding[] interfaces = type.superInterfaces();
+	if (interfaces == null) {
+		return true;
+	}
+	for (ReferenceBinding superInterface : interfaces) {
+		if (isRelatedType(superInterface, selector, visited)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/*
+ * Returns whether the given missing type has the name of the declaring type of the focus method, of a
+ * subtype or super type of it, or of a super type of these that is missing too. Without a focus
+ * method the answer is true.
+ */
+private boolean isRelatedMissingType(ReferenceBinding type) {
+	if (!this.relatedTypeNamesComputed) {
+		this.relatedTypeNamesComputed = true;
+		computeRelatedTypeNames();
+	}
+	if (this.relatedTypeNames == null) {
+		return true;
+	}
+	String qualifiedName = new String(CharOperation.concatWith(type.compoundName, '.')).replace('$', '.');
+	String simpleName = qualifiedName.substring(qualifiedName.lastIndexOf('.') + 1);
+	return this.relatedTypeNames.contains(qualifiedName) || this.relatedMissingTypeSimpleNames.contains(simpleName);
+}
+
+/*
+ * Collects the names of the declaring type of the focus method and of all its subtypes and super
+ * types, and the simple names of the super types that the type hierarchy does not find. A name in
+ * source can be a simple name, so only the simple name of a missing super type is known.
+ */
+private void computeRelatedTypeNames() {
+	if (!(this.pattern.focus instanceof IMethod focusMethod)) {
+		return;
+	}
+	try {
+		IType declaringType = focusMethod.getDeclaringType();
+		ITypeHierarchy hierarchy = this.matchLocator == null
+				? declaringType.newTypeHierarchy(null)
+				: declaringType.newTypeHierarchy(this.matchLocator.workingCopies, this.matchLocator.progressMonitor);
+		Set<String> names = new HashSet<>();
+		Set<String> missingSimpleNames = new HashSet<>();
+		names.add(declaringType.getFullyQualifiedName('.'));
+		for (IType subtype : hierarchy.getAllSubtypes(declaringType)) {
+			names.add(subtype.getFullyQualifiedName('.'));
+		}
+		IType[] supertypes = hierarchy.getAllSupertypes(declaringType);
+		IType[] types = new IType[supertypes.length + 1];
+		types[0] = declaringType;
+		System.arraycopy(supertypes, 0, types, 1, supertypes.length);
+		for (IType current : types) {
+			names.add(current.getFullyQualifiedName('.'));
+			Set<String> foundSimpleNames = new HashSet<>();
+			for (IType found : hierarchy.getSupertypes(current)) {
+				foundSimpleNames.add(found.getElementName());
+			}
+			List<String> declaredNames = new ArrayList<>(Arrays.asList(current.getSuperInterfaceNames()));
+			if (!current.isInterface() && current.getSuperclassName() != null) {
+				declaredNames.add(current.getSuperclassName());
+			}
+			for (String declaredName : declaredNames) {
+				// a binary type gives a nested type as Outer$Inner
+				String simpleName = Signature.getSimpleName(Signature.getTypeErasure(declaredName.replace('$', '.')));
+				simpleName = simpleName.substring(simpleName.lastIndexOf('.') + 1);
+				if (!foundSimpleNames.contains(simpleName)) {
+					missingSimpleNames.add(simpleName);
+				}
+			}
+		}
+		this.relatedTypeNames = names;
+		this.relatedMissingTypeSimpleNames = missingSimpleNames;
+	} catch (JavaModelException e) {
+		// the names stay unknown, so missing types stay potential matches
+	}
+}
+
+/*
+ * Returns whether the given type declares a method with the given name and, when the pattern gives
+ * its parameters, the same number of parameters. The name is the selector of the call, since the
+ * selector of the pattern can be a name pattern.
+ */
+private boolean declaresPatternMethod(ReferenceBinding type, char[] selector) {
+	for (MethodBinding method : type.getMethods(selector)) {
+		if (this.pattern.parameterSimpleNames == null
+				|| method.parameters.length == this.pattern.parameterSimpleNames.length) {
+			return true;
+		}
+	}
+	return false;
 }
 
 protected int resolveLevel(ReferenceExpression referenceExpression) {
