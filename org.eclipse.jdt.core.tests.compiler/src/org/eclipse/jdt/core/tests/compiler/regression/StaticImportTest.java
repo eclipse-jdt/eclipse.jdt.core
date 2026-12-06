@@ -3592,4 +3592,27 @@ public class StaticImportTest extends AbstractComparableTest {
 		);
 	}
 
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5780
+	// Field of a generic interface imported by two static-import-on-demand declarations reported as ambiguous
+	public void testGH5780_genericInterfaceFieldViaTwoStaticOnDemandImports() {
+		this.runConformTest(
+			new String[] {
+				"C.java",
+				"import static p.A.*;\n" +
+				"import static p.B.*;\n" +
+				"public class C {\n" +
+				"	String s = K;\n" +
+				"	public static void main(String[] args) {\n" +
+				"		System.out.println(new C().s);\n" +
+				"	}\n" +
+				"}\n",
+				"p/A.java",
+				"package p;\n" +
+				"public interface A<X> { String K = \"k\"; }\n",
+				"p/B.java",
+				"package p;\n" +
+				"public interface B<X> extends A<X> {}\n",
+			},
+			"k");
+	}
 }
