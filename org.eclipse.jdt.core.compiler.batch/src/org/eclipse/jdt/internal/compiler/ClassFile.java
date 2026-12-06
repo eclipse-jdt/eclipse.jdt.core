@@ -32,16 +32,7 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler;
 
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.Comparator;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
+import java.util.*;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -6262,7 +6253,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 			} else {
 				// array of object types
 				char[] typeName = CharOperation.subarray(typeConstantPoolName, dimensions + 1, typeConstantPoolName.length - 1);
-				TypeBinding type = (TypeBinding) scope.getTypeOrPackage(CharOperation.splitOn('/', typeName));
+				TypeBinding type = getTypeFromConstantPoolName(scope, typeName);
 				if (!type.isValidBinding()) {
 					ProblemReferenceBinding problemReferenceBinding = (ProblemReferenceBinding) type;
 					if ((problemReferenceBinding.problemId() & ProblemReasons.InternalNameProvided) != 0
@@ -6283,7 +6274,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 			}
 		} else {
 			char[] typeName = checkcast ? typeConstantPoolName : CharOperation.subarray(typeConstantPoolName, 1, typeConstantPoolName.length - 1);
-			TypeBinding type = (TypeBinding) scope.getTypeOrPackage(CharOperation.splitOn('/', typeName));
+			TypeBinding type = getTypeFromConstantPoolName(scope, typeName);
 			if (!type.isValidBinding()) {
 				ProblemReferenceBinding problemReferenceBinding = (ProblemReferenceBinding) type;
 				if ((problemReferenceBinding.problemId() & ProblemReasons.InternalNameProvided) != 0
@@ -6304,6 +6295,15 @@ public class ClassFile implements TypeConstants, TypeIds {
 		}
 	}
 
+    private TypeBinding getTypeFromConstantPoolName(Scope scope, char[] typeConstantPoolName) {
+        char[][] compoundName = CharOperation.splitOn('/', typeConstantPoolName);
+        TypeBinding type = scope.environment().getType(compoundName, scope.module());
+        if (type != null && type.isValidBinding())
+			return type;
+        // Callers expect a ProblemReferenceBinding, so conjure up one by ...
+        return (TypeBinding) scope.getTypeOrPackage(compoundName); // ... calling this
+    }
+
 	private TypeBinding getNewTypeBinding(char[] typeConstantPoolName, Scope scope) {
 		char[] typeName = typeConstantPoolName;
 		if (this.innerClassesBindings != null && isLikelyLocalTypeName(typeName)) {
@@ -6314,7 +6314,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 					return binding;
 			}
 		}
-		TypeBinding type = (TypeBinding) scope.getTypeOrPackage(CharOperation.splitOn('/', typeName));
+		TypeBinding type = getTypeFromConstantPoolName(scope, typeName);
 		if (!type.isValidBinding()) {
 			ProblemReferenceBinding problemReferenceBinding = (ProblemReferenceBinding) type;
 			if ((problemReferenceBinding.problemId() & ProblemReasons.InternalNameProvided) != 0
@@ -6373,8 +6373,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 			} else {
 				// array of object types
 				char[] elementTypeClassName = CharOperation.subarray(typeConstantPoolName, dimensions + 1, typeConstantPoolName.length - 1);
-				TypeBinding type = (TypeBinding) scope.getTypeOrPackage(
-					CharOperation.splitOn('/', elementTypeClassName));
+				TypeBinding type = getTypeFromConstantPoolName(scope, elementTypeClassName);
 				if (!type.isValidBinding()) {
 					ProblemReferenceBinding problemReferenceBinding = (ProblemReferenceBinding) type;
 					if ((problemReferenceBinding.problemId() & ProblemReasons.InternalNameProvided) != 0
@@ -6394,8 +6393,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 				return scope.createArrayType(type, dimensions);
 			}
 		} else {
-			TypeBinding type = (TypeBinding) scope.getTypeOrPackage(
-				CharOperation.splitOn('/', typeConstantPoolName));
+			TypeBinding type = getTypeFromConstantPoolName(scope, typeConstantPoolName);
 			if (!type.isValidBinding()) {
 				ProblemReferenceBinding problemReferenceBinding = (ProblemReferenceBinding) type;
 				if ((problemReferenceBinding.problemId() & ProblemReasons.InternalNameProvided) != 0
