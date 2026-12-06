@@ -6841,4 +6841,104 @@ public class SealedTypesTests extends AbstractRegressionTest9 {
 				""";
 		runner.runNegativeTest();
 	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5821
+	// [Sealed types] NPE in SourceTypeBinding.setSuperClass/setSuperInterfaces for a local or anonymous subclass of a sealed type compiled earlier in the same run
+	public void testIssue5821_anonymousSubclassOfSealedSourceType() {
+		runNegativeTest(
+			new String[] {
+				"a/Shape.java",
+				"package a;\n" +
+				"public sealed class Shape permits Circle {}\n",
+				"a/Circle.java",
+				"package a;\n" +
+				"public final class Circle extends Shape {}\n",
+				"a/Use.java",
+				"package a;\n" +
+				"class Use {\n" +
+				"  Object anonymous() { return new Shape() {}; }\n" +
+				"}\n",
+			},
+			"----------\n" +
+			"1. ERROR in a\\Use.java (at line 3)\n" +
+			"	Object anonymous() { return new Shape() {}; }\n" +
+			"	                                ^^^^^\n" +
+			"An anonymous class cannot subclass a sealed type Shape\n" +
+			"----------\n");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5821
+	// [Sealed types] NPE in SourceTypeBinding.setSuperClass/setSuperInterfaces for a local or anonymous subclass of a sealed type compiled earlier in the same run
+	public void testIssue5821_localSubclassOfSealedSourceType() {
+		runNegativeTest(
+			new String[] {
+				"a/Shape.java",
+				"package a;\n" +
+				"public sealed class Shape permits Circle {}\n",
+				"a/Circle.java",
+				"package a;\n" +
+				"public final class Circle extends Shape {}\n",
+				"a/Use.java",
+				"package a;\n" +
+				"class Use {\n" +
+				"  void m() { class Named extends Shape {} }\n" +
+				"}\n",
+			},
+			"----------\n" +
+			"1. ERROR in a\\Use.java (at line 3)\n" +
+			"	void m() { class Named extends Shape {} }\n" +
+			"	                               ^^^^^\n" +
+			"The local type Named may not have a sealed supertype Shape\n" +
+			"----------\n");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5821
+	// [Sealed types] NPE in SourceTypeBinding.setSuperClass/setSuperInterfaces for a local or anonymous subclass of a sealed type compiled earlier in the same run
+	public void testIssue5821_anonymousImplementorOfSealedSourceInterface() {
+		runNegativeTest(
+			new String[] {
+				"a/IShape.java",
+				"package a;\n" +
+				"public sealed interface IShape permits Circle {}\n",
+				"a/Circle.java",
+				"package a;\n" +
+				"public final class Circle implements IShape {}\n",
+				"a/Use.java",
+				"package a;\n" +
+				"class Use {\n" +
+				"  Object anonymous() { return new IShape() {}; }\n" +
+				"}\n",
+			},
+			"----------\n" +
+			"1. ERROR in a\\Use.java (at line 3)\n" +
+			"	Object anonymous() { return new IShape() {}; }\n" +
+			"	                                ^^^^^^\n" +
+			"An anonymous class cannot subclass a sealed type IShape\n" +
+			"----------\n");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5821
+	// [Sealed types] NPE in SourceTypeBinding.setSuperClass/setSuperInterfaces for a local or anonymous subclass of a sealed type compiled earlier in the same run
+	public void testIssue5821_localImplementorOfSealedSourceInterface() {
+		runNegativeTest(
+			new String[] {
+				"a/IShape.java",
+				"package a;\n" +
+				"public sealed interface IShape permits Circle {}\n",
+				"a/Circle.java",
+				"package a;\n" +
+				"public final class Circle implements IShape {}\n",
+				"a/Use.java",
+				"package a;\n" +
+				"class Use {\n" +
+				"  void m() { class Named implements IShape {} }\n" +
+				"}\n",
+			},
+			"----------\n" +
+			"1. ERROR in a\\Use.java (at line 3)\n" +
+			"	void m() { class Named implements IShape {} }\n" +
+			"	                                  ^^^^^^\n" +
+			"The local type Named may not have a sealed supertype IShape\n" +
+			"----------\n");
+	}
 }
