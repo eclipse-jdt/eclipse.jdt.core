@@ -2553,7 +2553,9 @@ public ReferenceBinding setSuperClass(ReferenceBinding superClass) {
 			annotatedType.superclass = superClass;
 		}
 	}
-	if (superClass != null && superClass.actualType() instanceof SourceTypeBinding sourceSuperType && sourceSuperType.isSealed() && sourceSuperType.scope.referenceContext.permittedTypes == null) {
+	if (superClass != null && superClass.actualType() instanceof SourceTypeBinding sourceSuperType
+						&& sourceSuperType.scope != null && sourceSuperType.isSealed()
+						&& sourceSuperType.scope.referenceContext.permittedTypes == null) {
 		sourceSuperType.setImplicitPermittedType(this);
 		if (this.isAnonymousType() && superClass.isEnum())
 			this.modifiers |= ClassFileConstants.AccFinal;
@@ -2576,7 +2578,9 @@ public ReferenceBinding [] setSuperInterfaces(ReferenceBinding [] superInterface
 	}
 	for (int i = 0, length = superInterfaces == null ? 0 : superInterfaces.length; i < length; i++) {
 		ReferenceBinding superInterface = superInterfaces[i];
-		if (superInterface.actualType() instanceof SourceTypeBinding sourceSuperType && sourceSuperType.isSealed() && sourceSuperType.scope.referenceContext.permittedTypes == null) {
+		if (superInterface.actualType() instanceof SourceTypeBinding sourceSuperType
+				&& sourceSuperType.scope != null && sourceSuperType.isSealed()
+				&& sourceSuperType.scope.referenceContext.permittedTypes == null) {
 			sourceSuperType.setImplicitPermittedType(this);
 		}
 	}
