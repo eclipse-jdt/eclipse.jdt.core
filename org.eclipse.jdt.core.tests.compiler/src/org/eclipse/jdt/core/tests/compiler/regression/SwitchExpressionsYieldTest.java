@@ -8891,4 +8891,67 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 		runConformTest(source, "3", compilerOptions);
 	}
 
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5838
+	// Wrong result: an unused local in a switch expression's try overwrites the spilled operand
+	public void testIssue5838() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static String m(int i, String p) {
+							return p + switch (i) {
+							default -> {
+								try {
+									String t = "r";
+									t += 1;
+								} finally {
+								}
+								yield 1;
+							}
+							};
+						}
+
+						public static void main(String[] args) {
+							System.out.println(m(0, "p"));
+						}
+					}
+					"""
+				},
+				"p1");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5838
+	// Wrong result: an unused local in a switch expression's try overwrites the spilled operand
+	public void testIssue5838_2() {
+		Map<String, String> compilerOptions = getCompilerOptions();
+		compilerOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.DISABLED);
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static String m(int i, String p) {
+							return p + switch (i) {
+							default -> {
+								try {
+									String t = "r";
+									t += 1;
+								} finally {
+								}
+								yield 1;
+							}
+							};
+						}
+
+						public static void main(String[] args) {
+							System.out.println(m(0, "p"));
+						}
+					}
+					"""
+				},
+				"p1",
+				compilerOptions);
+	}
+
 }

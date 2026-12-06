@@ -248,7 +248,7 @@ public class SwitchExpression extends SwitchStatement implements IPolyExpression
 		lvb.setConstant(Constant.NotAConstant);
 		lvb.useFlag = LocalVariableBinding.USED;
 		lvb.resolvedPosition = resolvedPosition;
-		this.scope.addLocalVariable(lvb);
+		lvb.declaringScope = this.scope; // intentionally not added to scope.locals: that would interfere with code generation if restarted. See https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5838
 		return lvb;
 	}
 
