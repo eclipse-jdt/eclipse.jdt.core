@@ -3786,4 +3786,27 @@ public void testIssue5530() {
 	runner.expectedOutputString = "false\nfalse";
 	runner.runConformTest();
 }
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5799
+// [value class] ClassFormatError: Illegal field modifiers
+public void testIssue5799() {
+	runConformTest(new String[] {
+		"X.java",
+		"""
+		public class X {
+			public static void main(String[] a) {
+				int cap = 5;
+				value class L {
+					int q = 1;
+
+					int get() {
+						return q + cap;
+					}
+				}
+				System.out.println(new L().get());
+			}
+		}
+		"""
+	},
+	"6");
+}
 }
