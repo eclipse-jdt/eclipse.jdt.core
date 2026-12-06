@@ -14,6 +14,16 @@
 
 package org.eclipse.jdt.internal.compiler.codegen;
 
+import static org.eclipse.jdt.internal.compiler.codegen.VerificationTypeInfo.ITEM_DOUBLE;
+import static org.eclipse.jdt.internal.compiler.codegen.VerificationTypeInfo.ITEM_FLOAT;
+import static org.eclipse.jdt.internal.compiler.codegen.VerificationTypeInfo.ITEM_INTEGER;
+import static org.eclipse.jdt.internal.compiler.codegen.VerificationTypeInfo.ITEM_LONG;
+import static org.eclipse.jdt.internal.compiler.codegen.VerificationTypeInfo.ITEM_NULL;
+import static org.eclipse.jdt.internal.compiler.codegen.VerificationTypeInfo.ITEM_OBJECT;
+import static org.eclipse.jdt.internal.compiler.codegen.VerificationTypeInfo.ITEM_UNINITIALIZED;
+import static org.eclipse.jdt.internal.compiler.codegen.VerificationTypeInfo.ITEM_UNINITIALIZED_THIS;
+
+import java.util.IdentityHashMap;
 import java.util.Stack;
 import java.util.function.Supplier;
 import org.eclipse.jdt.internal.compiler.ClassFile;
@@ -30,7 +40,42 @@ public class OperandStack {
 		ONE, TWO;
 	}
 
-	private Stack<TypeBinding> stack;
+	public static class Operand {
+		private int __internal__bits__;
+		public TypeBinding type;
+
+		/**
+		 *
+		 * Note: Parameter tagPlusOffset is usually just the verification tag.
+		 * For ITEM_UNINITIALIZED pass (((pc of new) << 4) | ITEM_UNINITIALIZED)
+		 *
+		 */
+		public Operand(int tagPlusOffset, TypeBinding type) {
+			this.__internal__bits__ = tagPlusOffset;
+			this.type = type;
+		}
+
+		public int getVerificationTag() {
+			return this.__internal__bits__ & 0xF;
+		}
+
+		public void setVerificationTag(int tag) {
+			this.__internal__bits__ &= ~0xF;
+			this.__internal__bits__ |= tag;
+		}
+
+		public int getOffset() {
+			return this.__internal__bits__ >>> 4;
+		}
+	}
+
+	private static final Operand VerificationTypeInteger = new Operand(ITEM_INTEGER, TypeBinding.INT);
+	private static final Operand VerificationTypeFloat = new Operand(ITEM_FLOAT, TypeBinding.FLOAT);
+	private static final Operand VerificationTypeDouble = new Operand(ITEM_DOUBLE, TypeBinding.DOUBLE);
+	private static final Operand VerificationTypeLong = new Operand(ITEM_LONG, TypeBinding.LONG);
+	private static final Operand VerificationTypeNull = new Operand(ITEM_NULL, TypeBinding.NULL);
+
+	private Stack<Operand> stack;
 	private ClassFile classFile;
 	private Scope scope;
 
@@ -42,9 +87,20 @@ public class OperandStack {
 		this.scope = classFile.referenceBinding.scope;
 	}
 
-	@SuppressWarnings("unchecked")
 	private OperandStack(OperandStack operandStack) {
-		this.stack = (Stack<TypeBinding>) operandStack.stack.clone();
+		this.stack = new Stack<>();
+		IdentityHashMap<Operand, Operand> clones = new IdentityHashMap<>(); // so dopplegangers stay conjoined
+		for (Operand operand : operandStack.stack) {
+			switch (operand.getVerificationTag()) {
+				case ITEM_UNINITIALIZED_THIS:
+				case ITEM_UNINITIALIZED:
+					this.stack.push(clones.computeIfAbsent(operand, o -> new Operand(o.__internal__bits__, o.type)));
+					break;
+				default:
+					this.stack.push(operand);
+					break;
+			}
+		}
 		this.classFile = operandStack.classFile;
 		this.scope = operandStack.scope;
 	}
@@ -53,7 +109,11 @@ public class OperandStack {
 		return new OperandStack(this);
 	}
 
-	public void push(TypeBinding typeBinding) {
+	public void push(int tagPlusOffset, TypeBinding typeBinding) {
+		this.stack.push(new Operand(tagPlusOffset, typeBinding));
+	}
+
+	public void push(TypeBinding typeBinding) { // should not be called with uninitialized_(object|this), use the push variant that accepts a tag
 		if (typeBinding == null) {
 			throw new AssertionError("Attempt to push null on operand stack!"); //$NON-NLS-1$
 		}
@@ -64,8 +124,12 @@ public class OperandStack {
 		   types boolean, byte, short, and char to type int.)
 		*/
 		this.stack.push(switch(typeBinding.id) {
-			case TypeIds.T_boolean, TypeIds.T_byte, TypeIds.T_short, TypeIds.T_char -> TypeBinding.INT;
-			default -> typeBinding;
+			case TypeIds.T_boolean, TypeIds.T_byte, TypeIds.T_short, TypeIds.T_char, TypeIds.T_int -> VerificationTypeInteger;
+			case TypeIds.T_long -> VerificationTypeLong;
+			case TypeIds.T_float -> VerificationTypeFloat;
+			case TypeIds.T_double -> VerificationTypeDouble;
+			case TypeIds.T_null -> VerificationTypeNull;
+			default -> new Operand(ITEM_OBJECT, typeBinding);
 		});
 	}
 
@@ -91,7 +155,7 @@ public class OperandStack {
 	}
 
 	public TypeBinding pop() {
-		return this.stack.pop();
+		return this.stack.pop().type;
 	}
 
 	public void pop(int nSlots) {
@@ -122,6 +186,21 @@ public class OperandStack {
 		}
 	}
 
+	/** cast the TOS operand (presumed to be category one) to given verification type */
+	public int cast(int tag) {
+		Operand tos = this.stack.peek();
+		switch (tos.getVerificationTag()) {
+			case ITEM_UNINITIALIZED:
+			case ITEM_UNINITIALIZED_THIS:
+				if (tag == ITEM_OBJECT) {
+					int oldTag = tos.getVerificationTag();
+					tos.setVerificationTag(tag);
+					return oldTag;
+				}
+		}
+		return tos.getVerificationTag();
+	}
+
 	public TypeBinding pop(TypeBinding top) {
 		if (TypeBinding.equalsEquals(top, pop()))
 			return top;
@@ -138,7 +217,7 @@ public class OperandStack {
 	}
 
 	public TypeBinding peek() {
-		return this.stack.peek();
+		return this.stack.peek().type;
 	}
 
 	public TypeBinding peek(TypeBinding top) {
@@ -148,7 +227,7 @@ public class OperandStack {
 	}
 
 	public TypeBinding get(int index) {
-		return this.stack.get(index);
+		return this.stack.get(index).type;
 	}
 
 	public int size() {
@@ -183,6 +262,10 @@ public class OperandStack {
 		};
 		if (!wellFormed)
 			throw new AssertionError("array store with invalid types"); //$NON-NLS-1$
+	}
+
+	public void dup() {
+		this.stack.push(this.stack.peek());
 	}
 
 	public void dup2() {
@@ -288,11 +371,15 @@ public class OperandStack {
         for (int i = 0, length = size(); i < length; i++) {
         	if (i != 0)
         		sb.append(", "); //$NON-NLS-1$
-        	TypeBinding type = this.stack.get(i);
+        	TypeBinding type = this.stack.get(i).type;
         	sb.append(type.shortReadableName());
         }
         sb.append("]\n"); //$NON-NLS-1$
         return sb.toString();
+	}
+
+	public Stack<Operand> stack() {
+		return this.stack;
 	}
 
 	public static class NullStack extends OperandStack {
@@ -304,6 +391,11 @@ public class OperandStack {
 		@Override
 		protected NullStack copy()   {
 			return new NullStack();
+		}
+
+		@Override
+		public void push(int tagPlusOffset, TypeBinding typeBinding) {
+			return;
 		}
 
 		@Override
@@ -382,12 +474,22 @@ public class OperandStack {
 		}
 
 		@Override
+		public int cast(int tag) {
+			return ITEM_OBJECT;
+		}
+
+		@Override
 		public void xaload() { // [... arrayref, index] -> [... element]
 			return;
 		}
 
 		@Override
 		public void xastore() { // ..., arrayref, index, value → ...
+			return;
+		}
+
+		@Override
+		public void dup() {
 			return;
 		}
 

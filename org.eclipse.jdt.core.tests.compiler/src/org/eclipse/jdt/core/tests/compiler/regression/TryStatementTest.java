@@ -4659,6 +4659,41 @@ public void testGH2726b() {
 	runner.runConformTest();
 }
 
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4126
+// ECJ generates invalid bytecode with VerifyError for nested try-finally blocks
+public void testIssue4126() {
+	runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+			    public static void main(String[] args) {
+			        int index = 0;
+			        while (index > 0) {
+			            try {
+			                try {
+			                    int result = 42;
+			                    return;
+			                } finally {
+			                    try {
+			                        int result = 42;
+			                        return;
+			                    } finally {
+			                        System.out.println(42);
+			                    }
+			                }
+			            } catch (Exception e) {
+			                System.out.println("Caught Exception");
+			            }
+			        }
+			        System.out.println("Done");
+			    }
+			}
+			""",
+		},
+		"Done");
+}
+
 public static Class testClass() {
 	return TryStatementTest.class;
 }

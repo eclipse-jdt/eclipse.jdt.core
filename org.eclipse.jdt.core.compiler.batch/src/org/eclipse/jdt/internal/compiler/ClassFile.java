@@ -44,6 +44,7 @@ import org.eclipse.jdt.internal.compiler.ast.CaseStatement.LabelExpression;
 import org.eclipse.jdt.internal.compiler.ast.SwitchStatement.SingletonBootstrap;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.codegen.*;
+import org.eclipse.jdt.internal.compiler.codegen.OperandStack.Operand;
 import org.eclipse.jdt.internal.compiler.codegen.StackMapFrameCodeStream.ExceptionMarker;
 import org.eclipse.jdt.internal.compiler.impl.BooleanConstant;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
@@ -6432,6 +6433,8 @@ public class ClassFile implements TypeConstants, TypeIds {
 		int[] constantPoolOffsets = this.constantPool.offsets;
 		byte[] poolContents = this.constantPool.poolContent;
 
+		Map<Integer, Stack<Operand>> backwardBranches = this.codeStream.getBackwardBranches();
+
 		// set initial values for frame positions
 		int indexInFramePositions = 0;
 		int framePositionsLength = framePositions.length;
@@ -6489,6 +6492,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 				if (currentFrame == null) {
 					currentFrame = createNewFrame(currentPC, frame, isClinit, methodBinding);
 					add(frames, currentFrame, scope);
+					frame = currentFrame.duplicate();
 				} else {
 					frame = currentFrame.merge(frame.duplicate(), scope).duplicate();
 				}
@@ -7057,8 +7061,10 @@ public class ClassFile implements TypeConstants, TypeIds {
 					jumpPC = currentPC + i2At(bytecodes, 1, pc);
 					addRealJumpTarget(realJumpTarget, jumpPC, frames, createNewFrame(jumpPC, frame, isClinit, methodBinding), scope);
 					pc += 3;
-					addRealJumpTarget(realJumpTarget, pc - codeOffset);
-					frame.adoptStackShape = false;
+					int nextPC = pc - codeOffset;
+					addRealJumpTarget(realJumpTarget, nextPC);
+					if (frames.get(Integer.valueOf(nextPC)) != null || (backwardBranches != null && backwardBranches.get(nextPC) != null))
+						frame.adoptStackShape = false;
 					break;
 				case Opcodes.OPC_tableswitch:
 					frame.numberOfStackItems--;
@@ -7458,8 +7464,10 @@ public class ClassFile implements TypeConstants, TypeIds {
 					jumpPC =  currentPC + i4At(bytecodes, 1, pc);
 					addRealJumpTarget(realJumpTarget, jumpPC, frames, createNewFrame(jumpPC, frame, isClinit, methodBinding), scope);
 					pc += 5;
-					addRealJumpTarget(realJumpTarget, pc - codeOffset); // handle infinite loop
-					frame.adoptStackShape = false;
+					nextPC = pc - codeOffset;
+					addRealJumpTarget(realJumpTarget, nextPC); // handle infinite loop
+					if (frames.get(Integer.valueOf(nextPC)) != null || (backwardBranches != null && backwardBranches.get(nextPC) != null))
+						frame.adoptStackShape = false;
 					break;
 				default: // should not occur
 					if (this.codeStream.methodDeclaration != null) {
@@ -7499,6 +7507,22 @@ public class ClassFile implements TypeConstants, TypeIds {
 	private StackMapFrame createNewFrame(int currentPC, StackMapFrame frame, boolean isClinit, MethodBinding methodBinding) {
 		StackMapFrame newFrame = frame.duplicate();
 		newFrame.pc = currentPC;
+		if (!frame.adoptStackShape) {
+			Map<Integer, Stack<Operand>> backwardBranches = this.codeStream.getBackwardBranches();
+			if (backwardBranches != null) {
+				Stack<Operand> stack = backwardBranches.get(currentPC);
+				if (stack != null) {
+					for (Operand operand : stack) {
+						VerificationTypeInfo verificationTypeInfo = new VerificationTypeInfo(operand.getVerificationTag(), operand.type);
+						if (verificationTypeInfo.tag == VerificationTypeInfo.ITEM_UNINITIALIZED) {
+							verificationTypeInfo.offset = operand.getOffset();
+						}
+						newFrame.addStackItem(verificationTypeInfo);
+					}
+					newFrame.adoptStackShape = true;
+				}
+			}
+		}
 		// initialize locals
 		initializeLocals(isClinit ? true : methodBinding.isStatic(), currentPC, newFrame);
 		return newFrame;
