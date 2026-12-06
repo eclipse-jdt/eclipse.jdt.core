@@ -2321,7 +2321,7 @@ public abstract class Scope {
 										if (problemField == null)
 											problemField = temp;
 									} else if (temp.isStatic()) {
-										if (foundField == temp) continue;
+										if (foundField != null && (foundField.original() == temp.original())) continue;
 										ImportReference importReference = importBinding.reference;
 										if (importReference != null && needResolve) {
 											importReference.bits |= ASTNode.Used;
