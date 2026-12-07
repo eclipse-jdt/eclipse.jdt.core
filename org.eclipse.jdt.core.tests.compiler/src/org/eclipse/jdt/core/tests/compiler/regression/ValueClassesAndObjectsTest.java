@@ -662,6 +662,38 @@ public class ValueClassesAndObjectsTest extends AbstractRegressionTestCommon {
 				"----------\n");
  	}
 
+    // A protected finalize method overriding Object::finalize must also be rejected
+    public void testFinalizeMethod_protected() {
+    	runNegativeTest(new String [] {
+ 				"X.java",
+ 				"""
+ 				@SuppressWarnings("preview")
+ 				value class X {
+ 					int i;
+
+ 					X(int i) {
+ 						this.i = i;
+ 					}
+
+ 					@Override
+ 					protected void finalize() throws Throwable {
+ 						System.out.println("finalize called");
+ 					}
+
+ 					public static void main(String[] args) {
+ 						X x = new X(10);
+ 						System.out.println(x.i);
+ 					}
+ 				}
+ 				"""},
+    			"----------\n" +
+				"1. ERROR in X.java (at line 10)\n" +
+				"	protected void finalize() throws Throwable {\n" +
+				"	               ^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
+				"A value class may not declare a finalize method\n" +
+				"----------\n");
+ 	}
+
     public void testEmissionOfLoadableDescriptors() throws Exception {
     	runConformTest(
     	           new String[] {
