@@ -1282,7 +1282,7 @@ public class CompilerToolJava9Tests extends TestCase {
 				"}\n");
 		for (int i = 0; i < 2; i++) {
 			List<Diagnostic<? extends JavaFileObject>> diagnostics = new ArrayList<>();
-			boolean success = compilePatchModuleTests(this.compilers[i], false, false, root.resolve("negative-bin" + i), mainOutput,
+			boolean success = compilePatchModuleTests(this.compilers[i], FileManagerSetup.STANDARD, root.resolve("negative-bin" + i), mainOutput,
 					tests.toString(), tests, diagnostics);
 			assertFalse(this.compilerNames[i] + " should not compile: " + diagnostics, success);
 			List<Diagnostic<? extends JavaFileObject>> errors = diagnostics.stream().filter(d -> d.getKind() == Diagnostic.Kind.ERROR).toList();
@@ -1329,22 +1329,24 @@ public class CompilerToolJava9Tests extends TestCase {
 				"}\n");
 		return tests;
 	}
-	private void checkPatchModuleCompilation(Path root, Path mainOutput, String patchLocation, Path tests) throws IOException {
-		for (int i = 0; i < 2; i++) {
-			// javac is the reference; ECJ with its standard file manager, the same behind a file manager that is not a
-			// StandardJavaFileManager, and the standard file manager of javac, which handles --patch-module itself
-			for (int manager = 0; manager < (i == 0 ? 1 : 3); manager++) {
-				Path output = root.resolve("tests-bin" + i + manager);
-				List<Diagnostic<? extends JavaFileObject>> diagnostics = new ArrayList<>();
-				boolean success = compilePatchModuleTests(this.compilers[i], manager % 2 == 1, manager >= 2, output, mainOutput, patchLocation, tests,
-						diagnostics);
-				assertTrue(this.compilerNames[i] + " with the file manager " + manager + " failed: " + diagnostics, success);
-				assertTrue("Missing GreeterTest.class", Files.exists(output.resolve("demo/lib/GreeterTest.class")));
-				assertTrue("Missing OtherTest.class", Files.exists(output.resolve("demo/other/OtherTest.class")));
-			}
-		}
+	private enum FileManagerSetup {
+		STANDARD, FORWARDING, JAVAC_STANDARD
 	}
-	private boolean compilePatchModuleTests(JavaCompiler compiler, boolean forwarding, boolean javacManager, Path output, Path mainOutput,
+	private void checkPatchModuleCompilation(Path root, Path mainOutput, String patchLocation, Path tests) throws IOException {
+		checkPatchModuleCompilation(0, FileManagerSetup.STANDARD, root, mainOutput, patchLocation, tests);
+		for (FileManagerSetup setup : FileManagerSetup.values())
+			checkPatchModuleCompilation(1, setup, root, mainOutput, patchLocation, tests);
+	}
+	private void checkPatchModuleCompilation(int compilerIndex, FileManagerSetup setup, Path root, Path mainOutput, String patchLocation,
+			Path tests) throws IOException {
+		Path output = root.resolve("tests-bin-" + compilerIndex + "-" + setup);
+		List<Diagnostic<? extends JavaFileObject>> diagnostics = new ArrayList<>();
+		boolean success = compilePatchModuleTests(this.compilers[compilerIndex], setup, output, mainOutput, patchLocation, tests, diagnostics);
+		assertTrue(this.compilerNames[compilerIndex] + " with the file manager setup " + setup + " failed: " + diagnostics, success);
+		assertTrue("Missing GreeterTest.class", Files.exists(output.resolve("demo/lib/GreeterTest.class")));
+		assertTrue("Missing OtherTest.class", Files.exists(output.resolve("demo/other/OtherTest.class")));
+	}
+	private boolean compilePatchModuleTests(JavaCompiler compiler, FileManagerSetup setup, Path output, Path mainOutput,
 			String patchLocation, Path tests, List<Diagnostic<? extends JavaFileObject>> diagnostics) throws IOException {
 		List<File> files = new ArrayList<>();
 		try (var walk = Files.walk(tests)) {
@@ -1353,10 +1355,11 @@ public class CompilerToolJava9Tests extends TestCase {
 		Files.createDirectories(output);
 		List<String> options = List.of("-d", output.toString(), "--module-path", mainOutput.toString(),
 				"--patch-module", "demo.lib=" + patchLocation, "--add-reads", "demo.lib=ALL-UNNAMED");
-		JavaCompiler managerCompiler = javacManager ? this.compilers[0] : compiler;
+		JavaCompiler managerCompiler = setup == FileManagerSetup.JAVAC_STANDARD ? this.compilers[0] : compiler;
 		try (StandardJavaFileManager standardManager = managerCompiler.getStandardFileManager(null, Locale.getDefault(), Charset.defaultCharset())) {
-			CompilationTask task = compiler.getTask(null, forwarding ? getFileManager(standardManager) : standardManager,
-					diagnostics::add, options, null, standardManager.getJavaFileObjectsFromFiles(files));
+			JavaFileManager fileManager = setup == FileManagerSetup.FORWARDING ? getFileManager(standardManager) : standardManager;
+			CompilationTask task = compiler.getTask(null, fileManager, diagnostics::add, options, null,
+					standardManager.getJavaFileObjectsFromFiles(files));
 			return task.call();
 		}
 	}
