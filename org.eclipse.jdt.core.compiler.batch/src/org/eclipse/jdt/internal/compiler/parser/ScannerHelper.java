@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2005, 2020 IBM Corporation and others.
+ * Copyright (c) 2005, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -7,6 +7,10 @@
  * https://www.eclipse.org/legal/epl-2.0/
  *
  * SPDX-License-Identifier: EPL-2.0
+ *
+ * This is an implementation of an early-draft specification developed under the Java
+ * Community Process (JCP) and is made available for testing and evaluation purposes
+ * only. The code is not compatible with any specification of the JCP.
  *
  * Contributors:
  *     IBM Corporation - initial API and implementation
@@ -51,6 +55,8 @@ public class ScannerHelper {
 	private static long[][][] Tables22;
 	private static long[][][] Tables24;
 	private static long[][][] Tables26;
+	private static long[][][] Tables27;
+
 
 	public final static int MAX_OBVIOUS = 128;
 	public final static int[] OBVIOUS_IDENT_CHAR_NATURES = new int[MAX_OBVIOUS];
@@ -173,6 +179,9 @@ static void initializeTableJava24() {
 }
 static void initializeTableJava26() {
 	Tables26 = initializeTables13andPlus("unicode17"); //$NON-NLS-1$
+}
+static void initializeTableJava27() {
+    Tables27 = initializeTables13andPlus("unicode18"); //$NON-NLS-1$
 }
 static long[][][] initializeTables(String unicode_path) {
 	long[][][] tempTable = new long[2][][];
@@ -434,12 +443,18 @@ public static boolean isJavaIdentifierPart(long complianceLevel, int codePoint) 
 			initializeTableJava24();
 		}
 		return isJavaIdentifierPart0(codePoint, Tables24, true);
-	} else {
+	} else if (complianceLevel <= ClassFileConstants.JDK27){
 		// java 26 supports Unicode 17
 		if (Tables26 == null) {
 			initializeTableJava26();
 		}
 		return isJavaIdentifierPart0(codePoint, Tables26, true);
+	} else {
+		// java 28 supports Unicode 18
+		if (Tables27 == null) {
+			initializeTableJava27();
+		}
+		return isJavaIdentifierPart0(codePoint, Tables27, true);
 	}
 }
 public static boolean isJavaIdentifierPart(long complianceLevel, char high, char low) {
@@ -539,12 +554,18 @@ public static boolean isJavaIdentifierStart(long complianceLevel, int codePoint)
 			initializeTableJava24();
 		}
 		return isJavaIdentifierStart0(codePoint, Tables24, true);
-	} else {
+	} else if (complianceLevel <= ClassFileConstants.JDK27) {
 		// java 26 supports Unicode 17
 		if (Tables26 == null) {
 			initializeTableJava26();
 		}
 		return isJavaIdentifierStart0(codePoint, Tables26, true);
+	} else {
+		// java 28 supports Unicode 18
+		if (Tables27 == null) {
+			initializeTableJava27();
+		}
+		return isJavaIdentifierStart0(codePoint, Tables27, true);
 	}
 }
 private static int toCodePoint(char high, char low) {

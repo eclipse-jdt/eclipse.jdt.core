@@ -274,6 +274,7 @@ public static Test suite() {
 			CopilotGeneratedJep401Tests.class,
 			RecordsWithStrictFieldsTest.class,
 			EarlyConstructionContextTests28.class,
+			Unicode18Test.class,
 		}
 	};
 	assert sinceTests.length == AbstractCompilerTest.NUM_VERSIONS - 1 : "sinceTests should be aligned with NUM_VERSIONS";
