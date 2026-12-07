@@ -1814,6 +1814,62 @@ public void testGH1382_qualifiedName() throws Exception {
 	assertContainsClassConstant(result, "api/Constants3");
 }
 
+public void testCharArrayCacheRemoveKeepsClassName() {
+	if (this.complianceLevel < ClassFileConstants.JDK1_5) return;
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+			    public enum ShipTypes {
+			        Cruiser
+			    }
+			    public X(ShipTypes type) {
+			    }
+			    public static void main(String[] args) {
+			        System.out.print(new Cruiser("c").getClass().getName());
+			    }
+			}
+			class Cruiser extends X {
+			    public static final int cruiserSize = 3;
+			    private boolean vertical;
+			    private boolean upwards;
+			    private boolean left;
+			    public Cruiser(String name) {
+			        super(X.ShipTypes.Cruiser);
+			    }
+			}
+			""",
+		},
+		"Cruiser");
+	File f = new File(OUTPUT_DIR + File.separator + "Cruiser.class");
+	assertTrue("Cruiser.class should have been generated", f.exists());
+}
+public void testCharArrayCacheRemove() {
+	org.eclipse.jdt.internal.compiler.codegen.CharArrayCache cache = new org.eclipse.jdt.internal.compiler.codegen.CharArrayCache();
+	// pseudo-random keys (fixed seed) so that probe clusters (collisions) occur in the table
+	java.util.Random random = new java.util.Random(42);
+	int count = 500;
+	char[][] keys = new char[count + 1][];
+	for (int i = 1; i <= count; i++) {
+		keys[i] = ("k" + Integer.toHexString(random.nextInt())).toCharArray();
+		assertEquals(-i, cache.putIfAbsent(keys[i], i));
+	}
+	for (int i = 1; i <= count; i += 3) {
+		cache.remove(keys[i]);
+	}
+	for (int i = 1; i <= count; i++) {
+		char[] key = keys[i];
+		if (i % 3 == 1) {
+			assertEquals("removed key " + new String(key), -1, cache.get(key));
+		} else {
+			assertEquals("key " + new String(key), i, cache.get(key));
+			assertEquals("no duplicate for " + new String(key), i, cache.putIfAbsent(key, 1000 + i));
+			assertEquals("reverse lookup for " + new String(key), new String(key), new String(cache.returnKeyFor(i)));
+		}
+	}
+}
+
 void assertContainsClassConstant(String disassembled, String className) {
 	className = className.replace("/", "\\/").replace("$", "\\$");
 	Pattern pattern = Pattern.compile(".*constant #[0-9]+ class: #[0-9]+ "+className+".*", Pattern.DOTALL);
