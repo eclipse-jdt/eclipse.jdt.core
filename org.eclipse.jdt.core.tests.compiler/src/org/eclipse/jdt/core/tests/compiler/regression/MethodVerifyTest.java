@@ -13748,4 +13748,222 @@ public void testIssue5389() throws Exception {
 		fail("MyMap should not declare a synthetic bridge method for reversed()");
 	}
 }
+public void testRawSupertypesErasedRecursively() {
+	if (this.complianceLevel < ClassFileConstants.JDK1_6) return;
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			interface D extends Comparable<D> {}
+			interface S<V> extends D {}
+			abstract class B implements Comparable<B> {}
+			abstract class A<T> extends B {}
+			class Y extends A {
+				@Override public int compareTo(Object o) { return 1; }
+			}
+			public class X implements S {
+				@Override public int compareTo(Object o) { return 2; }
+				public static void main(String[] args) {
+					System.out.println(new X().compareTo(null) + new Y().compareTo(null));
+				}
+			}
+			"""
+		},
+		"3");
+}
+public void testRawSupertypesErasedRecursively_missingMethod() {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_ReportRawTypeReference, CompilerOptions.IGNORE);
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"""
+			interface D extends Comparable<D> {}
+			interface S<V> extends D {}
+			abstract class B implements Comparable<B> {}
+			abstract class A<T> extends B {}
+			class Y extends A {}
+			public class X implements S {}
+			"""
+		},
+		"----------\n" +
+		"1. ERROR in X.java (at line 5)\n" +
+		"	class Y extends A {}\n" +
+		"	      ^\n" +
+		"The type Y must implement the inherited abstract method Comparable.compareTo(Object)\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 6)\n" +
+		"	public class X implements S {}\n" +
+		"	             ^\n" +
+		"The type X must implement the inherited abstract method Comparable.compareTo(Object)\n" +
+		"----------\n",
+		null, true, options);
+}
+public void testRawSupertypesErasedRecursively_alsoInheritedParameterized() {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_ReportRawTypeReference, CompilerOptions.IGNORE);
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"""
+			interface D extends Comparable<D> {}
+			interface S<V> extends D {}
+			abstract class R<T> implements D {}
+			abstract class C implements D {}
+			class X1 implements S, D { public int compareTo(Object o) { return 0; } }
+			class X2 implements D, S { public int compareTo(Object o) { return 0; } }
+			class X3 extends C implements S { public int compareTo(Object o) { return 0; } }
+			class X4 extends R implements D { public int compareTo(Object o) { return 0; } }
+			"""
+		},
+		"----------\n" +
+		"1. ERROR in X.java (at line 5)\n" +
+		"	class X1 implements S, D { public int compareTo(Object o) { return 0; } }\n" +
+		"	      ^^\n" +
+		"The type X1 must implement the inherited abstract method Comparable<D>.compareTo(D)\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 5)\n" +
+		"	class X1 implements S, D { public int compareTo(Object o) { return 0; } }\n" +
+		"	                                      ^^^^^^^^^^^^^^^^^^^\n" +
+		"Name clash: The method compareTo(Object) of type X1 has the same erasure as compareTo(T) of type Comparable<T> but does not override it\n" +
+		"----------\n" +
+		"3. ERROR in X.java (at line 6)\n" +
+		"	class X2 implements D, S { public int compareTo(Object o) { return 0; } }\n" +
+		"	      ^^\n" +
+		"The type X2 must implement the inherited abstract method Comparable<D>.compareTo(D)\n" +
+		"----------\n" +
+		"4. ERROR in X.java (at line 6)\n" +
+		"	class X2 implements D, S { public int compareTo(Object o) { return 0; } }\n" +
+		"	                                      ^^^^^^^^^^^^^^^^^^^\n" +
+		"Name clash: The method compareTo(Object) of type X2 has the same erasure as compareTo(T) of type Comparable<T> but does not override it\n" +
+		"----------\n" +
+		"5. ERROR in X.java (at line 7)\n" +
+		"	class X3 extends C implements S { public int compareTo(Object o) { return 0; } }\n" +
+		"	      ^^\n" +
+		"The type X3 must implement the inherited abstract method Comparable<D>.compareTo(D)\n" +
+		"----------\n" +
+		"6. ERROR in X.java (at line 7)\n" +
+		"	class X3 extends C implements S { public int compareTo(Object o) { return 0; } }\n" +
+		"	                                             ^^^^^^^^^^^^^^^^^^^\n" +
+		"Name clash: The method compareTo(Object) of type X3 has the same erasure as compareTo(T) of type Comparable<T> but does not override it\n" +
+		"----------\n" +
+		"7. ERROR in X.java (at line 8)\n" +
+		"	class X4 extends R implements D { public int compareTo(Object o) { return 0; } }\n" +
+		"	      ^^\n" +
+		"The type X4 must implement the inherited abstract method Comparable<D>.compareTo(D)\n" +
+		"----------\n" +
+		"8. ERROR in X.java (at line 8)\n" +
+		"	class X4 extends R implements D { public int compareTo(Object o) { return 0; } }\n" +
+		"	                                             ^^^^^^^^^^^^^^^^^^^\n" +
+		"Name clash: The method compareTo(Object) of type X4 has the same erasure as compareTo(T) of type Comparable<T> but does not override it\n" +
+		"----------\n",
+		null, true, options);
+}
+public void testRawSupertypesErasedRecursively_genericMethodAndBridge() {
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			interface I<T> { T get(); <U extends T> String m(U u); }
+			interface D extends I<String> {}
+			interface S<V> extends D {}
+			public class X implements S {
+				public String get() { return "a"; }
+				public String m(Object u) { return "b"; }
+				public static void main(String[] args) {
+					I i = new X();
+					D d = new X();
+					System.out.println(i.get() + d.get() + i.m(null) + d.m(null));
+				}
+			}
+			"""
+		},
+		"aabb");
+}
+public void testRawSupertypesErasedRecursively_genericReachedRawAndParameterized() {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_ReportRawTypeReference, CompilerOptions.IGNORE);
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"""
+			interface I<T> { void m(T t); }
+			interface D extends I<String> {}
+			interface S<V> extends D {}
+			class Y implements D, S {}
+			class Z implements S, D {}
+			abstract class A implements S, D {}
+			class B extends A {}
+			"""
+		},
+		"----------\n" +
+		"1. ERROR in X.java (at line 4)\n" +
+		"	class Y implements D, S {}\n" +
+		"	      ^\n" +
+		"The interface I cannot be implemented more than once with different arguments: I and I<String>\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 4)\n" +
+		"	class Y implements D, S {}\n" +
+		"	      ^\n" +
+		"The type Y must implement the inherited abstract method I.m(Object)\n" +
+		"----------\n" +
+		"3. ERROR in X.java (at line 4)\n" +
+		"	class Y implements D, S {}\n" +
+		"	      ^\n" +
+		"The type Y must implement the inherited abstract method I<String>.m(String)\n" +
+		"----------\n" +
+		"4. ERROR in X.java (at line 5)\n" +
+		"	class Z implements S, D {}\n" +
+		"	      ^\n" +
+		"The interface I cannot be implemented more than once with different arguments: I and I<String>\n" +
+		"----------\n" +
+		"5. ERROR in X.java (at line 5)\n" +
+		"	class Z implements S, D {}\n" +
+		"	      ^\n" +
+		"The type Z must implement the inherited abstract method I.m(Object)\n" +
+		"----------\n" +
+		"6. ERROR in X.java (at line 5)\n" +
+		"	class Z implements S, D {}\n" +
+		"	      ^\n" +
+		"The type Z must implement the inherited abstract method I<String>.m(String)\n" +
+		"----------\n" +
+		"7. ERROR in X.java (at line 6)\n" +
+		"	abstract class A implements S, D {}\n" +
+		"	               ^\n" +
+		"The interface I cannot be implemented more than once with different arguments: I and I<String>\n" +
+		"----------\n" +
+		"8. ERROR in X.java (at line 7)\n" +
+		"	class B extends A {}\n" +
+		"	      ^\n" +
+		"The interface I cannot be implemented more than once with different arguments: I and I<String>\n" +
+		"----------\n" +
+		"9. ERROR in X.java (at line 7)\n" +
+		"	class B extends A {}\n" +
+		"	      ^\n" +
+		"The type B must implement the inherited abstract method I.m(Object)\n" +
+		"----------\n" +
+		"10. ERROR in X.java (at line 7)\n" +
+		"	class B extends A {}\n" +
+		"	      ^\n" +
+		"The type B must implement the inherited abstract method I<String>.m(String)\n" +
+		"----------\n",
+		null, true, options);
+}
+public void testRawSupertypesErasedRecursively_implementedInGenericDeclaration() {
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			abstract class B implements Comparable<B> { public int compareTo(B b) { return 1; } }
+			class A<T> extends B {}
+			class Y extends A {}
+			public class X {
+				public static void main(String[] args) {
+					System.out.println(new Y().compareTo(new Y()));
+				}
+			}
+			"""
+		},
+		"1");
+}
 }

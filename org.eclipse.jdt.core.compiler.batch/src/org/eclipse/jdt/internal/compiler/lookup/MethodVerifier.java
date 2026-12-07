@@ -536,6 +536,7 @@ void computeInheritedMethods(ReferenceBinding superclass, ReferenceBinding[] sup
 
 	this.inheritedOverriddenMethods = new HashtableOfObject(11);
 	ReferenceBinding superType = superclass;
+	boolean erased = false;
 	HashtableOfObject nonVisibleDefaultMethods = new HashtableOfObject(3); // maps method selectors to an array of methods
 
 	while (superType != null && superType.isValidBinding()) {
@@ -606,16 +607,19 @@ void computeInheritedMethods(ReferenceBinding superclass, ReferenceBinding[] sup
 				}
 			}
 		}
-		superType = superType.superclass();
+		erased |= superType.isRawType();
+		superType = erasedIf(erased, superType.superclass());
 	}
 
 	List superIfcList = new ArrayList();
 	HashSet seenTypes = new HashSet();
-	collectAllDistinctSuperInterfaces(superInterfaces, seenTypes, superIfcList);
+	collectAllDistinctSuperInterfaces(superInterfaces, false, seenTypes, superIfcList);
 	ReferenceBinding currentSuper = superclass;
+	erased = false;
 	while (currentSuper != null && currentSuper.id != TypeIds.T_JavaLangObject) {
-		collectAllDistinctSuperInterfaces(currentSuper.superInterfaces(), seenTypes, superIfcList);
-		currentSuper = currentSuper.superclass();
+		erased |= currentSuper.isRawType();
+		collectAllDistinctSuperInterfaces(currentSuper.superInterfaces(), erased, seenTypes, superIfcList);
+		currentSuper = erasedIf(erased, currentSuper.superclass());
 	}
 
 	if (superIfcList.size() == 0) return;
@@ -666,16 +670,26 @@ void computeInheritedMethods(ReferenceBinding superclass, ReferenceBinding[] sup
 	}
 }
 
-void collectAllDistinctSuperInterfaces(ReferenceBinding[] superInterfaces, Set seen, List result) {
+void collectAllDistinctSuperInterfaces(ReferenceBinding[] superInterfaces, boolean erased, Set seen, List result) {
 	// use 'seen' to avoid duplicates, use result to maintain stable order
 	int length = superInterfaces.length;
 	for (int i=0; i<length; i++) {
-		ReferenceBinding superInterface = superInterfaces[i];
-		if (seen.add(superInterface)) {
+		ReferenceBinding superInterface = erasedIf(erased, superInterfaces[i]);
+		boolean erasedBelow = erased || superInterface.isRawType();
+		ErasedSupertype erasedView = new ErasedSupertype(superInterface);
+		if (!seen.contains(superInterface) && !seen.contains(erasedView))
 			result.add(superInterface);
-			collectAllDistinctSuperInterfaces(superInterface.superInterfaces(), seen, result);
-		}
+		if (seen.add(erasedBelow ? erasedView : superInterface))
+			collectAllDistinctSuperInterfaces(superInterface.superInterfaces(), erasedBelow, seen, result);
 	}
+}
+
+private record ErasedSupertype(ReferenceBinding type) {}
+
+private ReferenceBinding erasedIf(boolean erased, ReferenceBinding type) {
+	if (!erased || type == null || !type.isValidBinding())
+		return type;
+	return (ReferenceBinding) this.environment.convertToRawType(type.erasure(), false);
 }
 
 // Given `overridingMethod' which overrides `inheritedMethod' answer whether some subclass method that

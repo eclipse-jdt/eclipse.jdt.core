@@ -50,6 +50,7 @@ import org.eclipse.jdt.internal.compiler.util.SimpleSet;
 import org.eclipse.jdt.internal.compiler.util.Sorting;
 
 class MethodVerifier15 extends MethodVerifier {
+private SimpleSet collidingViews;
 
 MethodVerifier15(LookupEnvironment environment) {
 	super(environment);
@@ -134,7 +135,9 @@ void checkForBridgeMethod(MethodBinding currentMethod, MethodBinding inheritedMe
 	MethodBinding bridge = this.type.addSyntheticBridgeMethod(originalInherited, currentMethod.original());
 	if (bridge != null) {
 		for (int i = 0, l = allInheritedMethods == null ? 0 : allInheritedMethods.length; i < l; i++) {
-			if (allInheritedMethods[i] != null && detectInheritedNameClash(originalInherited, allInheritedMethods[i].original()))
+			if (allInheritedMethods[i] == null || detectCollidingViews(inheritedMethod, allInheritedMethods[i]))
+				continue;
+			if (detectInheritedNameClash(originalInherited, allInheritedMethods[i].original()))
 				return;
 		}
 		// See if the new bridge clashes with any of the user methods of the class. For this check
@@ -277,6 +280,7 @@ void checkInheritedMethods(MethodBinding inheritedMethod, MethodBinding otherInh
 
 	if (inheritedMethod.isStatic()) return;
 
+	if (detectCollidingViews(inheritedMethod, otherInheritedMethod)) return;
 	detectInheritedNameClash(inheritedMethod.original(), otherInheritedMethod.original());
 }
 // 8.4.8.4
@@ -706,6 +710,8 @@ void checkMethods() {
  *                should reassess after more experience with this patch.
  */
 boolean isSkippableOrOverridden(MethodBinding specific, MethodBinding general, boolean[] skip, boolean[] isOverridden, boolean[] isInherited, int idx) {
+	if (specific.original() == general.original())
+		return false;
 	boolean specificIsInterface = specific.declaringClass.isInterface();
 	boolean generalIsInterface = general.declaringClass.isInterface();
 	if (!specificIsInterface && generalIsInterface) {
@@ -800,6 +806,21 @@ void checkTypeVariableMethods(TypeParameter typeParameter) {
 			}
 		}
 	}
+}
+boolean detectCollidingViews(MethodBinding inherited, MethodBinding otherInherited) {
+	if (inherited.original() != otherInherited.original()
+			|| TypeBinding.equalsEquals(inherited.declaringClass, otherInherited.declaringClass))
+		return false;
+	if ((this.type.tagBits & TagBits.HierarchyHasProblems) != 0)
+		return true;
+	TypeBinding erasure = inherited.declaringClass.erasure();
+	if (this.collidingViews == null)
+		this.collidingViews = new SimpleSet(3);
+	else if (this.collidingViews.includes(erasure))
+		return true;
+	this.collidingViews.add(erasure);
+	problemReporter().superinterfacesCollide(erasure, this.type.scope.referenceContext, inherited.declaringClass, otherInherited.declaringClass);
+	return true;
 }
 boolean detectInheritedNameClash(MethodBinding inherited, MethodBinding otherInherited) {
 	if (!inherited.areParameterErasuresEqual(otherInherited))
@@ -1001,6 +1022,7 @@ boolean reportIncompatibleReturnTypeError(MethodBinding currentMethod, MethodBin
 }
 @Override
 void verify() {
+	this.collidingViews = null;
 	if (this.type.isAnnotationType())
 		this.type.detectAnnotationCycle();
 
