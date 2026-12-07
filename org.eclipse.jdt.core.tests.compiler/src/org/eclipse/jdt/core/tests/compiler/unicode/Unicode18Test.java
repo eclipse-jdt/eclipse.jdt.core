@@ -62,6 +62,39 @@ public void test2() {
 		false,
 		options);
 }
+public void test3() {
+	Map<String, String> options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_28);
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"public class X {\n" +
+			"		public int \\uD803\\uDED9a; // new unicode character in unicode 18 as identifier start\n" +
+			"}",
+		},
+		"",
+		options);
+}
+public void test4() {
+	Map<String, String> options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_27);
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"public class X {\n" +
+			"		public int \\uD803\\uDED9a; // new unicode character in unicode 18 as identifier start\n" +
+			"}",
+		},
+		"----------\n" +
+		"1. ERROR in X.java (at line 2)\n" +
+		"	public int \\uD803\\uDED9a; // new unicode character in unicode 18 as identifier start\n" +
+		"	           ^^^^^^^^^^^^\n" +
+		"Syntax error on token \"Invalid Character\", delete this token\n" +
+		"----------\n",
+		null,
+		false,
+		options);
+}
 public static Class<Unicode18Test> testClass() {
 	return Unicode18Test.class;
 }
