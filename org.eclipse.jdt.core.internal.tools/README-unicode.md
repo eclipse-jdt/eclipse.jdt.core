@@ -166,6 +166,7 @@ as soon as Eclipse has refreshed and rebuilt the project.
 * Run the whole `unicode` test package, then the other scanner tests in
   `org.eclipse.jdt.core.tests.compiler`. They run against the workspace project directly, so
   no build step is needed.
+* Wire this new test in org.eclipse.jdt.core.tests.compiler.regression.TestAll under appropriate level (eg: Unicode18.class under 28)
 
 ## 8. Existing tables, for reference
 
