@@ -8954,4 +8954,263 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				compilerOptions);
 	}
 
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5795
+	// [ECJ] VerifyError when assigning outer, uninitialized variable inside a try-catch block after a record pattern
+	public void testIssue5795() {
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+
+					  sealed interface Shape {
+					  }
+
+					  record Circle(String radius) implements Shape {
+					  }
+
+					  record Square(String side) implements Shape {
+					  }
+
+					  static String describe(Shape shape) {
+					    String result;
+
+					    try {
+					      result = switch (shape) {
+					        case Circle(String radius) -> "circle " + radius;
+					        case Square(String side) -> "square " + side;
+					      };
+					    } catch (Throwable t) {
+					      result = "error";
+					    }
+
+					    return result;
+					  }
+
+					  public static void main(String[] args) {
+					    System.out.println(describe(new Circle("1.0")));
+					  }
+
+					}
+					"""
+				},
+				"circle 1.0");
+	}
+
+	private static final String ISSUE_5795_TYPES =
+			"""
+			  sealed interface Shape {}
+			  record Circle(String radius) implements Shape {}
+			  record Square(String side) implements Shape {}
+			  public static void main(String[] args) {
+			    System.out.println(describe(new Circle("1.0")));
+			    System.out.println(describe(new Square("2.0")));
+			  }
+			""";
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5795
+	public void testIssue5795_twr() {
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
+		runConformTest(
+				new String[] {
+					"X.java",
+					"public class X {\n" + ISSUE_5795_TYPES +
+					"""
+					  static String describe(Shape shape) {
+					    String result;
+					    try (AutoCloseable r = () -> System.out.print("closed ")) {
+					      result = switch (shape) {
+					        case Circle(String radius) -> "circle " + radius;
+					        case Square(String side) -> "square " + side;
+					      };
+					    } catch (Throwable t) {
+					      result = "error";
+					    }
+					    return result;
+					  }
+					}
+					"""
+				},
+				"closed circle 1.0\n" +
+				"closed square 2.0");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5795
+	public void testIssue5795_finallyInline() {
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
+		runConformTest(
+				new String[] {
+					"X.java",
+					"public class X {\n" + ISSUE_5795_TYPES +
+					"""
+					  static String describe(Shape shape) {
+					    String result;
+					    try {
+					      result = switch (shape) {
+					        case Circle(String radius) -> "circle " + radius;
+					        case Square(String side) -> "square " + side;
+					      };
+					    } catch (Throwable t) {
+					      result = "error";
+					    } finally {
+					      System.out.print("finally ");
+					    }
+					    return result;
+					  }
+					}
+					"""
+				},
+				"finally circle 1.0\n" +
+				"finally square 2.0");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5795
+	public void testIssue5795_finallyDoesNotComplete() {
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
+		runConformTest(
+				new String[] {
+					"X.java",
+					"public class X {\n" + ISSUE_5795_TYPES +
+					"""
+					  @SuppressWarnings("finally")
+					  static String describe(Shape shape) {
+					    String result;
+					    try {
+					      result = switch (shape) {
+					        case Circle(String radius) -> "circle " + radius;
+					        case Square(String side) -> "square " + side;
+					      };
+					    } catch (Throwable t) {
+					      result = "error";
+					    } finally {
+					      return "finally";
+					    }
+					  }
+					}
+					"""
+				},
+				"finally\n" +
+				"finally");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5795
+	public void testIssue5795_assignedBeforeTry() {
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
+		runConformTest(
+				new String[] {
+					"X.java",
+					"public class X {\n" + ISSUE_5795_TYPES +
+					"""
+					  static String describe(Shape shape) {
+					    String result = "init";
+					    try {
+					      result = switch (shape) {
+					        case Circle(String radius) -> "circle " + radius;
+					        case Square(String side) -> "square " + side;
+					      };
+					    } catch (Throwable t) {
+					      result += " error";
+					    }
+					    return result;
+					  }
+					}
+					"""
+				},
+				"circle 1.0\n" +
+				"square 2.0");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5795
+	public void testIssue5795_switchStatement() {
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
+		runConformTest(
+				new String[] {
+					"X.java",
+					"public class X {\n" + ISSUE_5795_TYPES +
+					"""
+					  static String describe(Shape shape) {
+					    String result;
+					    try {
+					      switch (shape) {
+					        case Circle(String radius) -> result = "circle " + radius;
+					        case Square(String side) -> result = "square " + side;
+					      }
+					    } catch (Throwable t) {
+					      result = "error";
+					    }
+					    return result;
+					  }
+					}
+					"""
+				},
+				"circle 1.0\n" +
+				"square 2.0");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5795
+	public void testIssue5795_instanceof() {
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
+		runConformTest(
+				new String[] {
+					"X.java",
+					"public class X {\n" + ISSUE_5795_TYPES +
+					"""
+					  static String describe(Shape shape) {
+					    String result;
+					    try {
+					      if (shape instanceof Circle(String radius))
+					        result = "circle " + radius;
+					      else if (shape instanceof Square(String side))
+					        result = "square " + side;
+					      else
+					        result = "other";
+					    } catch (Throwable t) {
+					      result = "error";
+					    }
+					    return result;
+					  }
+					}
+					"""
+				},
+				"circle 1.0\n" +
+				"square 2.0");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5795
+	public void testIssue5795_catchDoesNotCatchMatchException() {
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
+		runConformTest(
+				new String[] {
+					"X.java",
+					"public class X {\n" + ISSUE_5795_TYPES +
+					"""
+					  static String describe(Shape shape) {
+					    String result;
+					    try {
+					      result = switch (shape) {
+					        case Circle(String radius) -> "circle " + radius;
+					        case Square(String side) -> "square " + side;
+					      };
+					    } catch (IllegalStateException e) {
+					      result = "error";
+					    }
+					    return result;
+					  }
+					}
+					"""
+				},
+				"circle 1.0\n" +
+				"square 2.0");
+	}
+
+
 }
