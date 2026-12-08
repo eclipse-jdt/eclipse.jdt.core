@@ -214,8 +214,14 @@ public class ClasspathJep247Jdk12 extends ClasspathJep247 {
 		this.moduleNamesCache.addAll(cache.keySet());
 	}
 	@Override
-	public Collection<String> getModuleNames(Collection<String> limitModule, Function<String, IModule> getModule) {
+	public Collection<String> getRootModulesAndDependencies(Collection<String> limitModule, Function<String, IModule> getModule) {
 		return selectModules(this.moduleNamesCache, limitModule, getModule);
+	}
+	@Override
+	public Collection<String> getObservableModuleNames(Collection<String> limitModules, Function<String, IModule> getModule) {
+		if (limitModules != null)
+			return getRootModulesAndDependencies(limitModules, getModule);
+		return new HashSet<>(this.moduleNamesCache);
 	}
 	@Override
 	public IModule getModule(char[] moduleName) {
