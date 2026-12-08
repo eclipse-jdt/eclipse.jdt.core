@@ -301,7 +301,16 @@ public class ReferenceExpression extends FunctionalExpression implements IPolyEx
 					if (!this.binding.declaringClass.canBeSeenBy(this.enclosingScope)) {
 						if (this.binding.isDefaultMethod())
 							return false; // workaround for bug in MethodHandle lookup, see https://bugs.openjdk.java.net/browse/JDK-8068253
-						return !(this.binding.isFinal() || this.binding.isStatic());
+						if (this.binding.isFinal() || this.binding.isStatic())
+							return false;
+						// Every type mentioned in method handle's descriptor must be accessible from the caller.
+						VisibilityInspector inspector = new VisibilityInspector(this, this.enclosingScope, false);
+						if (!inspector.visible(this.binding.original().returnType.erasure()))
+							return false;
+						for (TypeBinding p : this.binding.original().parameters)
+							if (!inspector.visible(p.erasure()))
+								return false;
+						return true;
 					}
 				}
 			}

@@ -9157,6 +9157,86 @@ public void testLambdaInTernary_06() {
 			"Hello World!"
 			);
 }
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5743
+// Method reference to public method inherited from package-private class throws IllegalAccessError when the method's descriptor names that class
+public void testGH5743_methodRefToInheritedPublicMethodOfPackagePrivateClass() {
+   if (this.complianceLevel < ClassFileConstants.JDK9)
+       return;
+
+	runConformTest(
+		new String[] {
+			"repro/app/Main.java",
+			"""
+			package repro.app;
+			import java.util.List;
+			import repro.lib.Builder;
+			import repro.lib.Impl;
+			public class Main {
+				private static int failures;
+				public static void main(String[] args) {
+					Builder builder = new Builder();
+					check("generic: direct call", () -> builder.add("a"));
+					check("generic: lambda", () -> List.of("b").forEach(s -> builder.add(s)));
+					check("generic: method reference", () -> List.of("c").forEach(builder::add));
+
+					Impl impl = new Impl();
+					check("non-generic: direct call", () -> impl.self());
+					check("non-generic: lambda", () -> List.of(impl).forEach(i -> i.self()));
+					check("non-generic: method reference", () -> List.of(impl).forEach(Impl::self));
+
+					System.out.println(failures == 0 ? "All cases passed." : failures + " case(s) failed.");
+				}
+				private static void check(String name, Runnable body) {
+					try {
+						body.run();
+						System.out.println("PASS  " + name);
+					} catch (Throwable t) {
+						failures++;
+						System.out.println("FAIL  " + name + ": " + t);
+					}
+				}
+			}
+			""",
+			"repro/lib/AbstractBuilder.java",
+			"""
+			package repro.lib;
+			abstract class AbstractBuilder<T extends AbstractBuilder<T>> {
+				private int count;
+				public T add(String value) { count++; return self(); }
+				public int count() { return count; }
+				@SuppressWarnings("unchecked")
+				protected T self() { return (T) this; }
+			}
+			""",
+			"repro/lib/Builder.java",
+			"""
+			package repro.lib;
+			public class Builder extends AbstractBuilder<Builder> {
+			}
+			""",
+			"repro/lib/Base.java",
+			"""
+			package repro.lib;
+			abstract class Base {
+				public Base self() { return this; }
+			}
+			""",
+			"repro/lib/Impl.java",
+			"""
+			package repro.lib;
+			public class Impl extends Base {
+			}
+			"""
+		},
+		"PASS  generic: direct call\n" +
+		"PASS  generic: lambda\n" +
+		"PASS  generic: method reference\n" +
+		"PASS  non-generic: direct call\n" +
+		"PASS  non-generic: lambda\n" +
+		"PASS  non-generic: method reference\n" +
+		"All cases passed.");
+}
+
 public static Class testClass() {
 	return LambdaExpressionsTest.class;
 }
