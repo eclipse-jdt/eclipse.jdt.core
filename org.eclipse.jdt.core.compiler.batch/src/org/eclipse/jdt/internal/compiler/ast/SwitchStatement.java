@@ -136,6 +136,7 @@ public class SwitchStatement extends Expression {
 	 * reconstructed (e.g. a selector that is neither sealed nor a record).
 	 */
 	public List<String> missingCasePatterns = new ArrayList<>(0);
+	private boolean hasUnnameableMissingPattern; // a missing pattern names a type inaccessible at the switch
 
 	/*
 	 * The RNode / TNode / PatternNode tree together implement the
@@ -743,6 +744,10 @@ public class SwitchStatement extends Expression {
 	 * is unspecified. A TreeSet also removes duplicates and yields a stable order.
 	 */
 	private void addMissingCasePatterns(Collection<String> patterns) {
+		if (this.hasUnnameableMissingPattern) {
+			this.missingCasePatterns.clear(); // some missing pattern can't be named here: suggest nothing
+			return;
+		}
 		if (patterns.isEmpty())
 			return;
 		Set<String> all = new TreeSet<>(this.missingCasePatterns);
@@ -847,6 +852,7 @@ public class SwitchStatement extends Expression {
 				String uName = typePattern(u);
 				PatternNode child = findCovering(columnNode, u);
 				if (child == null) {
+					checkNameable(u);
 					// 'u' is not covered at this column at all; remaining columns can be anything.
 					result.add(Alternative.of(prepend(uName, totalsFrom(comps, idx + 1)), null, true));
 				} else if (child.nested != null && !child.unconditional) {
@@ -881,9 +887,17 @@ public class SwitchStatement extends Expression {
 		/** The display strings of a total type pattern for each of the components {@code [from..k]}. */
 		private List<String> totalsFrom(RecordComponentBinding[] comps, int from) {
 			List<String> totals = new ArrayList<>();
-			for (int i = from; i < comps.length; i++)
+			for (int i = from; i < comps.length; i++) {
+				checkNameable(comps[i].type);
 				totals.add(typePattern(comps[i].type));
+			}
 			return totals;
+		}
+
+		/** Flags a type used in a missing pattern that can't be named at the switch (not accessible). */
+		private void checkNameable(TypeBinding type) {
+			if (type.leafComponentType().erasure() instanceof ReferenceBinding ref && !ref.canBeSeenBy(SwitchStatement.this.scope))
+				SwitchStatement.this.hasUnnameableMissingPattern = true;
 		}
 
 		/** The simple (unqualified) name of a type, e.g. {@code "Root"} rather than {@code "X.Root"}. */
@@ -1039,6 +1053,8 @@ public class SwitchStatement extends Expression {
 			Set<ReferenceBinding> detailedRecords) {
 		List<String> patterns = new ArrayList<>();
 		for (ReferenceBinding uncovered : uncoveredTypes) {
+			if (!uncovered.canBeSeenBy(this.scope))
+				this.hasUnnameableMissingPattern = true; // e.g. package private in another package
 			if (detailedRecords.contains(uncovered))
 				continue; // already reported in its more precise, nested form.
 			patterns.add(typePatternString(uncovered));
