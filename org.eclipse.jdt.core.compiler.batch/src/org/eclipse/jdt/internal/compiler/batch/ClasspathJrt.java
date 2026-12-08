@@ -271,6 +271,13 @@ public class ClasspathJrt extends ClasspathLocation implements IMultiModuleEntry
 		return selectModules(cache.keySet(), limitModule, getModule);
 	}
 	@Override
+	public Collection<String> getObservableModuleNames(Collection<String> limitModules, Function<String, IModule> getModule) {
+		if (limitModules != null)
+			return getModuleNames(limitModules, getModule);
+		Map<String, IModule> cache = ModulesCache.get(this.file.getPath());
+		return cache == null ? Collections.emptySet() : new HashSet<>(cache.keySet());
+	}
+	@Override
 	protected <T> List<String> allModules(Iterable<T> allSystemModules, Function<T,String> getModuleName, Function<T,IModule> getModule) {
 		List<String> result = new ArrayList<>();
 		boolean hasJavaDotSE = false;

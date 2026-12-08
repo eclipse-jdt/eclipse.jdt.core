@@ -218,6 +218,12 @@ public class ClasspathJep247Jdk12 extends ClasspathJep247 {
 		return selectModules(this.moduleNamesCache, limitModule, getModule);
 	}
 	@Override
+	public Collection<String> getObservableModuleNames(Collection<String> limitModules, Function<String, IModule> getModule) {
+		if (limitModules != null)
+			return getModuleNames(limitModules, getModule);
+		return new HashSet<>(this.moduleNamesCache);
+	}
+	@Override
 	public IModule getModule(char[] moduleName) {
 		// Modules below level 9 are not dealt with here. Leave it to ClasspathJrt
 		if (this.jdklevel <= ClassFileConstants.JDK1_8) {
