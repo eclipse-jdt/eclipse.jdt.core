@@ -165,7 +165,10 @@ protected void trackStackDepth(boolean branch) {
 			}
 			this.targetStackDepth = this.codeStream.stackDepth;
 			this.operandStack = this.codeStream.operandStack.copy();
-
+			if (branch && this.position != POS_NOT_SET) {
+				// backward branch to a label with no forward branches or fall through
+				this.codeStream.gatherBackEdge(this.position, this.operandStack.stack());
+			}
 			if (!this.operandStack.depthEquals(this.targetStackDepth)) {
 				this.codeStream.classFile.referenceBinding.scope.problemReporter().operandStackSizeInappropriate(
 						this.codeStream.classFile.referenceBinding.scope.referenceContext);

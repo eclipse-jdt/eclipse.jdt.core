@@ -28,6 +28,10 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.codegen;
 
+import static org.eclipse.jdt.internal.compiler.codegen.VerificationTypeInfo.ITEM_OBJECT;
+import static org.eclipse.jdt.internal.compiler.codegen.VerificationTypeInfo.ITEM_UNINITIALIZED;
+import static org.eclipse.jdt.internal.compiler.codegen.VerificationTypeInfo.ITEM_UNINITIALIZED_THIS;
+
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -41,6 +45,7 @@ import org.eclipse.jdt.internal.compiler.ClassFile;
 import org.eclipse.jdt.internal.compiler.CompilationResult;
 import org.eclipse.jdt.internal.compiler.ast.*;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
+import org.eclipse.jdt.internal.compiler.codegen.OperandStack.Operand;
 import org.eclipse.jdt.internal.compiler.codegen.OperandStack.OperandCategory;
 import org.eclipse.jdt.internal.compiler.flow.UnconditionalFlowInfo;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
@@ -108,6 +113,8 @@ public class CodeStream {
 	public boolean wideMode = false;
 
 	public OperandStack operandStack = null;
+
+	private boolean /*this*/isUnderConstruction = false;
 
 	public Map<BlockScope, List<ExceptionLabel>> patternAccessorMap = new HashMap<>();
 	public Stack<BlockScope> accessorExceptionTrapScopes = new Stack<>();
@@ -318,7 +325,12 @@ public void aload_0() {
 	if (this.maxLocals == 0) {
 		this.maxLocals = 1;
 	}
-	this.operandStack.push(0);
+
+	if (this.isUnderConstruction)
+		this.operandStack.push(ITEM_UNINITIALIZED_THIS, this.methodDeclaration.binding.declaringClass);
+	else
+		this.operandStack.push(0);
+
 	if (this.classFileOffset >= this.bCodeStream.length) {
 		resizeByteArray();
 	}
@@ -1067,7 +1079,7 @@ public void dup(TypeBinding type) {
 public void dup() {
 	this.countLabels = 0;
 	this.stackDepth++;
-	this.operandStack.push(this.operandStack.peek());
+	this.operandStack.dup();
 	if (this.stackDepth > this.stackMax) {
 		this.stackMax = this.stackDepth;
 	}
@@ -4148,6 +4160,9 @@ public void init(ClassFile targetClassFile) {
 	this.position = 0;
 
 	this.operandStack = null;
+	this.backEdges = null;
+	this.isUnderConstruction = false;
+
 	this.patternAccessorMap.clear();
 	this.accessorExceptionTrapScopes.clear();
 	this.targetLevel = targetClassFile.targetJDK;
@@ -4186,6 +4201,18 @@ public void initializeMaxLocals(MethodBinding methodBinding) {
 			}
 		}
 	}
+}
+
+private Map<Integer, Stack<Operand>> backEdges;
+
+public void gatherBackEdge(int pc, Stack<Operand> stack) {
+	if (this.backEdges == null)
+		this.backEdges = new HashMap<>();
+	this.backEdges.put(pc, stack); // may overwrite a prior edge, but that is fine
+}
+
+public Map<Integer, Stack<Operand>> getBackwardBranches() {
+	return this.backEdges;
 }
 
 /**
@@ -4264,10 +4291,20 @@ private void invoke18(byte opcode, int receiverAndArgsSize, int returnTypeSize, 
 		this.bCodeStream[this.classFileOffset++] = opcode;
 		writeUnsignedShort(this.constantPool.literalIndexForMethod(declaringClass, selector, signature, isInterface));
 	}
-	this.stackDepth += returnTypeSize - receiverAndArgsSize;
-	this.operandStack.pop(receiverAndArgsSize);
-	if (returnTypeSize > 0) {
-		this.operandStack.push(returnType);
+	if (opcode == Opcodes.OPC_invokespecial && CharOperation.equals(selector, TypeConstants.INIT)) {
+		this.stackDepth -= receiverAndArgsSize;
+		this.operandStack.pop(receiverAndArgsSize - 1);
+		int oldTag = this.operandStack.cast(ITEM_OBJECT);
+		if (oldTag == ITEM_UNINITIALIZED_THIS)
+			this.isUnderConstruction = false;
+		this.operandStack.pop();
+		// Why bother mutating what we pop? there could be other stacked references (dup). That is why.
+	} else {
+		this.stackDepth += returnTypeSize - receiverAndArgsSize;
+		this.operandStack.pop(receiverAndArgsSize);
+		if (returnTypeSize > 0) {
+			this.operandStack.push(returnType);
+		}
 	}
 	if (this.stackDepth > this.stackMax) {
 		this.stackMax = this.stackDepth;
@@ -6262,7 +6299,7 @@ public void new_(TypeBinding typeBinding) {
 public void new_(TypeReference typeReference, TypeBinding typeBinding) {
 	this.countLabels = 0;
 	this.stackDepth++;
-	this.operandStack.push(typeBinding);
+	this.operandStack.push((this.position << 4) | ITEM_UNINITIALIZED, typeBinding);
 	if (this.stackDepth > this.stackMax)
 		this.stackMax = this.stackDepth;
 	if (this.classFileOffset + 3 >= this.bCodeStream.length) {
@@ -6764,6 +6801,8 @@ public void reset(AbstractMethodDeclaration referenceMethod, ClassFile targetCla
 	init(targetClassFile);
 	this.methodDeclaration = referenceMethod;
 	this.lambdaExpression = null;
+	if (this.methodDeclaration.isConstructor())
+		this.isUnderConstruction = true;
 
 	this.operandStack = createOperandStack(referenceMethod.scope.compilerOptions());
 

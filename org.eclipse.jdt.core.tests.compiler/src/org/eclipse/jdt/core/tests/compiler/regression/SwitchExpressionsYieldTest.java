@@ -9212,5 +9212,341 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				"square 2.0");
 	}
 
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5842
+	// VerifyError for a compound assignment to an unused local from a switch expression with try-with-resources
+	public void testIssue5842() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					import java.util.Scanner;
+
+					public class X {
+						static void test(int i) {
+							int a = 0;
+							a /= switch (i) {
+							case 70 -> {
+								try (Scanner s = new Scanner("x")) {
+								}
+								yield 0;
+							}
+							default -> --a;
+							};
+							int c = 0;
+							c = c++ < 0 ? 0 : 1;
+						}
+
+						public static void main(String[] args) {
+							test(0);
+							System.out.println("ok");
+						}
+					}
+					"""
+				},
+				"ok");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5843
+	// VerifyError for a String switch expression with a loop around a conditional in an arm
+	public void testIssue5843() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static int m(String s, boolean b, int i) {
+							return switch (s) {
+							case "y" -> 1;
+							case "a" -> {
+								while (b) {
+									boolean c = b ? false : Math.abs(i) > 0;
+								}
+								yield 2;
+							}
+							default -> 3;
+							};
+						}
+
+						public static void main(String[] args) {
+							System.out.println(m("y", false, 0));
+							System.out.println(m("a", false, 0));
+							System.out.println(m("x", false, 0));
+						}
+					}
+					"""
+				},
+				"1\n" +
+				"2\n" +
+				"3");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5843
+	// VerifyError for a String switch expression with a loop around a conditional in an arm
+	public void testIssue5843_operandOnStack() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static int m(int x, boolean b) {
+							return x + switch (x) {
+							case 1 -> {
+								while (b) {
+									b = !b;
+								}
+								yield 2;
+							}
+							default -> 3;
+							};
+						}
+						public static void main(String[] args) {
+							System.out.println(m(1, true));
+							System.out.println(m(5, false));
+						}
+					}
+					"""
+				},
+				"3\n" +
+				"8");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5843
+	// uninitialized object on the operand stack across a loop inside a switch expression arm
+	public void testIssue5843_uninitializedOnStack() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static class Foo {
+							final int a, b;
+							Foo(int a, int b) {
+								this.a = a;
+								this.b = b;
+							}
+						}
+						static Foo m(int x, boolean b) {
+							if (b) x = x;
+							return new Foo(x, switch (x) {
+							case 1 -> {
+								while (b) {
+									b = !b;
+								}
+								yield 2;
+							}
+							default -> 3;
+							});
+						}
+						public static void main(String[] args) {
+							Foo f1 = m(1, true);
+							Foo f2 = m(5, false);
+							System.out.println(f1.a + " " + f1.b);
+							System.out.println(f2.a + " " + f2.b);
+						}
+					}
+					"""
+				},
+				"1 2\n" +
+				"5 3");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5790
+	// [regression] VerifyError "Inconsistent stackmap frames" for switch expression with multi-pattern case label passed as a non-first method argument
+	public void testIssue5790() {
+		if (this.complianceLevel <= ClassFileConstants.JDK21)
+			return;
+		runConformTest(new String[] {
+				"X.java",
+				"""
+				public class X {
+				    static void take(Object a, Object b) {}
+				    public static void main(String[] args) {
+				        Object o = 1;
+				        take("x", switch (o) {
+				            case Integer _, Long _ -> null;
+				            default -> null;
+				        });
+				        System.out.println("OK");
+				    }
+				}
+				"""
+		},
+		"OK");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5790
+	// VerifyError "Inconsistent stackmap frames" for switch expression with multi-pattern case label passed as a non-first method argument
+	public void testIssue5790_2() {
+		if (this.complianceLevel <= ClassFileConstants.JDK21)
+			return;
+		runConformTest(new String[] {
+				"X.java",
+				"""
+				public class X {
+
+					static int take(int x, int y) {
+						return y;
+					}
+				    public static void main(String[] args) {
+				    	System.out.println(f(new R("Hello")));
+				    	System.out.println(f(new R(42)));
+				    	System.out.println(f(new R(3.14)));
+				    	System.out.println(f(new R(null)));
+				    }
+
+				    record R(Object o) {}
+
+				    static int f(Object obj) {
+				    	return take(42,
+					         switch (obj) {
+					            case R(String _), R(Integer _) -> 1;   // typeSwitch selects this case for any R
+					            case R(Object _)               -> 2;
+					            default                        -> 3;
+					        });
+				    }
+				}
+				"""
+		},
+		"1\n" +
+		"1\n" +
+		"2\n" +
+		"2");
+	}
+
+	// uninitialized tag must not survive <init> when the dup'd slots were split by an operand stack snapshot
+	public void testIssue5843_dupAliasingAcrossSnapshot() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static class Foo {
+							final int a;
+							Foo(int a, int b) {
+								this.a = a + b;
+							}
+							int m(int c) {
+								return this.a + c;
+							}
+						}
+						static int test(int x, int y, boolean b) {
+							return new Foo(x, switch (x) {
+								case 1 -> 10;
+								default -> 20;
+							}).m(switch (y) {
+								case 1 -> {
+									while (b) {
+										b = !b;
+									}
+									yield 100;
+								}
+								default -> 200;
+							});
+						}
+						public static void main(String[] args) {
+							System.out.println(test(1, 1, true));
+							System.out.println(test(2, 1, false));
+							System.out.println(test(1, 5, false));
+							System.out.println(test(2, 5, true));
+						}
+					}
+					"""
+				},
+				"111\n" +
+				"122\n" +
+				"211\n" +
+				"222");
+	}
+
+	public void testIssue5843_dupAliasingAcrossSnapshot_2() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static class Foo {
+							final int a;
+							Foo(int a) {
+								this.a = a;
+							}
+						}
+						static int take(Foo f, int c) {
+							return f.a + c;
+						}
+						static int test(int x, boolean b) {
+							return take(new Foo(switch (x) {
+								case 1 -> 1;
+								default -> 2;
+							}), switch (x) {
+								case 1 -> {
+									while (b) {
+										b = !b;
+									}
+									yield 10;
+								}
+								default -> 20;
+							});
+						}
+						public static void main(String[] args) {
+							System.out.println(test(1, true));
+							System.out.println(test(2, false));
+						}
+					}
+					"""
+				},
+				"11\n" +
+				"22");
+	}
+
+	public void testIssue5843_explicit_constructor_call() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+					    X(int i) { System.out.println(i); }
+					    X(int x, boolean b) {
+					        this(switch (x) {
+					            case 1 -> { while (b) { b = !b; } yield 2; }
+					            default -> 3;
+					        });
+					    }
+					    public static void main(String[] args) {
+					        new X(1, true);
+					        new X(5, false);
+					    }
+					}
+					"""
+				},
+				"2\n" +
+				"3");
+	}
+
+	public void testIssue5843_constructor() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+					   int v;
+					   X(int x, boolean b) {
+					       super();
+					       this.v = x;
+					       take(this, switch (x) {
+					           case 1 -> { while (b) { b = !b; } yield 2; }
+					           default -> 3;
+					       });
+					   }
+					   static void take(X x, int i) { System.out.println(x.v + i); }
+					   public static void main(String[] args) {
+					       new X(1, true);
+					       new X(5, false);
+					   }
+					}
+					"""
+				},
+				"3\n" +
+				"8");
+	}
 
 }
