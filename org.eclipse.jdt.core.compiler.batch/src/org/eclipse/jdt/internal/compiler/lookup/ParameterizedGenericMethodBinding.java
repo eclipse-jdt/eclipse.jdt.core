@@ -204,11 +204,9 @@ public class ParameterizedGenericMethodBinding extends ParameterizedMethodBindin
 			if (result == null && originalMethod.isVarargs()) {
 				// check for variable-arity applicability
 				infCtx18 = invocationSite.freshInferenceContext(scope); // start over
-				if (!compilerOptions.isAnnotationBasedNullAnalysisEnabled) {
-					arguments = materialArguments(originalMethod, arguments);
-					if (arguments.length > 0 &&  arguments.length != infCtx18.invocationArguments.length)
-						infCtx18.invocationArguments = Arrays.copyOf(infCtx18.invocationArguments, arguments.length);
-				}
+				arguments = materialArguments(originalMethod, arguments);
+				if (arguments.length > 0 &&  arguments.length != infCtx18.invocationArguments.length)
+					infCtx18.invocationArguments = Arrays.copyOf(infCtx18.invocationArguments, arguments.length);
 				infCtx18.inferenceKind = InferenceContext18.CHECK_VARARG;
 				infCtx18.inferInvocationApplicability(originalMethod, arguments, isDiamond);
 				if (InferenceContext18.DEBUG) {
