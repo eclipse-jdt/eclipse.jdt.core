@@ -12221,6 +12221,187 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 		} /* no expected patterns */);
 	}
 
+	// The inaccessible type is in a *covered* leading column that is copied into the missing
+	// pattern: "Pair(Hidden _, B _)" can't be written in package q.
+	public void testRecordCoveredLeadingComponentInaccessibleType() {
+		assertMissingPatterns(new String[] {
+			"p/T.java",
+			"""
+			package p;
+			public sealed interface T {
+				final class A implements T {}
+				final class B implements T {}
+				record Pair(Hidden h, T t) {}
+			}
+			final class Hidden {}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.T;
+			class X {
+				int foo(T.Pair pair) {
+					return switch (pair) {
+						case T.Pair(Object _, T.A _) -> 1;
+					};
+				}
+			}
+			"""
+		} /* no expected patterns */);
+	}
+
+	// A public permitted subtype that is a member of a package private class has no accessible
+	// qualification path from package q, so "M _" can't be written there.
+	public void testSealedSelectorPublicMemberOfInaccessibleClass() {
+		assertMissingPatterns(new String[] {
+			"p/S.java",
+			"""
+			package p;
+			public sealed interface S permits S.Pub, Holder.M {
+				final class Pub implements S {}
+			}
+			final class Holder {
+				public static final class M implements S {}
+			}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.S;
+			class X {
+				int foo(S s) {
+					return switch (s) {
+						case S.Pub _ -> 1;
+					};
+				}
+			}
+			"""
+		} /* no expected patterns */);
+	}
+
+	// The member type of a package private interface is inherited by the public selector type, so
+	// it can legally be written as "S.M" in package q and is still suggested.
+	public void testSealedSelectorMemberInheritedBySelector() {
+		assertMissingPatterns(new String[] {
+			"p/S.java",
+			"""
+			package p;
+			public sealed interface S extends Base permits S.Pub, Base.M {
+				final class Pub implements S {}
+			}
+			interface Base {
+				final class M implements S {}
+			}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.S;
+			class X {
+				int foo(S s) {
+					return switch (s) {
+						case S.Pub _ -> 1;
+					};
+				}
+			}
+			"""
+		}, "M _");
+	}
+
+	// The member type of a package private class is inherited by the class declaring the switch
+	// (through a public subclass), so it can legally be written by its simple name and is suggested.
+	public void testSealedSelectorMemberInheritedByEnclosingClass() {
+		assertMissingPatterns(new String[] {
+			"p/S.java",
+			"""
+			package p;
+			public sealed interface S permits S.Pub, Holder.M {
+				final class Pub implements S {}
+			}
+			class Holder {
+				public static final class M implements S {}
+			}
+			""",
+			"p/F.java",
+			"""
+			package p;
+			public class F extends Holder {}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.S;
+			class X extends p.F {
+				int foo(S s) {
+					return switch (s) {
+						case S.Pub _ -> 1;
+					};
+				}
+			}
+			"""
+		}, "M _");
+	}
+
+	private String[] sealedAcrossModules(String libModuleInfo) {
+		associateToModule("lib", "lib/module-info.java", "p/S.java", "r/Impl.java");
+		associateToModule("app", "app/module-info.java", "q/X.java");
+		return new String[] {
+			"lib/module-info.java",
+			libModuleInfo,
+			"p/S.java",
+			"""
+			package p;
+			public sealed interface S permits S.Pub, r.Impl {
+				final class Pub implements S {}
+			}
+			""",
+			"r/Impl.java",
+			"""
+			package r;
+			public final class Impl implements p.S {}
+			""",
+			"app/module-info.java",
+			"""
+			module app {
+				requires lib;
+			}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.S;
+			class X {
+				int foo(S s) {
+					return switch (s) {
+						case S.Pub _ -> 1;
+					};
+				}
+			}
+			"""
+		};
+	}
+
+	// A public permitted subtype in a package that is not exported to the switch's module can't be named.
+	public void testSealedSelectorPermittedSubtypeInNonExportedPackage() {
+		assertMissingPatterns(sealedAcrossModules(
+			"""
+			module lib {
+				exports p;
+			}
+			""") /* no expected patterns */);
+	}
+
+	// Control for the above: once the package is exported, the subtype is suggested.
+	public void testSealedSelectorPermittedSubtypeInExportedPackage() {
+		assertMissingPatterns(sealedAcrossModules(
+			"""
+			module lib {
+				exports p;
+				exports r;
+			}
+			"""), "Impl _");
+	}
+
 	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5846
 	// Assigning a pattern binding declared in a guard is rejected as "referenced from a guard"
 	public void testIssue5846() {
