@@ -2700,6 +2700,167 @@ public void testIssue5564_variants() {
 		"""
 	});
 }
+public void testIssue5567() {
+	long start = System.currentTimeMillis();
+	runConformTest(new String[] {
+		"NestedFlatMapDepth8.java",
+		"""
+		import java.util.function.Function;
+
+		public class NestedFlatMapDepth8 {
+
+			interface Traversable<T> extends Iterable<T> {
+				<U> Traversable<U> map(Function<? super T, ? extends U> mapper);
+				<U> Traversable<U> flatMap(Function<? super T, ? extends Iterable<? extends U>> mapper);
+			}
+
+			interface Seq<T> extends Traversable<T> {
+				<U> Seq<U> map(Function<? super T, ? extends U> mapper);
+				@Override
+				<U> Seq<U> flatMap(Function<? super T, ? extends Iterable<? extends U>> mapper);
+			}
+
+			interface LinearSeq<T> extends Seq<T> {
+				<U> LinearSeq<U> map(Function<? super T, ? extends U> mapper);
+				@Override
+				<U> LinearSeq<U> flatMap(Function<? super T, ? extends Iterable<? extends U>> mapper);
+			}
+
+			interface Box<T> extends LinearSeq<T> {
+				<U> Box<U> map(Function<? super T, ? extends U> mapper);
+				@Override
+				<U> Box<U> flatMap(Function<? super T, ? extends Iterable<? extends U>> mapper);
+			}
+
+			interface Function8<T1, T2, T3, T4, T5, T6, T7, T8, R> {
+				R apply(T1 t1, T2 t2, T3 t3, T4 t4, T5 t5, T6 t6, T7 t7, T8 t8);
+			}
+
+			static <T1, T2, T3, T4, T5, T6, T7, T8, R> Box<R> combine(Box<T1> ts1, Box<T2> ts2, Box<T3> ts3, Box<T4> ts4, Box<T5> ts5, Box<T6> ts6, Box<T7> ts7, Box<T8> ts8, Function8<T1, T2, T3, T4, T5, T6, T7, T8, R> f) {
+				return
+					ts1.flatMap(t1 ->
+					ts2.flatMap(t2 ->
+					ts3.flatMap(t3 ->
+					ts4.flatMap(t4 ->
+					ts5.flatMap(t5 ->
+					ts6.flatMap(t6 ->
+					ts7.flatMap(t7 ->
+					ts8.map(t8 -> f.apply(t1, t2, t3, t4, t5, t6, t7, t8)))))))));
+			}
+		}
+		"""
+	});
+	assertTrue("Test should take less than a second, certainly not a minute", System.currentTimeMillis() < (start + 60000));
+}
+public void testIssue4866() {
+	runNegativeTest(new String[] {
+			"X.java",
+			"""
+			import java.util.function.Function;
+			interface C<A> { }
+			interface S<T> {
+				<A> A m1(C<A> c);
+			}
+			public abstract class X {
+				void foo2(S<String> s) {
+					s.m1(m2(String::toUpperCase, xyz -> "NODATA"));
+				}
+				public abstract <T, K, U>
+					C<?> m2(Function<? super T, ? extends K> keyMapper,
+							Function<? super T, ? extends U> valueMapper);
+			}
+			"""
+		},
+		"""
+		----------
+		1. ERROR in X.java (at line 8)
+			s.m1(m2(String::toUpperCase, xyz -> "NODATA"));
+			     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+		Cannot infer type argument(s) for <T, K, U> m2(Function<? super T,? extends K>, Function<? super T,? extends U>)
+		----------
+		2. ERROR in X.java (at line 8)
+			s.m1(m2(String::toUpperCase, xyz -> "NODATA"));
+			        ^^^^^^^^^^^^^^^^^^^
+		The type String does not define toUpperCase(Object) that is applicable here
+		----------
+		""");
+}
+public void testNonPolyGenericCallAsArgument() {
+	runConformTest(new String[] {
+		"X.java",
+		"""
+		import java.util.function.Function;
+		public class X {
+			// return type does not mention T => call is NOT a poly expression
+			static <T> String inner(Function<? super T, String> f) { return ":x-"+f.apply(null); }
+			static <U> U outer(U u) { System.out.print(u); return u; }
+			public static void main(String... args) {
+				String s = outer(inner(t -> "a"));
+				outer(inner(String::valueOf));
+			}
+		}
+		"""
+	}, ":x-a:x-null");
+}
+
+public void testIssue4866_followup() {
+	runNegativeTest(new String[] {
+		"X.java",
+		"""
+		import java.util.List;
+
+		public class X {
+		    static <T extends List<String>> String inner(T value) {
+		        return "";
+		    }
+
+		    static <U> U outer(U value) {
+		        return value;
+		    }
+
+		    @SuppressWarnings("rawtypes")
+		    static void test(List raw) {
+		        String s = outer(inner(raw));
+		    }
+		}
+		"""
+	},
+	"----------\n" +
+	"1. WARNING in X.java (at line 14)\n" +
+	"	String s = outer(inner(raw));\n" +
+	"	                 ^^^^^^^^^^\n" +
+	"Type safety: Unchecked invocation inner(List) of the generic method inner(T) of type X\n" +
+	"----------\n");
+}
+
+public void testIssue5705() {
+	runConformTest(new String[] {
+		"R.java",
+		"""
+		import java.util.Comparator;
+		import java.util.List;
+		import java.util.Map;
+		import java.util.Optional;
+
+		public class R {
+			void a(Optional<String> o) {
+				use(o.orElseThrow(AssertionError::new));
+			}
+			void b(List<Map.Entry<String, Integer>> l) {
+				l.sort(Comparator.<Map.Entry<String, Integer>>comparingInt(Map.Entry::getValue).reversed()
+						.thenComparing(Map.Entry::getKey));
+			}
+			interface FailableConsumer<T, E extends Throwable> { void accept(T t) throws E; }
+			interface FailableRunnable<E extends Throwable> { void run() throws E; }
+			static <E extends Throwable> String now(FailableRunnable<E> r) throws E { return null; }
+			static <E extends Throwable> void c(FailableConsumer<String, E> consumer) throws E {
+				use(now(() -> consumer.accept("")));
+			}
+			static void use(String s) { }
+		}
+		"""
+	});
+}
 public static Class<GenericsRegressionTest_9> testClass() {
 	return GenericsRegressionTest_9.class;
 }
