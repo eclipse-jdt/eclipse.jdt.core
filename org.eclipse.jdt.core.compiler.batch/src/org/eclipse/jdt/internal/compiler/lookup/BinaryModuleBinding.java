@@ -14,6 +14,7 @@
 package org.eclipse.jdt.internal.compiler.lookup;
 
 import java.net.URI;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.stream.Stream;
 import org.eclipse.jdt.core.compiler.CharOperation;
@@ -116,23 +117,21 @@ public class BinaryModuleBinding extends ModuleBinding {
 		this.tagBits |= module.getTagBits();
 
 		IModuleReference[] requiresReferences = module.requires();
-		this.requires = new ModuleBinding[requiresReferences.length];
-		this.requiresTransitive = new ModuleBinding[requiresReferences.length];
+		ModuleBinding[] requiredModules1 = new ModuleBinding[requiresReferences.length];
+		ModuleBinding[] requiredTransitiveModules = new ModuleBinding[requiresReferences.length];
 		int count = 0;
 		int transitiveCount = 0;
 		for (IModuleReference ref : requiresReferences) {
 			ModuleBinding requiredModule = this.environment.getModule(ref.name());
 			if (requiredModule != null) {
-				this.requires[count++] = requiredModule;
+				requiredModules1[count++] = requiredModule;
 				if (ref.isTransitive())
-					this.requiresTransitive[transitiveCount++] = requiredModule;
+					requiredTransitiveModules[transitiveCount++] = requiredModule;
 			}
 			// TODO(SHMOD): handle null case
 		}
-		if (count < this.requires.length)
-			System.arraycopy(this.requires, 0, this.requires = new ModuleBinding[count], 0, count);
-		if (transitiveCount < this.requiresTransitive.length)
-			System.arraycopy(this.requiresTransitive, 0, this.requiresTransitive = new ModuleBinding[transitiveCount], 0, transitiveCount);
+		this.requires = Arrays.copyOf(requiredModules1, count);
+		this.requiresTransitive = Arrays.copyOf(requiredTransitiveModules, transitiveCount);
 
 		this.unresolvedExports = module.exports();
 		this.unresolvedOpens = module.opens();
