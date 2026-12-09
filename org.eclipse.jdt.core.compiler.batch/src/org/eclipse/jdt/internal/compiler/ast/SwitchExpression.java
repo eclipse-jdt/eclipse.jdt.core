@@ -45,7 +45,7 @@ public class SwitchExpression extends SwitchStatement implements IPolyExpression
 	ExpressionContext expressionContext = VANILLA_CONTEXT;
 	private int nullStatus = FlowInfo.UNKNOWN;
 	public boolean jvmStackVolatile = false;
-	static final char[] SECRET_YIELD_VALUE_NAME = " yieldValue".toCharArray(); //$NON-NLS-1$
+	static final char[] SECRET_SPILL_SLOT_NAME = " spillSlot".toCharArray(); //$NON-NLS-1$
 	private List<LocalVariableBinding> typesOnStack;
 
 	public Results results = new Results();
@@ -232,13 +232,10 @@ public class SwitchExpression extends SwitchStatement implements IPolyExpression
 			return FlowInfo.NON_NULL;
 		return this.nullStatus;
 	}
-	private LocalVariableBinding createStackSpillSlot(CodeStream codeStream, TypeBinding type, int typeId, int index, int resolvedPosition) {
-		char[] name = CharOperation.concat(SECRET_YIELD_VALUE_NAME, String.valueOf(index).toCharArray());
-		if (type == null) {
-			type = TypeBinding.wellKnownType(this.scope, typeId);
-			if (type == null)
-				type = this.scope.getJavaLangObject();
-		}
+	private LocalVariableBinding createStackSpillSlot(TypeBinding type, int index, int resolvedPosition) {
+		char[] name = CharOperation.concat(SECRET_SPILL_SLOT_NAME, String.valueOf(index).toCharArray());
+		if (type == null)
+			type = this.scope.getJavaLangObject();
 		LocalVariableBinding lvb =
 				new LocalVariableBinding(
 					name,
@@ -254,18 +251,38 @@ public class SwitchExpression extends SwitchStatement implements IPolyExpression
 
 	private void spillOperandStackIfNeeded(CodeStream codeStream) {
 		int operandStackSize = codeStream.operandStack.size();
-		if (!this.jvmStackVolatile || (codeStream.stackDepth == 0 && operandStackSize == 0)) // nothing to spill and nothing to compain
+		if (!this.jvmStackVolatile || (codeStream.stackDepth == 0 && operandStackSize == 0)) // nothing to spill and nothing to complain
 			return;
-		int nextResolvedPosition = this.scope.offset;
+
+		/* We used to insert the spill slot hidden variables into the current scope. That is problematic and unnecessary.
+		   As these are secret variables that can never be looked up by name, the scope need not be populated with them.
+
+		   Secondly, inserting them into the current scope calls for shifting all variables down to accommodate the new entrant.
+		   Doing this in the middle of code generation is wrong. Some already emitted instructions may encode the current
+		   resolved position (xload_n|xstore_n) and their ranges may be live and will go out of whack.
+
+		   So, to correctly handle this we need to either restart code generation with reservation of spill slots.
+		   Or allocate the spill slots above the high water mark so there is no aliasing and no need for shifting variables
+
+		   We opt for the latter.
+
+		   See https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5834,
+		       https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5844
+		       https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5838
+		*/
+		int nextResolvedPosition = this.scope.methodScope().maxOffset; // high water mark for method locals.
 		this.typesOnStack = new ArrayList<>();
 		int index = 0;
 		while (operandStackSize > 0) {
 			TypeBinding type = codeStream.operandStack.peek();
-			LocalVariableBinding lvb = createStackSpillSlot(codeStream, type, TypeIds.T_undefined, index++, nextResolvedPosition);
+			LocalVariableBinding lvb = createStackSpillSlot(type, index++, nextResolvedPosition);
 			nextResolvedPosition += switch (lvb.type.id) {
 				case TypeIds.T_long, TypeIds.T_double -> 2;
 				default -> 1;
 			};
+			if (nextResolvedPosition > 0xFFFF) { // no more than 65535 words of locals
+				this.scope.problemReporter().noMoreAvailableSpaceForLocal(lvb, this);
+			}
 			this.typesOnStack.add(lvb);
 			codeStream.store(lvb, false);
 			codeStream.addVariable(lvb);
@@ -274,9 +291,7 @@ public class SwitchExpression extends SwitchStatement implements IPolyExpression
 		if (codeStream.stackDepth != 0 || codeStream.operandStack.size() != 0)
 			codeStream.classFile.referenceBinding.scope.problemReporter().operandStackSizeInappropriate(codeStream.classFile.referenceBinding.scope.referenceContext);
 
-		int delta = nextResolvedPosition - this.scope.offset;
-		if (delta > 0)
-			this.scope.adjustLocalVariablePositions(delta);
+		this.scope.methodScope().maxOffset = nextResolvedPosition; // adjust high water mark
 	}
 
 	public void refillOperandStackIfNeeded(CodeStream codeStream, YieldStatement yield) {
@@ -297,10 +312,16 @@ public class SwitchExpression extends SwitchStatement implements IPolyExpression
 	private void releaseStackSpillSlots(CodeStream codeStream) {
 		List<LocalVariableBinding> tos = this.typesOnStack;
 		int index = tos != null ? tos.size() -1 : - 1;
+		int delta = 0;
 		while (index >= 0) {
 			LocalVariableBinding lvb = tos.get(index--);
 			codeStream.removeVariable(lvb);
+			delta += switch (lvb.type.id) {
+				case TypeIds.T_long, TypeIds.T_double -> 2;
+				default -> 1;
+			};
 		}
+		this.scope.methodScope().maxOffset -= delta;
 	}
 
 	@Override
