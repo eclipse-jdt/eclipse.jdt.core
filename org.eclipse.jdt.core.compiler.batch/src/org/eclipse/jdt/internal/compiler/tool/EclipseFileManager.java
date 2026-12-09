@@ -764,8 +764,6 @@ public class EclipseFileManager implements StandardJavaFileManager {
 					return true;
 				case "--patch-module": //$NON-NLS-1$
 					if (remaining.hasNext()) {
-						// <module>=<path>[<path separator><path>...]: the location of the module in PATCH_MODULE_PATH, as in
-						// javac. As for the batch compiler, Main.configure reports a value with another syntax.
 						String[] patch = remaining.next().split("="); //$NON-NLS-1$
 						if (patch.length == 2 && !patch[0].trim().isEmpty()) {
 							List<Path> paths = new ArrayList<>();
@@ -775,7 +773,7 @@ public class EclipseFileManager implements StandardJavaFileManager {
 										paths.add(Paths.get(path));
 									}
 								} catch (InvalidPathException e) {
-									// no source is in this location
+									continue;
 								}
 							}
 							setLocationForModule(StandardLocation.PATCH_MODULE_PATH, patch[0].trim(), paths);
@@ -1507,14 +1505,16 @@ public class EclipseFileManager implements StandardJavaFileManager {
 	public Location getLocationForModule(Location location, JavaFileObject fo) {
 		validateModuleLocation(location, ""); //$NON-NLS-1$
 		Path path = null;
-		// as in javac, the module location of a file is found from its real path
 		if (fo instanceof ArchiveFileObject) {
 			path = ModuleLocationHandler.realPath(((ArchiveFileObject) fo).file.toPath());
 			return this.locationHandler.getLocation(location, path);
 		} else if (fo instanceof EclipseFileObject) {
 			path = ModuleLocationHandler.realPath(((EclipseFileObject) fo).f.toPath());
 			LocationContainer container = this.locationHandler.getLocation(location);
-			while (container != null && path != null) {
+			if (container == null) {
+				return null;
+			}
+			while (path != null) {
 				Location loc = container.get(path);
 				if (loc != null)
 					return loc;

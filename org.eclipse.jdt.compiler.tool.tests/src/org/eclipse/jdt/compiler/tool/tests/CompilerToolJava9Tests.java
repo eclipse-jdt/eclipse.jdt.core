@@ -1173,10 +1173,6 @@ public class CompilerToolJava9Tests extends TestCase {
 		assertTrue(task.call());
 	}
 
-	/*
-	 * --patch-module puts sources into a module of the module path, as maven-compiler-plugin does for the tests of a
-	 * modular project: a test in a package of the module and a test in a new package, without module-info.java.
-	 */
 	public void testPatchModuleOption() throws IOException {
 		if (this.isJREBelow9) return;
 		Path root = Paths.get(_tmpFolder);
@@ -1184,9 +1180,6 @@ public class CompilerToolJava9Tests extends TestCase {
 		Path tests = writePatchModuleTests(root);
 		checkPatchModuleCompilation(root, mainOutput, tests.toString(), tests);
 	}
-	/*
-	 * A relative --patch-module location: the compiler is given absolute file names.
-	 */
 	public void testPatchModuleOptionRelativeLocation() throws IOException {
 		if (this.isJREBelow9) return;
 		Path root = Paths.get(_tmpFolder);
@@ -1194,17 +1187,12 @@ public class CompilerToolJava9Tests extends TestCase {
 		Path tests = writePatchModuleTests(root);
 		String relativeLocation;
 		try {
-			// from the real paths: the operating system resolves ".." after the symbolic links of the working directory
 			relativeLocation = Paths.get("").toRealPath().relativize(tests.toRealPath()).toString();
 		} catch (IllegalArgumentException e) {
-			return; // no relative path to the temporary folder (another drive)
+			return;
 		}
 		checkPatchModuleCompilation(root, mainOutput, relativeLocation, tests);
 	}
-	/*
-	 * The value of maven-compiler-plugin for the tests: the classes of the module, which are also on the module path, then
-	 * the test sources, and a trailing path separator.
-	 */
 	public void testPatchModuleOptionMavenValue() throws IOException {
 		if (this.isJREBelow9) return;
 		Path root = Paths.get(_tmpFolder);
@@ -1212,9 +1200,6 @@ public class CompilerToolJava9Tests extends TestCase {
 		Path tests = writePatchModuleTests(root);
 		checkPatchModuleCompilation(root, mainOutput, mainOutput + File.pathSeparator + tests + File.pathSeparator, tests);
 	}
-	/*
-	 * A --patch-module location through a symbolic link: as in javac, it matches the real path of the sources.
-	 */
 	public void testPatchModuleOptionSymbolicLink() throws IOException {
 		if (this.isJREBelow9) return;
 		Path root = Paths.get(_tmpFolder);
@@ -1224,13 +1209,10 @@ public class CompilerToolJava9Tests extends TestCase {
 		try {
 			Files.createSymbolicLink(link, tests);
 		} catch (IOException | UnsupportedOperationException e) {
-			return; // no symbolic link on this platform
+			return;
 		}
 		checkPatchModuleCompilation(root, mainOutput, link.toString(), tests);
 	}
-	/*
-	 * A value of --patch-module without '=' is reported as with the batch compiler, also to the diagnostic listener.
-	 */
 	public void testPatchModuleOptionInvalidValue() throws IOException {
 		if (this.isJREBelow9) return;
 		JavaCompiler compiler = this.compilers[1];
@@ -1243,10 +1225,6 @@ public class CompilerToolJava9Tests extends TestCase {
 			assertEquals(diagnostics.toString(), 1, diagnostics.size());
 		}
 	}
-	/*
-	 * As in javac (ModuleTable.updatePaths), setting the location of a module again replaces the paths in which the files
-	 * of the module are found. javac does not support it for PATCH_MODULE_PATH, hence the module path.
-	 */
 	public void testSetLocationForModuleAgain() throws IOException {
 		if (this.isJREBelow9) return;
 		Path root = Paths.get(_tmpFolder);
@@ -1266,10 +1244,6 @@ public class CompilerToolJava9Tests extends TestCase {
 			}
 		}
 	}
-	/*
-	 * The sources patched into a module keep the access checks of the module: the white-box test compiles, a package
-	 * private method called from another package is not visible.
-	 */
 	public void testPatchModuleOptionAccessCheck() throws IOException {
 		if (this.isJREBelow9) return;
 		Path root = Paths.get(_tmpFolder);

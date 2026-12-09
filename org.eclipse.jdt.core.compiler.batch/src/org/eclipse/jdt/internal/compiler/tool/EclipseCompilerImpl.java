@@ -393,8 +393,6 @@ public class EclipseCompilerImpl extends Main {
 		if (!((unitResult == null) || (unitResult.hasErrors() && !this.proceedOnError))) {
 			ClassFile[] classFiles = unitResult.getClassFiles();
 			boolean generateClasspathStructure = this.fileManager.hasLocation(StandardLocation.CLASS_OUTPUT);
-			// as in javac, the classes go to the output directory itself, unless the modules are compiled from a module source
-			// path: then to the output directory of their module
 			char[] modName = unitResult.compilationUnit.getModuleName();
 			boolean moduleOutput = modName != null && this.fileManager.hasLocation(StandardLocation.MODULE_SOURCE_PATH);
 			File outputLocation = null;
@@ -492,11 +490,6 @@ public class EclipseCompilerImpl extends Main {
 		// The code is now moved to handleLocations() which is invoked just before compilation
 		validateClasspathOptions(bootclasspaths, endorsedDirClasspaths, extdirsClasspaths);
 	}
-	/**
-	 * Puts the sources found in a location of --patch-module into the module it patches. As javac does, the compiler asks
-	 * the file manager, which knows the location of each module in PATCH_MODULE_PATH, for the location of each source,
-	 * when the compilation starts (see handleLocations()).
-	 */
 	@Override
 	protected void handlePatchModule() {
 		if (this.modNames == null || this.compilationUnits == null || !this.fileManager.hasLocation(StandardLocation.PATCH_MODULE_PATH)) {
@@ -512,7 +505,7 @@ public class EclipseCompilerImpl extends Main {
 				} catch (IOException e) {
 					throw new IllegalArgumentException(e);
 				} catch (UnsupportedOperationException e) {
-					return; // the file manager does not tell the module of a file
+					return;
 				}
 			}
 		}
@@ -751,8 +744,6 @@ public class EclipseCompilerImpl extends Main {
 			if (this.fileManager.hasLocation(StandardLocation.UPGRADE_MODULE_PATH)) {
 				classpath = new ClasspathJsr199(this.fileManager, StandardLocation.UPGRADE_MODULE_PATH);
 			}
-			// PATCH_MODULE_PATH is not a class path of the unnamed module: its sources are patched into their module (see
-			// handlePatchModule()) and, as with a standard file manager, its classes are not read
 			if (this.fileManager.hasLocation(StandardLocation.MODULE_SOURCE_PATH)) {
 				try {
 					for (Set<Location> locs: this.fileManager.listLocationsForModules(StandardLocation.MODULE_SOURCE_PATH)) {

@@ -20,6 +20,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -54,7 +55,6 @@ public class ModuleLocationHandler {
 		return null;
 	}
 
-	/** Answers the module location of a file of a location of modules: path must be a real path, see realPath(Path). */
 	public Location getLocation(Location loc, Path path) {
 		LocationContainer forwarder = this.containers.get(loc);
 		if (forwarder != null) {
@@ -100,7 +100,6 @@ public class ModuleLocationHandler {
 		} else {
 			wrapper.setPaths(paths);
 			if (wrapper instanceof ModuleLocationWrapper) {
-				// the files of the module are now found from its new paths
 				container.remove(wrapper);
 				for (Path path : paths) {
 					container.put(path, wrapper);
@@ -109,10 +108,6 @@ public class ModuleLocationHandler {
 		}
 		container.put(moduleName, wrapper);
 	}
-	/**
-	 * Answers the real path of a path, or its absolute normalized path when it does not exist. As in javac, the module
-	 * location of a file is found from its real path and the real paths of the paths of the module locations.
-	 */
 	static Path realPath(Path path) {
 		try {
 			return path.toRealPath();
@@ -134,11 +129,6 @@ public class ModuleLocationHandler {
 
 		Map<String, LocationWrapper> locationNames;
 		Map<Path, LocationWrapper> locationPaths;
-		/**
-		 * The module locations by the real paths of their paths (see {@link ModuleLocationHandler#realPath(Path)}), computed
-		 * when a file is looked up, null when the paths changed since.
-		 */
-		Map<Path, LocationWrapper> locationRealPaths;
 		LocationContainer(Location loc) {
 			super();
 			this.loc = loc;
@@ -156,23 +146,16 @@ public class ModuleLocationHandler {
 		}
 
 		void put(Path path, LocationWrapper impl) {
-			this.locationPaths.put(path, impl);
-			this.locationRealPaths = null;
+			this.locationPaths.put(realPath(path), impl);
 			this.paths = null;
 		}
 
 		void remove(LocationWrapper impl) {
 			this.locationPaths.values().removeIf(wrapper -> wrapper == impl);
-			this.locationRealPaths = null;
 		}
 
-		/** Answers the module location of a real path, see {@link ModuleLocationHandler#realPath(Path)}. */
 		Location get(Path path) {
-			if (this.locationRealPaths == null) {
-				this.locationRealPaths = new HashMap<>();
-				this.locationPaths.forEach((p, wrapper) -> this.locationRealPaths.put(realPath(p), wrapper));
-			}
-			return this.locationRealPaths.get(path);
+			return this.locationPaths.get(path);
 		}
 
 		@Override
@@ -184,14 +167,18 @@ public class ModuleLocationHandler {
 		public Iterable<? extends Path> getPaths() {
 			if (this.paths != null)
 				return this.paths;
-			// a copy: a caller may set the location of a module while it iterates the paths
-			return new ArrayList<>(this.locationPaths.keySet());
+			Set<Path> modulePaths = new LinkedHashSet<>();
+			for (LocationWrapper wrapper : this.locationNames.values()) {
+				if (wrapper instanceof ModuleLocationWrapper && wrapper.paths != null) {
+					modulePaths.addAll(wrapper.paths);
+				}
+			}
+			return modulePaths;
 		}
 
 		public void clear() {
 			this.locationNames.clear();
 			this.locationPaths.clear();
-			this.locationRealPaths = null;
 		}
 	}
 
@@ -206,7 +193,7 @@ public class ModuleLocationHandler {
 				ModuleLocationWrapper wrapper = new ModuleLocationWrapper(loc, mod, false,
 						Collections.singletonList(path));
 				this.locationNames.put(mod, wrapper);
-				this.locationPaths.put(path, wrapper);
+				this.locationPaths.put(realPath(path), wrapper);
 			}
 		}
 	}
@@ -223,8 +210,7 @@ public class ModuleLocationHandler {
 
 		@Override
 		void put(Path path, LocationWrapper impl) {
-			this.locationPaths.put(path, impl);
-			this.locationRealPaths = null;
+			this.locationPaths.put(realPath(path), impl);
 		}
 	}
 
