@@ -9549,4 +9549,115 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				"8");
 	}
 
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5844
+	// VerifyError for a switch expression with a loop and a try in a finally block's condition
+	public void testIssue5844() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static int m(boolean b, int i) {
+							double[] a = { 0.0 };
+							try {
+								if (b) {
+									return 0;
+								}
+							} finally {
+								if (b | switch (i) {
+								case 1 -> {
+									for (int k = 0; k < 1; k++) {
+										try {
+										} finally {
+										}
+									}
+									yield false;
+								}
+								default -> b;
+								}) {
+									a[0] += 1.0;
+								}
+							}
+							return 1;
+						}
+
+						public static void main(String[] args) {
+							System.out.println(m(true, 0));
+						}
+					}
+					"""
+				},
+				"0");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5844
+	// VerifyError for a switch expression with a loop and a try in a finally block's condition
+	public void testIssue5844_2() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static void m(boolean b, int i, int[][] a) {
+							try {
+								if (b) {
+									return;
+								}
+							} finally {
+								if (b | switch (i) {
+								case 1 -> {
+									for (int[] x : a) {
+										try {
+										} finally {
+										}
+									}
+									yield false;
+								}
+								default -> b;
+								}) {
+									a[0][0] += 1;
+								}
+							}
+						}
+
+						public static void main(String[] args) {
+							int[][] a = { { 0 } };
+							m(true, 0, a);
+							System.out.println(a[0][0]);
+						}
+					}
+					"""
+				},
+				"1");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5834
+	// "info cannot be null" in StackMapFrame.addStackItem for a switch expression containing try-with-resources, as a method argument in a finally block
+	public void testIssue5834() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						public static void main(String[] args) throws Exception {
+							AutoCloseable c = () -> {
+							};
+							int i = args.length;
+							try (c) {
+							} finally {
+								System.out.println(switch (i) {
+								case 1 -> {
+									try (c) {
+									}
+									yield "one";
+								}
+								default -> "other";
+								});
+							}
+						}
+					}
+					"""
+				},
+				"other");
+	}
 }
