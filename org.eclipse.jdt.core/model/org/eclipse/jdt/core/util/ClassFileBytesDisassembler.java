@@ -52,6 +52,14 @@ public abstract class ClassFileBytesDisassembler {
 	public final static int WORKING_COPY = 16;
 
 	/**
+	 * This mode, combined with {@link #DETAILED} or {@link #SYSTEM}, emits a fully expanded description
+	 * of each stack map frame (including the implicit initial frame) right before the instruction
+	 * at which the frame applies.
+	 * @since 3.48
+	 */
+	 final static int ANNOTATED_FRAMES = 32;
+
+	/**
 	 * Answers back the disassembled string of the classfile bytes using the default
 	 * mode.
 	 * This is an output quite similar to the javap tool, using DEFAULT mode.
