@@ -793,22 +793,22 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 		return this.scope;
 	}
 
-	private void analyzeShape() { // Simple minded analysis for code assist & potential compatibility.
+	private void analyzeShape(TypeBinding targetType, MethodBinding sam, Scope skope) { // Simple minded analysis for code assist & potential compatibility.
 		class ShapeComputer extends ASTVisitor {
 			@Override
-			public boolean visit(TypeDeclaration type, BlockScope skope) {
+			public boolean visit(TypeDeclaration type, BlockScope ____) {
 				return false;
 			}
 			@Override
-			public boolean visit(TypeDeclaration type, ClassScope skope) {
+			public boolean visit(TypeDeclaration type, ClassScope ____) {
 				return false;
 			}
 			@Override
-			public boolean visit(LambdaExpression type, BlockScope skope) {
+			public boolean visit(LambdaExpression type, BlockScope ____) {
 				return false;
 			}
 		    @Override
-			public boolean visit(ReturnStatement returnStatement, BlockScope skope) {
+			public boolean visit(ReturnStatement returnStatement, BlockScope ____) {
 		    	if (returnStatement.expression != null) {
 		    		LambdaExpression.this.valueCompatible = true;
 		    		LambdaExpression.this.voidCompatible = false;
@@ -825,15 +825,34 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 			// When completion is still in progress, it is not possible to ask if the expression constitutes a statement expression. See https://bugs.eclipse.org/bugs/show_bug.cgi?id=435219
 			this.voidCompatible = this.assistNode ? true : ((Expression) this.body).statementExpression();
 			this.valueCompatible = true; // expression could be of type void - we can't determine that as we are working with unresolved expressions, for potential compatibility it is OK.
-		} else {
-			// For code assist, we need to be a bit tolerant/fuzzy here: the code is being written "just now", if we are too pedantic, selection/completion will break;
-			if (this.assistNode) {
-				this.voidCompatible = true;
-				this.valueCompatible = true;
-			}
-			this.body.traverse(new ShapeComputer(), null);
-			if (!this.returnsValue && !this.returnsVoid)
-				this.valueCompatible = this.body.doesNotCompleteNormally();
+			return;
+		}
+		// For code assist, we need to be a bit tolerant/fuzzy here: the code is being written "just now", if we are too pedantic, selection/completion will break;
+		if (this.assistNode) {
+			this.voidCompatible = true;
+			this.valueCompatible = true;
+			return;
+		}
+		Block block = (Block) this.body;
+		this.voidCompatible = true;   // assume
+		this.valueCompatible = false; // assume
+		int length = block.statements == null ? 0 : block.statements.length;
+		if (length == 0)
+			return; // void compatible, not value compatible
+
+		this.body.traverse(new ShapeComputer(), null);
+		if (this.returnsValue || this.returnsVoid)
+			return; // seen a return statement in body, know everything to know
+
+		if (sam.returnType.id == TypeIds.T_void)
+			return; // void compatibility: known, value compatibility: don't care
+
+		// We are here to ascertain value compatibility: precise determination requires resolution, we postpone that unless absolutely necessary
+		try {
+			this.valueCompatible = this.body.doesNotCompleteNormally();
+		} catch (UnsupportedOperationException uoe) {
+			LambdaExpression resolvedCopy = resolveExpressionExpecting(targetType, skope);
+			this.valueCompatible = resolvedCopy != null ? resolvedCopy.valueCompatible : true;
 		}
 	}
 
@@ -856,7 +875,7 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 		if (sam.parameters.length != this.arguments.length)
 			return false;
 
-		analyzeShape();
+		analyzeShape(targetType, sam, skope);
 		if (sam.returnType.id == TypeIds.T_void) {
 			if (!this.voidCompatible)
 				return false;

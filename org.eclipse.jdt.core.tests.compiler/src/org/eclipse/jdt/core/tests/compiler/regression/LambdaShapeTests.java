@@ -14,6 +14,7 @@
 package org.eclipse.jdt.core.tests.compiler.regression;
 
 import junit.framework.Test;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 
 @SuppressWarnings({ "rawtypes" })
 public class LambdaShapeTests extends AbstractRegressionTest {
@@ -571,8 +572,8 @@ public void test016() {
 		"----------\n" +
 		"1. ERROR in X.java (at line 8)\n" +
 		"	goo((x) -> {while (FALSE) throw new Exception();});\n" +
-		"	    ^^^^^^\n" +
-		"This lambda expression must return a result of type String\n" +
+		"	^^^\n" +
+		"The method goo(I) in the type X is not applicable for the arguments ((<no type> x) -> {})\n" +
 		"----------\n");
 }
 public void test017() {
@@ -977,8 +978,8 @@ public void test029() {
 		"----------\n" +
 		"1. ERROR in X.java (at line 8)\n" +
 		"	goo((x) -> {\n" +
-		"	    ^^^^^^\n" +
-		"This lambda expression must return a result of type String\n" +
+		"	^^^\n" +
+		"The method goo(I) in the type X is not applicable for the arguments ((<no type> x) -> {})\n" +
 		"----------\n");
 }
 public void test030() {
@@ -3281,6 +3282,375 @@ public void testBug470232_For() {
 			"}\n"
 		});
 }
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5730
+// Implicitly typed block lambda ending with a while/for loop is taken as value-compatible: false "ambiguous" error
+public void testIssue5730_while() {
+	this.runConformTest(
+			new String[] {
+					"X.java",
+					"""
+					interface V { void run(int x); }
+					interface R { Object get(int x); }
+					public class X {
+					    void ex(V v) {
+					    	System.out.println("ex(V v)");
+					    }
+					    void ex(R r) {
+					    	System.out.println("ex(R r)");
+					    }
+					    void m() { ex(x -> { if (10 != 10) while (x > 0) { } else while (x > 0){} }); }
+
+					    public static void main(String[] args) {
+							new X().m();
+						}
+					}
+					"""
+			},
+			"ex(V v)");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5730
+// Implicitly typed block lambda ending with a while/for loop is taken as value-compatible: false "ambiguous" error
+public void testIssue5730_for() {
+	this.runConformTest(
+			new String[] {
+					"X.java",
+					"""
+					public class X {
+						interface EM {
+							void persist(Object o);
+						}
+
+						interface TxFunction<T> {
+							T apply(EM em);
+						}
+
+						interface TxConsumer {
+							void accept(EM em);
+						}
+
+						<T> T doInJPA(TxFunction<T> f) {
+							return null;
+						}
+
+						void doInJPA(TxConsumer c) {
+							System.out.println("As Expected");
+						}
+
+						void test() {
+							doInJPA(em -> {
+								for (int i = 0; i < 3; i++) {
+									em.persist(i);
+								}
+							});
+						}
+
+						public static void main(String[] args) {
+							new X().test();
+						}
+					}
+					"""
+			},
+			"As Expected");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5730
+// Implicitly typed block lambda ending with a while/for loop is taken as value-compatible: false "ambiguous" error
+public void testIssue5730_do() {
+	this.runConformTest(
+			new String[] {
+					"X.java",
+					"""
+					interface V { void run(int x); }
+					interface R { Object get(int x); }
+					public class X {
+					    void ex(V v) {
+					    	System.out.println("ex(V v)");
+					    }
+					    void ex(R r) {
+					    	System.out.println("ex(R r)");
+					    }
+					    void m() { ex(x -> { do { } while (x > 0); }); }
+
+					    public static void main(String[] args) {
+							new X().m();
+						}
+					}
+					"""
+			},
+			"ex(V v)");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5734
+// Implicitly typed lambda ending with a switch statement whose cases all end abruptly is not value-compatible (since 3.43)
+public void testIssue5734() {
+	if (this.complianceLevel < ClassFileConstants.JDK14)
+		return;
+	this.runConformTest(
+			new String[] {
+					"X.java",
+					"""
+					import java.util.HashMap;
+					import java.util.Map;
+
+					public class X {
+						static int k;
+
+						public static void main(String[] args) {
+							Map<String, Integer> cache = new HashMap<>();
+							try {
+							System.out.print(cache.computeIfAbsent("a", s -> {
+								switch (k) {
+									case 0 -> throw new IllegalStateException();
+									default -> throw new IllegalArgumentException(s);
+								}
+							}));
+							} catch (IllegalStateException ise) {
+								System.out.println("As Expected");
+							}
+						}
+					}
+					"""
+			},
+			"As Expected");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5734
+// Implicitly typed lambda ending with a switch statement whose cases all end abruptly is not value-compatible (since 3.43)
+public void testIssue5734_2() {
+	if (this.complianceLevel < ClassFileConstants.JDK14)
+		return;
+	this.runNegativeTest(
+			new String[] {
+					"X.java",
+					"""
+					import java.util.HashMap;
+					import java.util.Map;
+
+					public class X {
+						static int k;
+
+						public static void main(String[] args) {
+							Map<String, Integer> cache = new HashMap<>();
+							System.out.print(cache.computeIfAbsent("a", s -> {
+								switch (k) {
+									case 0 -> throw new IllegalStateException();
+								}
+							}));
+						}
+					}
+					"""
+			},
+			"----------\n" +
+			"1. ERROR in X.java (at line 9)\n" +
+			"	System.out.print(cache.computeIfAbsent(\"a\", s -> {\n" +
+			"	                       ^^^^^^^^^^^^^^^\n" +
+			"The method computeIfAbsent(String, Function<? super String,? extends Integer>) in the type Map<String,Integer> is not applicable for the arguments (String, (<no type> s) -> {})\n" +
+			"----------\n");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5734
+// Implicitly typed lambda ending with a switch statement whose cases all end abruptly is not value-compatible (since 3.43)
+public void testIssue5734_3() {
+	if (this.complianceLevel < ClassFileConstants.JDK21)
+		return;
+
+	this.runConformTest(
+			new String[] {
+					"X.java",
+					"""
+					import java.util.HashMap;
+					import java.util.Map;
+
+					public class X {
+						static Object k = new Object();
+
+						public static void main(String[] args) {
+							Map<String, Integer> cache = new HashMap<>();
+							try {
+							System.out.print(cache.computeIfAbsent("a", s -> {
+								switch (k) {
+								case Object o -> throw new IllegalStateException();
+								}
+							}));
+							} catch (IllegalStateException ise) {
+								System.out.println("As Expected");
+							}
+						}
+					}
+					"""
+			},
+			"As Expected");
+}
+
+public void testIssue5730() {
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"interface V { void run(int x); }\n" +
+			"interface R { Object get(int x); }\n" +
+			"public class X {\n" +
+			"    static boolean b;\n" +
+			"    static final boolean K = true;\n" +
+			"    static void ex(V v) { System.out.print(\"V\"); }\n" +
+			"    static void ex(R r) { System.out.print(\"R\"); }\n" +
+			"    public static void main(String[] args) {\n" +
+			"        ex(x -> { while (x > 0) { } });\n" +
+			"        ex(x -> { for (int i = 0; i < x; i++) { } });\n" +
+			"        ex(x -> { for (; b; ) { } });\n" +
+			"        ex(x -> { do { } while (x > 0); });\n" +
+			"        ex(x -> { do { } while (false); });\n" +
+			"        ex(x -> { while (x == 0 || K) { } });\n" +
+			"        ex((int x) -> { while (x == 0 || K) { } });\n" +
+			"        ex(x -> { if (b) { while (b) { } } else throw new RuntimeException(); });\n" +
+			"        ex(x -> { try { while (b) { } } finally { } });\n" +
+			"        ex(x -> { synchronized (X.class) { while (b) { } } });\n" +
+			"        ex(x -> { boolean t = true; while (t) { } });\n" +
+			"        ex(x -> { while (x > 0) { throw new RuntimeException(); } });\n" +
+			"    }\n" +
+			"}\n"
+		},
+		"VVVVVVVVVVVV");
+}
+public void testIssue5730_constantCondition() {
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"interface V { void run(int x); }\n" +
+			"interface R { Object get(int x); }\n" +
+			"public class X {\n" +
+			"    static final boolean K = true;\n" +
+			"    static void ex(V v) { }\n" +
+			"    static void ex(R r) { }\n" +
+			"    static void m() {\n" +
+			"        ex(x -> { while (true) { } });\n" +
+			"        ex(x -> { for (;;) { } });\n" +
+			"        ex(x -> { while (K) { } });\n" +
+			"        ex(x -> { final boolean t = true; while (t) { } });\n" +
+			"        ex(x -> { do { } while (1 < 2); });\n" +
+			"    }\n" +
+			"}\n"
+		},
+		"----------\n" +
+		"1. ERROR in X.java (at line 8)\n" +
+		"	ex(x -> { while (true) { } });\n" +
+		"	^^\n" +
+		"The method ex(V) is ambiguous for the type X\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 9)\n" +
+		"	ex(x -> { for (;;) { } });\n" +
+		"	^^\n" +
+		"The method ex(V) is ambiguous for the type X\n" +
+		"----------\n" +
+		"3. ERROR in X.java (at line 10)\n" +
+		"	ex(x -> { while (K) { } });\n" +
+		"	^^\n" +
+		"The method ex(V) is ambiguous for the type X\n" +
+		"----------\n" +
+		"4. ERROR in X.java (at line 11)\n" +
+		"	ex(x -> { final boolean t = true; while (t) { } });\n" +
+		"	^^\n" +
+		"The method ex(V) is ambiguous for the type X\n" +
+		"----------\n" +
+		"5. ERROR in X.java (at line 12)\n" +
+		"	ex(x -> { do { } while (1 < 2); });\n" +
+		"	^^\n" +
+		"The method ex(V) is ambiguous for the type X\n" +
+		"----------\n");
+}
+public void testIssue5730_valueTarget() {
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"interface R { Object get(int x); }\n" +
+			"public class X {\n" +
+			"    static void ex(R r) { }\n" +
+			"    static void m() {\n" +
+			"        ex(x -> { while (x > 0) { } });\n" +
+			"        ex(x -> { while (true) { } });\n" +
+			"    }\n" +
+			"}\n"
+		},
+		"----------\n" +
+		"1. ERROR in X.java (at line 5)\n" +
+		"	ex(x -> { while (x > 0) { } });\n" +
+		"	^^\n" +
+		"The method ex(R) in the type X is not applicable for the arguments ((<no type> x) -> {})\n" +
+		"----------\n");
+}
+public void testIssue5730_nonBooleanCondition() {
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"interface V { void run(int x); }\n" +
+			"interface R { Object get(int x); }\n" +
+			"public class X {\n" +
+			"    static void ex(V v) { }\n" +
+			"    static void ex(R r) { }\n" +
+			"    static void m() {\n" +
+			"        R r = (int x) -> { while (1) { } };\n" +
+			"        ex(x -> { do { } while (\"s\"); });\n" +
+			"        ex(x -> { for (; x; ) { } });\n" +
+			"    }\n" +
+			"}\n"
+		},
+		"----------\n" +
+		"1. ERROR in X.java (at line 7)\n" +
+		"	R r = (int x) -> { while (1) { } };\n" +
+		"	                          ^\n" +
+		"Type mismatch: cannot convert from int to boolean\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 8)\n" +
+		"	ex(x -> { do { } while (\"s\"); });\n" +
+		"	                        ^^^\n" +
+		"Type mismatch: cannot convert from String to boolean\n" +
+		"----------\n" +
+		"3. ERROR in X.java (at line 9)\n" +
+		"	ex(x -> { for (; x; ) { } });\n" +
+		"	                 ^\n" +
+		"Type mismatch: cannot convert from int to boolean\n" +
+		"----------\n");
+}
+public void testIssue5730_genericMethods() {
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"import java.io.IOException;\n" +
+			"import java.util.Iterator;\n" +
+			"interface Closure<T extends Throwable> { void execute(X tx) throws T; }\n" +
+			"interface CallableClosure<R, T extends Throwable> { R execute(X tx) throws T; }\n" +
+			"public class X {\n" +
+			"    <T extends Throwable> void execute(Closure<T> closure) throws T { System.out.print(\"Closure\"); }\n" +
+			"    <R, T extends Throwable> R execute(CallableClosure<R, T> closure) throws T { System.out.print(\"CallableClosure\"); return null; }\n" +
+			"    Iterator<String> iterator(X tx) throws IOException { return java.util.Collections.emptyIterator(); }\n" +
+			"    public static void main(String[] args) throws IOException {\n" +
+			"        X x = new X();\n" +
+			"        x.execute(tx -> {\n" +
+			"            for (Iterator<String> it = x.iterator(tx); it.hasNext();) {\n" +
+			"                it.next();\n" +
+			"            }\n" +
+			"        });\n" +
+			"    }\n" +
+			"}\n"
+		},
+		"Closure");
+}
+public void testIssue5730_inferredParameterTypes() {
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"import java.util.function.Consumer;\n" +
+			"import java.util.function.Function;\n" +
+			"public class X {\n" +
+			"    static <T> void ex(Consumer<T> c) { System.out.print(\"Consumer\"); }\n" +
+			"    static <T, U> U ex(Function<T, U> f) { System.out.print(\"Function\"); return null; }\n" +
+			"    public static void main(String[] args) {\n" +
+			"        ex(x -> { while (x != null) { } });\n" +
+			"    }\n" +
+			"}\n"
+		},
+		"Consumer");
+}
+
+
 public static Class testClass() {
 	return LambdaShapeTests.class;
 }

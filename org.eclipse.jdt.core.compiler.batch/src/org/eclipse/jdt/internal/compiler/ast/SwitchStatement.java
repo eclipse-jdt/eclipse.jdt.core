@@ -112,6 +112,7 @@ public class SwitchStatement extends Expression {
 	public final static int LabeledBlockStatementGroup = ASTNode.Bit5;
 	public final static int BarricadeInjectedDefault = ASTNode.Bit6;
 	public final static int HasNondefaultCase = ASTNode.Bit7;
+	public final static int EnhancedSwitch = ASTNode.Bit8;
 
 	// for switch on strings
 	private static final char[] SecretSelectorVariableName = " selector".toCharArray(); //$NON-NLS-1$
@@ -567,6 +568,8 @@ public class SwitchStatement extends Expression {
 
 	private void complainIfNotExhaustiveSwitch(BlockScope upperScope, TypeBinding selectorType, CompilerOptions compilerOptions) {
 
+		boolean isEnhanced = isEnhancedSwitch(upperScope, selectorType);
+
 		// When a case pattern failed applicability/cast checks, the switch is already in error; don't
 		// pile on a redundant missing-default/exhaustiveness diagnostic (matches javac's behavior).
 		if (this.caseElementsHaveErrors) {
@@ -574,7 +577,6 @@ public class SwitchStatement extends Expression {
 			return;
 		}
 
-		boolean isEnhanced = isEnhancedSwitch(upperScope, selectorType);
 		// JLS 14.11.1.1: T is an enum class E and P covers T when P contains all names of E's enum
 		// constants (a default label is then permitted but not required).
 		if (selectorType != null && selectorType.isEnum()) {
@@ -662,6 +664,7 @@ public class SwitchStatement extends Expression {
 	}
 
 	private boolean isEnhancedSwitch(BlockScope upperScope, TypeBinding expressionType) {
+
 		if (expressionType == null || this instanceof SwitchExpression)
 			return false;
 		if (JavaFeature.PATTERN_MATCHING_IN_SWITCH.isSupported(upperScope.compilerOptions())) {
@@ -674,6 +677,7 @@ public class SwitchStatement extends Expression {
 						 nonTraditionalSelector = false;
 			}
 			if (nonTraditionalSelector || this.containsPatterns || this.containsNull) {
+				this.switchBits |= EnhancedSwitch;
 				return true;
 			}
 		}
@@ -681,6 +685,7 @@ public class SwitchStatement extends Expression {
 			switch (expressionType.id) {
 				case TypeIds.T_float, TypeIds.T_double, TypeIds.T_long, TypeIds.T_boolean, TypeIds.T_JavaLangFloat,
 				     TypeIds.T_JavaLangDouble, TypeIds.T_JavaLangLong, TypeIds.T_JavaLangBoolean:
+				    	 this.switchBits |= EnhancedSwitch;
 				    	 return true;
 			}
 		}
@@ -1726,14 +1731,22 @@ public class SwitchStatement extends Expression {
 
 	@Override
 	public boolean doesNotCompleteNormally() {
+
+		// Part 1 - Structural: can operate on resolved/unresolved `this`
 		if (this.statements == null || this.statements.length == 0)
 			return false;
-		if (!isExhaustive() && this.defaultCase == null) // selector not covered by cases - will escape.
-			return false;
+
 		for (Statement statement : this.statements) {
 			if (statement.breaksOut(null))
 				return false;
 		}
+
+		// Part 2 Requires resolution.
+		if (this.scope == null)
+			throw new UnsupportedOperationException("Operation not supported on unresolved AST node"); //$NON-NLS-1$
+
+		if ((this.switchBits & EnhancedSwitch) == 0 && this.defaultCase == null) // selector not covered by cases - will escape.
+			return false;
 		return this.statements[this.statements.length - 1].doesNotCompleteNormally();
 	}
 
