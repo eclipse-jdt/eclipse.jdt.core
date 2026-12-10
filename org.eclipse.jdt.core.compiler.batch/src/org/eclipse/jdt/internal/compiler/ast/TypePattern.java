@@ -165,6 +165,8 @@ public class TypePattern extends Pattern implements IGenerateTypeCheck {
 		// * a widening reference conversion
 		// * a boxing conversion
 		// * a boxing conversion followed by a widening reference conversion
+		if (t == null || this.resolvedType == null)
+			return false; // e.g. invalid/unresolved switch selector type - errors already reported
 		if (TypeBinding.equalsEquals(t, this.resolvedType))
 			return true;
 		PrimitiveConversionRoute route = findPrimitiveConversionRoute(this.resolvedType, t, scope);
