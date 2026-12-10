@@ -568,6 +568,8 @@ public class SwitchStatement extends Expression {
 
 	private void complainIfNotExhaustiveSwitch(BlockScope upperScope, TypeBinding selectorType, CompilerOptions compilerOptions) {
 
+		boolean isEnhanced = isEnhancedSwitch(upperScope, selectorType);
+
 		// When a case pattern failed applicability/cast checks, the switch is already in error; don't
 		// pile on a redundant missing-default/exhaustiveness diagnostic (matches javac's behavior).
 		if (this.caseElementsHaveErrors) {
@@ -575,7 +577,6 @@ public class SwitchStatement extends Expression {
 			return;
 		}
 
-		boolean isEnhanced = isEnhancedSwitch(upperScope, selectorType);
 		// JLS 14.11.1.1: T is an enum class E and P covers T when P contains all names of E's enum
 		// constants (a default label is then permitted but not required).
 		if (selectorType != null && selectorType.isEnum()) {
@@ -1741,7 +1742,7 @@ public class SwitchStatement extends Expression {
 		}
 
 		// Part 2 Requires resolution.
-		if (this.expression.constant == null)
+		if (this.scope == null)
 			throw new UnsupportedOperationException("Operation not supported on unresolved AST node"); //$NON-NLS-1$
 
 		if ((this.switchBits & EnhancedSwitch) == 0 && this.defaultCase == null) // selector not covered by cases - will escape.
