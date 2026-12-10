@@ -46,6 +46,13 @@ public class SourceModuleBinding extends ModuleBinding {
 		this.requiresTransitive = merge(this.requiresTransitive, requiresTransitive, null, ModuleBinding[]::new);
 	}
 
+	/** Remove a requires edge that was found to be cyclic after {@link #setRequires(ModuleBinding[], ModuleBinding[])}. */
+	public void removeRequires(ModuleBinding module) {
+		this.requires = Stream.of(this.requires).filter(m -> m != module).toArray(ModuleBinding[]::new);
+		this.requiresTransitive = Stream.of(this.requiresTransitive).filter(m -> m != module).toArray(ModuleBinding[]::new);
+		resetDependencyCaches(); // this module's and its dependents' cached closures may include the removed edge
+	}
+
 	public void setUses(TypeBinding[] uses) {
 		this.uses = merge(this.uses, uses, null, TypeBinding[]::new);
 	}

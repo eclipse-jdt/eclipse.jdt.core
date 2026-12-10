@@ -14,8 +14,10 @@
 package org.eclipse.jdt.internal.compiler.lookup;
 
 import java.net.URI;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.stream.Stream;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
@@ -117,22 +119,34 @@ public class BinaryModuleBinding extends ModuleBinding {
 		this.tagBits |= module.getTagBits();
 
 		IModuleReference[] requiresReferences = module.requires();
-		ModuleBinding[] requiredModules1 = new ModuleBinding[requiresReferences.length];
-		ModuleBinding[] requiredTransitiveModules = new ModuleBinding[requiresReferences.length];
-		int count = 0;
-		int transitiveCount = 0;
-		for (IModuleReference ref : requiresReferences) {
-			ModuleBinding requiredModule = this.environment.getModule(ref.name());
-			if (requiredModule != null) {
-				requiredModules1[count++] = requiredModule;
-				if (ref.isTransitive())
-					requiredTransitiveModules[transitiveCount++] = requiredModule;
+		this.deferredDependencyChecks = new ArrayList<>(); // getModule() below may re-entrantly check dependencies of this module
+		List<Runnable> deferredChecks;
+		try {
+			ModuleBinding[] directRequires = new ModuleBinding[requiresReferences.length];
+			ModuleBinding[] requiredTransitiveModules = new ModuleBinding[requiresReferences.length];
+			int count = 0;
+			int transitiveCount = 0;
+			for (IModuleReference ref : requiresReferences) {
+				ModuleBinding requiredModule = this.environment.getModule(ref.name());
+				if (requiredModule != null) {
+					directRequires[count++] = requiredModule;
+					if (ref.isTransitive())
+						requiredTransitiveModules[transitiveCount++] = requiredModule;
+				}
+				// TODO(SHMOD): handle null case
 			}
-			// TODO(SHMOD): handle null case
+			// keep reads that a re-entrant getRequires() may have added via applyModuleUpdates() meanwhile:
+			ModuleBinding[] addedReads = this.requires;
+			ModuleBinding[] allRequires = Arrays.copyOf(addedReads, addedReads.length + count);
+			System.arraycopy(directRequires, 0, allRequires, addedReads.length, count);
+			this.requires = allRequires;
+			this.requiresTransitive = Arrays.copyOf(requiredTransitiveModules, transitiveCount);
+		} finally {
+			// never leave this module "initializing", even if resolving a required module aborted
+			// (checks deferred until then are dropped, as the compilation is being aborted anyway)
+			deferredChecks = this.deferredDependencyChecks;
+			this.deferredDependencyChecks = null;
 		}
-		this.requires = Arrays.copyOf(requiredModules1, count);
-		this.requiresTransitive = Arrays.copyOf(requiredTransitiveModules, transitiveCount);
-
 		this.unresolvedExports = module.exports();
 		this.unresolvedOpens = module.opens();
 		this.unresolvedUses = module.uses();
@@ -143,6 +157,7 @@ public class BinaryModuleBinding extends ModuleBinding {
 		if ((this.tagBits & TagBits.AnnotationDeprecated) != 0 || this.environment.globalOptions.storeAnnotations) {
 			this.setAnnotations(BinaryTypeBinding.createAnnotations(module.getAnnotations(), this.environment, null), true);
 		}
+		deferredChecks.forEach(Runnable::run); // now that this module is fully initialized
 	}
 
 	private void scanForNullDefaultAnnotation(IBinaryModule binaryModule) {
