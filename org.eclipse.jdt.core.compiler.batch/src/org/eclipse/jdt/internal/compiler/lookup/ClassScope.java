@@ -1407,7 +1407,7 @@ public class ClassScope extends Scope {
 			if ((sourceType.typeBits & (TypeIds.BitAutoCloseable|TypeIds.BitCloseable)) != 0) {
 				sourceType.typeBits |= sourceType.applyCloseableWhitelists(compilerOptions());
 			}
-			environment().typesBeingConnected.remove(sourceType);
+			environment().removeTypeBeingConnected(sourceType);
 			sourceType.tagBits |= TagBits.EndHierarchyCheck;
 			noProblems &= connectTypeVariables(this.referenceContext.typeParameters, false);
 			sourceType.tagBits |= TagBits.TypeVariablesAreConnected;
@@ -1424,7 +1424,7 @@ public class ClassScope extends Scope {
 			throw e;
 		} finally {
 			env.missingClassFileLocation = null;
-			env.root.isResolvingSuperType = previousFlag;
+			env.exitSuperTypeLookup(previousFlag);
 		}
 	}
 
@@ -1448,14 +1448,14 @@ public class ClassScope extends Scope {
 			preprocessTypeVariables(this.referenceContext.binding.typeVariables, this.referenceContext.typeParameters);
 			boolean noProblems = connectSuperclass();
 			noProblems &= connectSuperInterfaces();
-			environment().typesBeingConnected.remove(sourceType);
+			environment().removeTypeBeingConnected(sourceType);
 			sourceType.tagBits |= TagBits.EndHierarchyCheck;
 			noProblems &= connectTypeVariables(this.referenceContext.typeParameters, false);
 			sourceType.tagBits |= TagBits.TypeVariablesAreConnected;
 			if (noProblems && sourceType.isHierarchyInconsistent())
 				problemReporter().hierarchyHasProblems(sourceType);
 		} finally {
-			environment().root.isResolvingSuperType = previousFlag;
+			environment().exitSuperTypeLookup(previousFlag);
 		}
 	}
 
@@ -1573,13 +1573,11 @@ public class ClassScope extends Scope {
 				// https://bugs.eclipse.org/bugs/show_bug.cgi?id=319885 Don't cry foul prematurely.
 				// Check the edges traversed to see if there really is a cycle.
 				char [] referredName = ref.getLastToken();
-				for (SourceTypeBinding type : environment().typesBeingConnected) {
-					if (CharOperation.equals(referredName, type.sourceName())) {
-						problemReporter().hierarchyCircularity(sourceType, superType, reference);
-						sourceType.tagBits |= TagBits.HierarchyHasProblems;
-						superType.tagBits |= TagBits.HierarchyHasProblems;
-						return true;
-					}
+				if (environment().isTypeBeingConnected(referredName)) {
+					problemReporter().hierarchyCircularity(sourceType, superType, reference);
+					sourceType.tagBits |= TagBits.HierarchyHasProblems;
+					superType.tagBits |= TagBits.HierarchyHasProblems;
+					return true;
 				}
 			}
 		}
