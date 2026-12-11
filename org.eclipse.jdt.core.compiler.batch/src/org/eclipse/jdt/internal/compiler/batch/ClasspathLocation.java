@@ -152,6 +152,10 @@ public abstract class ClasspathLocation implements FileSystem.Classpath,
 		}
 		return Collections.emptyList();
 	}
+	@Override
+	public Collection<String> getObservableModuleNames(Collection<String> limitModules, Function<String,IModule> getModule) {
+		return getModuleNames(limitModules, getModule);
+	}
 	protected Collection<String> selectModules(Set<String> modules, Collection<String> limitModules, Function<String,IModule> getModule) {
 		Collection<String> rootModules;
 		if (limitModules != null) {
