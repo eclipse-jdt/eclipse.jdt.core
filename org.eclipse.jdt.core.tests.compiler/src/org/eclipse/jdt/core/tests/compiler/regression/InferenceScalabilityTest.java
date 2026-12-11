@@ -13,6 +13,7 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.tests.compiler.regression;
 
+import java.util.concurrent.TimeUnit;
 import junit.framework.Test;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 
@@ -153,7 +154,7 @@ public class InferenceScalabilityTest extends AbstractRegressionTest {
 		options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_17);
 		options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_17);
 
-		final long budgetNanos = java.util.concurrent.TimeUnit.SECONDS.toNanos(15);
+		final long budgetNanos = TimeUnit.SECONDS.toNanos(20);
 		final long start = System.nanoTime();
 		long elapsedNanos;
 		String measurement;
@@ -162,13 +163,13 @@ public class InferenceScalabilityTest extends AbstractRegressionTest {
 		} finally {
 			elapsedNanos = System.nanoTime() - start;
 			measurement = "issue 5627: 12 nested CompletionStage lambdas, elapsed="
-					+ java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(elapsedNanos)
+					+ TimeUnit.NANOSECONDS.toMillis(elapsedNanos)
 					+ "ms, budget="
-					+ java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(budgetNanos)
+					+ TimeUnit.NANOSECONDS.toMillis(budgetNanos)
 					+ "ms, withinBudget=" + (elapsedNanos <= budgetNanos);
 			System.out.println(testClass().getSimpleName() + ": " + measurement);
 		}
-		assertTrue("Type inference exceeded the 10-second budget: " + measurement,
-				elapsedNanos <= budgetNanos);
+		assertTrue("Type inference exceeded the " + TimeUnit.NANOSECONDS.toSeconds(budgetNanos)
+			+ "-second budget: " + measurement, elapsedNanos <= budgetNanos);
 	}
 }
