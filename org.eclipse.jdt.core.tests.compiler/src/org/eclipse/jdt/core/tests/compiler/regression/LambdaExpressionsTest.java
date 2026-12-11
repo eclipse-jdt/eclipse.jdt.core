@@ -9237,6 +9237,38 @@ public void testGH5743_methodRefToInheritedPublicMethodOfPackagePrivateClass() {
 		"All cases passed.");
 }
 
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5588
+// VerifyError when constructor reference to local class is passed as method argument inside a lambda
+public void testIssue5588() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				public class X {
+					static void take(Object o, Runnable r) {
+						r.run();
+					}
+
+					void m() {
+						class Bar {
+							Bar() {
+								System.out.println("Constructing Bar");
+							}
+						}
+						Object x = null;
+						Runnable r = () -> take(x, Bar::new);
+						r.run();
+					}
+
+					public static void main(String[] args) {
+						new X().m();
+					}
+				}
+				"""
+			},
+			"Constructing Bar");
+	}
+
 public static Class testClass() {
 	return LambdaExpressionsTest.class;
 }

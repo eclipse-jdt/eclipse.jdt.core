@@ -530,10 +530,8 @@ public class ReferenceExpression extends FunctionalExpression implements IPolyEx
 			TypeBinding type = this.receiverType.leafComponentType();
 			if (type.isNestedType() &&
 				type instanceof ReferenceBinding && !((ReferenceBinding)type).isStatic()) {
-				if (!type.isLocalType()) {
-					currentScope.tagAsAccessingEnclosingInstanceStateOf((ReferenceBinding)type, false);
-					this.shouldCaptureInstance = true;
-				}
+				currentScope.tagAsAccessingEnclosingInstanceStateOf((ReferenceBinding)type, false);
+				this.shouldCaptureInstance = true;
 				ReferenceBinding allocatedTypeErasure = (ReferenceBinding) type.erasure();
 				if (allocatedTypeErasure.isLocalType()) {
 					((LocalTypeBinding) allocatedTypeErasure).addInnerEmulationDependent(currentScope, false);
