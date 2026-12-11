@@ -1137,8 +1137,36 @@ protected void updateTasksFor(SourceFile sourceFile, CompilationResult result) t
 	storeTasksFor(sourceFile, tasks);
 }
 
+/**
+ * Debugging aid: writes an annotated disassembly (stack map frames, edges, simulated stack) of the class file.
+ * Enabled with {@code -Djdt.annotateBytecode=true}. Output for {@code X.java} goes to {@code <dir>/X.ecj}, where
+ * {@code <dir>} is {@code -Djdt.annotateBytecode.dir} or by default {@code C:\tmp} (Windows) / {@code /tmp}.
+ * The top-level type truncates the file, other types of the same source append.
+ */
+private static void annotateByteCodeIfRequested(ClassFile classFile, SourceFile compilationUnit, boolean isTopLevelType) {
+	if (!Boolean.getBoolean("jdt.annotateBytecode")) //$NON-NLS-1$
+		return;
+	String sourceName = compilationUnit.resource.getName(); // e.g. "X.java"
+	int dot = sourceName.lastIndexOf('.');
+	String baseName = dot > 0 ? sourceName.substring(0, dot) : sourceName;
+	try {
+		String disassembly = org.eclipse.jdt.core.ToolFactory.createDefaultClassFileBytesDisassembler().disassemble(
+				classFile.getBytes(), "\n", //$NON-NLS-1$
+				org.eclipse.jdt.core.util.ClassFileBytesDisassembler.DETAILED | 32 /*org.eclipse.jdt.core.util.ClassFileBytesDisassembler.ANNOTATED_FRAMES */);
+		String dir = System.getProperty("jdt.annotateBytecode.dir", java.io.File.separatorChar == '\\' ? "C:\\tmp" : "/tmp"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		java.nio.file.Path out = java.nio.file.Paths.get(dir, baseName + ".ecj"); //$NON-NLS-1$
+		java.nio.file.Files.createDirectories(out.getParent());
+		java.nio.file.Files.writeString(out, disassembly + "\n", //$NON-NLS-1$
+				java.nio.file.StandardOpenOption.CREATE,
+				isTopLevelType ? java.nio.file.StandardOpenOption.TRUNCATE_EXISTING : java.nio.file.StandardOpenOption.APPEND);
+	} catch (org.eclipse.jdt.core.util.ClassFormatException | java.io.IOException e) {
+		e.printStackTrace();
+	}
+}
+
 protected char[] writeClassFile(ClassFile classFile, SourceFile compilationUnit, boolean isTopLevelType) throws CoreException {
 	String fileName = new String(classFile.fileName()); // the qualified type name "p1/p2/A"
+	annotateByteCodeIfRequested(classFile, compilationUnit, isTopLevelType);
 	IPath filePath = new Path(fileName);
 	IContainer outputFolder = compilationUnit.sourceLocation.binaryFolder;
 	IContainer container = outputFolder;
