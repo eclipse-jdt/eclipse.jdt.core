@@ -204,11 +204,7 @@ public class SwitchExpression extends SwitchStatement implements IPolyExpression
 	}
 	@Override
 	public boolean isPertinentToApplicability(TypeBinding targetType, MethodBinding method) {
-		for (Expression e : this.results.rExpressions) {
-			if (!e.isPertinentToApplicability(targetType, method))
-				return false;
-		}
-		return true;
+		return true; // JLS 15.12.2.2 excludes switch expressions
 	}
 	@Override
 	public boolean isPotentiallyCompatibleWith(TypeBinding targetType, Scope scope1) {
