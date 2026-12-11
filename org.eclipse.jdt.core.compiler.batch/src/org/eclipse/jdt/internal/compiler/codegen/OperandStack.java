@@ -371,8 +371,23 @@ public class OperandStack {
         for (int i = 0, length = size(); i < length; i++) {
         	if (i != 0)
         		sb.append(", "); //$NON-NLS-1$
-        	TypeBinding type = this.stack.get(i).type;
+        	Operand operand = this.stack.get(i);
+        	TypeBinding type = operand.type;
+        	boolean closeParenthesis = false;
+        	switch (operand.getVerificationTag()) {
+        		case ITEM_UNINITIALIZED:
+        			sb.append("UNINITIALIZED("); //$NON-NLS-1$
+        			closeParenthesis = true;
+        			break;
+        		case ITEM_UNINITIALIZED_THIS:
+        			sb.append("UNINITIALIZED_THIS("); //$NON-NLS-1$
+        			closeParenthesis = true;
+        			break;
+        	}
         	sb.append(type.shortReadableName());
+        	if (closeParenthesis)
+        		sb.append(')');
+
         }
         sb.append("]\n"); //$NON-NLS-1$
         return sb.toString();
