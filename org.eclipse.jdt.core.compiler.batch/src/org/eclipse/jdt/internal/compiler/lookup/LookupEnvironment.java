@@ -41,12 +41,14 @@ package org.eclipse.jdt.internal.compiler.lookup;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.WeakHashMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.eclipse.jdt.core.compiler.CharOperation;
@@ -123,9 +125,13 @@ public class LookupEnvironment implements ProblemReasons, TypeConstants {
 	private MethodVerifier verifier;
 
 	private ArrayList<MissingTypeBinding> missingTypes;
-	final Set<SourceTypeBinding> typesBeingConnected;	// SHARED
+	/**
+	 * Type hierarchy connection states (types being connected and whether a super type is being resolved).
+	 * Set up while connecting a type hierarchy and is stashed / restored around nested type lookups.
+	 * The map is SHARED between root and module environments and is guarded by synchronizing on itself.
+	 */
+	private final Map<Thread, HierarchyConnectionState> hierarchyConnectionStates;	// SHARED
 	public boolean isProcessingAnnotations = false; // ROOT_ONLY
-	public boolean isResolvingSuperType = false; // ROOT_ONLY
 	public boolean mayTolerateMissingType = false;
 
 	AnnotationBinding nonNullAnnotation;
@@ -152,37 +158,134 @@ public class LookupEnvironment implements ProblemReasons, TypeConstants {
 
 	public String moduleVersion; 	// ROOT_ONLY
 
-	static class GlobalDataMemento {
-		Set<SourceTypeBinding> typesBeingConnected;
-		boolean mayTolerateMissingType = false;
+	/**
+	 * Hierarchy connection state of one thread, see {@link LookupEnvironment#hierarchyConnectionStates}.
+	 * Instances are confined to their owning thread and therefore need no synchronization.
+	 */
+	static final class HierarchyConnectionState {
+		final Set<SourceTypeBinding> typesBeingConnected = new LinkedHashSet<>();
 		boolean isResolvingSuperType = false;
+
+		boolean isInitial() {
+			return !this.isResolvingSuperType && this.typesBeingConnected.isEmpty();
+		}
+	}
+
+	static final class GlobalDataMemento {
+		final Set<SourceTypeBinding> typesBeingConnected;
+		final boolean mayTolerateMissingType;
+		final boolean isResolvingSuperType;
 		GlobalDataMemento(Set<SourceTypeBinding> typesBeingConnected, boolean mayTolerateMissingType, boolean isResolvingSuperType) {
 			this.typesBeingConnected = typesBeingConnected;
 			this.mayTolerateMissingType = mayTolerateMissingType;
 			this.isResolvingSuperType = isResolvingSuperType;
 		}
 	}
+
+	/**
+	 * Answer the hierarchy connection state of the current thread.
+	 * @param create whether a new state should be created if none exists yet
+	 * @return the state of the current thread or {@code null} if none exists and {@code create} is {@code false}
+	 */
+	private HierarchyConnectionState currentHierarchyConnectionState(boolean create) {
+		Thread thread = Thread.currentThread();
+		synchronized (this.hierarchyConnectionStates) {
+			HierarchyConnectionState state = this.hierarchyConnectionStates.get(thread);
+			if (state == null && create) {
+				state = new HierarchyConnectionState();
+				this.hierarchyConnectionStates.put(thread, state);
+			}
+			return state;
+		}
+	}
+
+	/** Forget the given state of the current thread if it carries no information. */
+	private void releaseIfInitial(HierarchyConnectionState state) {
+		if (state.isInitial()) {
+			synchronized (this.hierarchyConnectionStates) {
+				this.hierarchyConnectionStates.remove(Thread.currentThread(), state);
+			}
+		}
+	}
+
 	GlobalDataMemento stashGlobalData() {
-		GlobalDataMemento memento = new GlobalDataMemento(new LinkedHashSet<>(this.typesBeingConnected),
-				this.mayTolerateMissingType, this.root.isResolvingSuperType);
-		if (!this.root.isResolvingSuperType)
-			this.typesBeingConnected.clear(); // lookup is not within the hierarchy of these types
-		this.root.isResolvingSuperType = false;
+		HierarchyConnectionState state = currentHierarchyConnectionState(false);
+		Set<SourceTypeBinding> stashedTypes;
+		boolean resolvingSuperType;
+		if (state == null) {
+			stashedTypes = Collections.emptySet();
+			resolvingSuperType = false;
+		} else {
+			resolvingSuperType = state.isResolvingSuperType;
+			stashedTypes = new LinkedHashSet<>(state.typesBeingConnected);
+			if (!resolvingSuperType) {
+				state.typesBeingConnected.clear(); // lookup is not within the hierarchy of these types
+			}
+			state.isResolvingSuperType = false;
+			releaseIfInitial(state);
+		}
+		GlobalDataMemento memento = new GlobalDataMemento(stashedTypes, this.mayTolerateMissingType, resolvingSuperType);
 		this.mayTolerateMissingType = false;
 		return memento;
 	}
+
 	void restoreFrom(GlobalDataMemento memento) {
-		this.typesBeingConnected.clear();
-		this.typesBeingConnected.addAll(memento.typesBeingConnected);
+		if (memento.typesBeingConnected.isEmpty() && !memento.isResolvingSuperType) {
+			HierarchyConnectionState state = currentHierarchyConnectionState(false);
+			if (state != null) {
+				state.typesBeingConnected.clear();
+				state.isResolvingSuperType = false;
+				releaseIfInitial(state);
+			}
+		} else {
+			HierarchyConnectionState state = currentHierarchyConnectionState(true);
+			state.typesBeingConnected.clear();
+			state.typesBeingConnected.addAll(memento.typesBeingConnected);
+			state.isResolvingSuperType = memento.isResolvingSuperType;
+		}
 		this.mayTolerateMissingType = memento.mayTolerateMissingType;
-		this.root.isResolvingSuperType = memento.isResolvingSuperType;
 	}
 
+	/**
+	 * Register the given type as being connected by the current thread and mark that super types are being resolved.
+	 * @return the previous value of the "resolving super type" flag, to be passed to {@link #exitSuperTypeLookup(boolean)}
+	 */
 	public boolean enterSuperTypeLookup(SourceTypeBinding sourceType) {
-		this.typesBeingConnected.add(sourceType);
-		boolean previous = this.root.isResolvingSuperType;
-		this.root.isResolvingSuperType = true;
+		HierarchyConnectionState state = currentHierarchyConnectionState(true);
+		state.typesBeingConnected.add(sourceType);
+		boolean previous = state.isResolvingSuperType;
+		state.isResolvingSuperType = true;
 		return previous;
+	}
+
+	/** Restore the "resolving super type" flag of the current thread as answered from {@link #enterSuperTypeLookup(SourceTypeBinding)}. */
+	public void exitSuperTypeLookup(boolean previous) {
+		HierarchyConnectionState state = currentHierarchyConnectionState(previous);
+		if (state != null) {
+			state.isResolvingSuperType = previous;
+			releaseIfInitial(state);
+		}
+	}
+
+	void removeTypeBeingConnected(SourceTypeBinding sourceType) {
+		HierarchyConnectionState state = currentHierarchyConnectionState(false);
+		if (state != null) {
+			state.typesBeingConnected.remove(sourceType);
+			releaseIfInitial(state);
+		}
+	}
+
+	/** Answer whether a type with the given simple source name is currently being connected by the current thread. */
+	boolean isTypeBeingConnected(char[] sourceName) {
+		HierarchyConnectionState state = currentHierarchyConnectionState(false);
+		if (state != null) {
+			for (SourceTypeBinding type : state.typesBeingConnected) {
+				if (CharOperation.equals(sourceName, type.sourceName())) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	static enum CompleteTypeBindingsSteps {
@@ -250,7 +353,7 @@ public LookupEnvironment(ITypeRequestor typeRequestor, CompilerOptions globalOpt
 	this.missingTypes = null;
 	this.accessRestrictions = new HashMap<>();
 	this.classFilePool = ClassFilePool.newInstance();
-	this.typesBeingConnected = new LinkedHashSet<>();
+	this.hierarchyConnectionStates = new WeakHashMap<>();
 	this.deferredEnumMethods = new ArrayList<>();
 	this.typeSystem = this.globalOptions.storeAnnotations ? new AnnotatableTypeSystem(this) : new TypeSystem(this);
 	this.knownModules = new HashtableOfModule();
@@ -275,7 +378,7 @@ LookupEnvironment(LookupEnvironment rootEnv, ModuleBinding module) {
 	this.missingTypes = null;
 	this.accessRestrictions = new HashMap<>();
 	this.classFilePool = rootEnv.classFilePool;
-	this.typesBeingConnected = rootEnv.typesBeingConnected;
+	this.hierarchyConnectionStates = rootEnv.hierarchyConnectionStates;
 	this.deferredEnumMethods = rootEnv.deferredEnumMethods;
 	this.typeSystem = rootEnv.typeSystem;
 	// knownModules is unused in specific LookupEnvironments
@@ -2444,7 +2547,9 @@ public void reset() {
 	this.uniquePolymorphicMethodBindings = new HashMap<>();
 	this.uniqueGetClassMethodBinding = null;
 	this.missingTypes = null;
-	this.typesBeingConnected.clear();
+	synchronized (this.hierarchyConnectionStates) {
+		this.hierarchyConnectionStates.clear();
+	}
 
 	for (int i = this.units.length; --i >= 0;)
 		this.units[i] = null;
