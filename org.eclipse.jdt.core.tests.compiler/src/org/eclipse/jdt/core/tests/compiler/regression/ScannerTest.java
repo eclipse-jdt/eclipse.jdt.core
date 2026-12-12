@@ -1944,6 +1944,25 @@ public class ScannerTest extends AbstractRegressionTest {
 		}
 	}
 
+	public void testInvalidTokenName() throws InvalidInputException {
+		String s = """
+
+				import module java.base;
+
+				int i;
+				int j;
+
+				void main() {
+					// main
+				}
+				""";
+		IScanner scanner= ToolFactory.createScanner(true, false, false, false);
+		scanner.setSource(s.toCharArray());
+		do {
+			// nothing
+		} while (scanner.getNextToken() != ITerminalSymbols.TokenNameEOF);
+	}
+
 	public void testTerminalTokensAPIs() {
 		char [][] ids = { "when".toCharArray(), "record".toCharArray(), "sealed".toCharArray(),
 				"permits".toCharArray(), "yield".toCharArray()};
