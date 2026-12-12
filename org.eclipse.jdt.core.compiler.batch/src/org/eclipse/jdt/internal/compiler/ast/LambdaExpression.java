@@ -1634,17 +1634,29 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 	boolean updateLocalTypes() {
 		if (this.descriptor == null)
 			return false;
-		// generally consider all local types in scope as update candidates:
 		Map<Integer,LocalTypeBinding> collected = new HashMap<>();
 		if (this.localTypes != null)
 			collected.putAll(this.localTypes);
+		// An inferred local variable type can contain an anonymous type several type arguments deep.
+		TypeBindingVisitor collector = new TypeBindingVisitor() {
+			@Override
+			public boolean visit(ReferenceBinding type) {
+				if (type instanceof LocalTypeBinding localType)
+					collected.put(localType.sourceStart, localType);
+				return false;
+			}
+			@Override
+			public boolean visit(TypeVariableBinding variable) {
+				return false; // skip the bounds of type variables
+			}
+		};
 		Scope skope = this.scope;
 		while (skope instanceof BlockScope bscope) {
 			for (LocalVariableBinding local : bscope.locals) {
 				if (local == null)
 					break;
-				if (local.type instanceof LocalTypeBinding localType)
-					collected.put(localType.sourceStart, localType);
+				if (local.type != null && (local.type.tagBits & TagBits.ContainsNestedTypeReferences) != 0)
+					TypeBindingVisitor.visit(collector, local.type);
 			}
 			skope = bscope.parent;
 		}
