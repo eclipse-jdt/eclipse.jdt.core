@@ -919,6 +919,13 @@ public final boolean isNative() {
 	return (this.modifiers & ClassFileConstants.AccNative) != 0;
 }
 
+/* Answer true if the receiver is used as a method reference
+ * Only set for source methods
+*/
+public final boolean isUsedAsMethodReference() {
+	return (this.tagBits & ExtendedTagBits.IsUsedAsMethodReference) != 0;
+}
+
 /* Answer true if the receiver is overriding another method
  * Only set for source methods
 */
