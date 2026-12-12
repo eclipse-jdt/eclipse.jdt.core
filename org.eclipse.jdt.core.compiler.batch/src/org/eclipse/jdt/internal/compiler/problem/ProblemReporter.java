@@ -3663,8 +3663,7 @@ public void indirectAccessToStaticMethod(ASTNode location, MethodBinding method)
 		location.sourceStart,
 		location.sourceEnd);
 }
-public void inheritedDefaultMethodConflictsWithOtherInherited(SourceTypeBinding type, MethodBinding defaultMethod, MethodBinding otherMethod) {
-	TypeDeclaration typeDecl = type.scope.referenceContext;
+public void inheritedDefaultMethodConflictsWithOtherInherited(ASTNode node, MethodBinding defaultMethod, MethodBinding otherMethod) {
 	String[] problemArguments = new String[] {
 			String.valueOf(defaultMethod.readableName()),
 			String.valueOf(defaultMethod.declaringClass.readableName()),
@@ -3676,8 +3675,8 @@ public void inheritedDefaultMethodConflictsWithOtherInherited(SourceTypeBinding 
 	this.handle(IProblem.InheritedDefaultMethodConflictsWithOtherInherited,
 			problemArguments,
 			messageArguments,
-			typeDecl.sourceStart,
-			typeDecl.sourceEnd);
+			node.sourceStart,
+			node.sourceEnd);
 }
 private void inheritedMethodReducesVisibility(int sourceStart, int sourceEnd, MethodBinding concreteMethod, MethodBinding[] abstractMethods) {
 	StringBuilder concreteSignature = new StringBuilder();
