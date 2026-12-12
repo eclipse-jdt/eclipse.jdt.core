@@ -158,6 +158,15 @@ public abstract class Scope {
 
 	private /* @Nullable */ ArrayList<NullDefaultRange> nullDefaultRanges;
 
+	private boolean inOverloadDisambiguation;
+	public boolean isInOverloadDisambiguation() {
+		if (this.inOverloadDisambiguation)
+			return true;
+		if (this.parent != null)
+			return this.parent.isInOverloadDisambiguation();
+		return false;
+	}
+
 	protected Scope(int kind, Scope parent) {
 		this.kind = kind;
 		this.parent = parent;
@@ -1238,30 +1247,36 @@ public abstract class Scope {
 
 		MethodBinding problemMethod = null;
 		if (foundSize > startFoundSize) {
-			// argument type compatibility check
-			final MethodVerifier methodVerifier = environment().methodVerifier();
-			next:
-			for (int i = startFoundSize; i < foundSize; i++) {
-				MethodBinding methodBinding = (MethodBinding) found.elementAt(i);
-				MethodBinding compatibleMethod = computeCompatibleMethod(methodBinding, argumentTypes, invocationSite);
-				if (compatibleMethod != null) {
-					if (compatibleMethod.isValidBinding()) {
-						if (concreteMatches != null) {
-							for (MethodBinding concreteMatch : concreteMatches) {
-								if (methodVerifier.areMethodsCompatible(concreteMatch, compatibleMethod))
-									continue; // can skip this method since concreteMatch overrides it
+			boolean disambiguationSave = this.inOverloadDisambiguation;
+			this.inOverloadDisambiguation |= foundSize > 1;
+			try {
+				// argument type compatibility check
+				final MethodVerifier methodVerifier = environment().methodVerifier();
+				next:
+				for (int i = startFoundSize; i < foundSize; i++) {
+					MethodBinding methodBinding = (MethodBinding) found.elementAt(i);
+					MethodBinding compatibleMethod = computeCompatibleMethod(methodBinding, argumentTypes, invocationSite);
+					if (compatibleMethod != null) {
+						if (compatibleMethod.isValidBinding()) {
+							if (concreteMatches != null) {
+								for (MethodBinding concreteMatch : concreteMatches) {
+									if (methodVerifier.areMethodsCompatible(concreteMatch, compatibleMethod))
+										continue; // can skip this method since concreteMatch overrides it
+								}
 							}
+							for (int j = 0; j < startFoundSize; j++) {
+								MethodBinding classMethod = (MethodBinding) found.elementAt(j);
+								if (classMethod != null && methodVerifier.areMethodsCompatible(classMethod, compatibleMethod))
+									continue next; // can skip this method since classMethod overrides it
+							}
+							candidates[candidatesCount++] = compatibleMethod;
+						} else if (problemMethod == null) {
+							problemMethod = compatibleMethod;
 						}
-						for (int j = 0; j < startFoundSize; j++) {
-							MethodBinding classMethod = (MethodBinding) found.elementAt(j);
-							if (classMethod != null && methodVerifier.areMethodsCompatible(classMethod, compatibleMethod))
-								continue next; // can skip this method since classMethod overrides it
-						}
-						candidates[candidatesCount++] = compatibleMethod;
-					} else if (problemMethod == null) {
-						problemMethod = compatibleMethod;
 					}
 				}
+			} finally {
+				this.inOverloadDisambiguation = disambiguationSave;
 			}
 		}
 		MethodBinding concreteMatch = null;
@@ -1750,25 +1765,31 @@ public abstract class Scope {
 			found = withoutOverriddenMethods(found, verifier);
 			foundSize = found.size;
 			// argument type compatibility check
-			for (int i = 0; i < foundSize; i++) {
-				MethodBinding methodBinding = (MethodBinding) found.elementAt(i);
-				MethodBinding compatibleMethod = computeCompatibleMethod(methodBinding, argumentTypes, invocationSite);
-				if (compatibleMethod != null) {
-					if (compatibleMethod.isValidBinding() || compatibleMethod.problemId() == ProblemReasons.InvocationTypeInferenceFailure) {
-						// we need to accept methods with InvocationTypeInferenceFailure, because logically overload resolution happens *before* invocation type inference
-						if (foundSize == 1 && compatibleMethod.canBeSeenBy(receiverType, invocationSite, this)) {
-							// return the single visible match now
-							return findDefaultAbstractMethod(receiverType, selector, argumentTypes, invocationSite, classHierarchyStart, found, new MethodBinding [] {compatibleMethod});
+			boolean disambiguationSave = this.inOverloadDisambiguation;
+			this.inOverloadDisambiguation |= foundSize > 1;
+			try {
+				for (int i = 0; i < foundSize; i++) {
+					MethodBinding methodBinding = (MethodBinding) found.elementAt(i);
+					MethodBinding compatibleMethod = computeCompatibleMethod(methodBinding, argumentTypes, invocationSite);
+					if (compatibleMethod != null) {
+						if (compatibleMethod.isValidBinding() || compatibleMethod.problemId() == ProblemReasons.InvocationTypeInferenceFailure) {
+							// we need to accept methods with InvocationTypeInferenceFailure, because logically overload resolution happens *before* invocation type inference
+							if (foundSize == 1 && compatibleMethod.canBeSeenBy(receiverType, invocationSite, this)) {
+								// return the single visible match now
+								return findDefaultAbstractMethod(receiverType, selector, argumentTypes, invocationSite, classHierarchyStart, found, new MethodBinding [] {compatibleMethod});
+							}
+							if (candidatesCount == 0)
+								candidates = new MethodBinding[foundSize];
+							candidates[candidatesCount++] = compatibleMethod;
+						} else if (compatibleMethod.problemId() == ProblemReasons.MissingTypeInSignature) {
+							return compatibleMethod; // use this method for error message to give a hint about the missing type
+						} else if (problemMethod == null) {
+							problemMethod = compatibleMethod;
 						}
-						if (candidatesCount == 0)
-							candidates = new MethodBinding[foundSize];
-						candidates[candidatesCount++] = compatibleMethod;
-					} else if (compatibleMethod.problemId() == ProblemReasons.MissingTypeInSignature) {
-						return compatibleMethod; // use this method for error message to give a hint about the missing type
-					} else if (problemMethod == null) {
-						problemMethod = compatibleMethod;
 					}
 				}
+			} finally {
+				this.inOverloadDisambiguation = disambiguationSave;
 			}
 		}
 
@@ -2540,16 +2561,22 @@ public abstract class Scope {
 			MethodBinding[] compatible = new MethodBinding[methods.length];
 			int compatibleIndex = 0;
 			MethodBinding problemMethod = null;
-			for (MethodBinding method : methods) {
-				MethodBinding compatibleMethod = computeCompatibleMethod(method, argumentTypes, invocationSite);
-				if (compatibleMethod != null) {
-					if (compatibleMethod.isValidBinding())
-						compatible[compatibleIndex++] = compatibleMethod;
-					else if (compatibleMethod.problemId() == ProblemReasons.MissingTypeInSignature)
-						return compatibleMethod; // use this method for error message to give a hint about the missing type
-					else if (problemMethod == null)
-						problemMethod = compatibleMethod;
+			boolean disambiguationSave = this.inOverloadDisambiguation;
+			this.inOverloadDisambiguation |= compatible.length > 1;
+			try {
+				for (MethodBinding method : methods) {
+					MethodBinding compatibleMethod = computeCompatibleMethod(method, argumentTypes, invocationSite);
+					if (compatibleMethod != null) {
+						if (compatibleMethod.isValidBinding())
+							compatible[compatibleIndex++] = compatibleMethod;
+						else if (compatibleMethod.problemId() == ProblemReasons.MissingTypeInSignature)
+							return compatibleMethod; // use this method for error message to give a hint about the missing type
+						else if (problemMethod == null)
+							problemMethod = compatibleMethod;
+					}
 				}
+			} finally {
+				this.inOverloadDisambiguation = disambiguationSave;
 			}
 			if (compatibleIndex == 0) {
 				if (problemMethod == null)
@@ -2767,78 +2794,103 @@ public abstract class Scope {
 			if (imports != null) {
 				ObjectVector visible = null;
 				boolean skipOnDemand = false; // set to true when matched static import of method name so stop looking for on demand methods
+				// collect if more than one static import could potentially resolve 'selector':
+				boolean mayBeAmbiguous = false;
+				int possibleMatches = 0;
 				for (ImportBinding importBinding : imports) {
 					if (importBinding.isStatic()) {
-						Binding resolvedImport = importBinding.getResolvedImport();
-						MethodBinding possible = null;
 						if (importBinding.onDemand) {
-							if (!skipOnDemand && resolvedImport instanceof ReferenceBinding) {
-								// answers closest approximation, may not check argumentTypes or visibility
-								ReferenceBinding resolvedImportReferenceBinding = (ReferenceBinding) resolvedImport;
-								possible = findMethod(resolvedImportReferenceBinding, selector, argumentTypes, invocationSite, true);
-								if (possible != null && possible.isValidBinding())
-									method2sourceDeclaring.put(possible, resolvedImportReferenceBinding);
-							}
+							possibleMatches++;
 						} else {
-							if (resolvedImport instanceof MethodBinding) {
-								MethodBinding staticMethod = (MethodBinding) resolvedImport;
-								if (CharOperation.equals(staticMethod.selector, selector)) {
+							if (importBinding.getResolvedImport() instanceof MethodBinding method
+									&& CharOperation.equals(method.selector, selector))
+								possibleMatches++;
+						}
+						if (possibleMatches > 1) {
+							mayBeAmbiguous = true;
+							break;
+						}
+					}
+				}
+				boolean disambiguationSave = this.inOverloadDisambiguation;
+				this.inOverloadDisambiguation |= mayBeAmbiguous;
+				//
+				try {
+					for (ImportBinding importBinding : imports) {
+						if (importBinding.isStatic()) {
+							Binding resolvedImport = importBinding.getResolvedImport();
+							MethodBinding possible = null;
+							if (importBinding.onDemand) {
+								if (!skipOnDemand && resolvedImport instanceof ReferenceBinding) {
 									// answers closest approximation, may not check argumentTypes or visibility
-									possible = findMethod(staticMethod.declaringClass, selector, argumentTypes, invocationSite, true);
-									if (possible != null && possible.isValidBinding()) {
-										TypeBinding importedType = getType(importBinding.compoundName, importBinding.compoundName.length-1);
-										if (importedType instanceof ReferenceBinding && importedType.isValidBinding())
-											method2sourceDeclaring.put(possible, (ReferenceBinding) importedType);
+									ReferenceBinding resolvedImportReferenceBinding = (ReferenceBinding) resolvedImport;
+									possible = findMethod(resolvedImportReferenceBinding, selector, argumentTypes, invocationSite, true);
+									if (possible != null && possible.isValidBinding())
+										method2sourceDeclaring.put(possible, resolvedImportReferenceBinding);
+								}
+							} else {
+								if (resolvedImport instanceof MethodBinding) {
+									MethodBinding staticMethod = (MethodBinding) resolvedImport;
+									if (CharOperation.equals(staticMethod.selector, selector)) {
+										// answers closest approximation, may not check argumentTypes or visibility
+										possible = findMethod(staticMethod.declaringClass, selector, argumentTypes, invocationSite, true);
+										if (possible != null && possible.isValidBinding()) {
+											TypeBinding importedType = getType(importBinding.compoundName, importBinding.compoundName.length-1);
+											if (importedType instanceof ReferenceBinding && importedType.isValidBinding())
+												method2sourceDeclaring.put(possible, (ReferenceBinding) importedType);
+										}
+									}
+								} else if (resolvedImport instanceof FieldBinding) {
+									// check to see if there are also methods with the same name
+									FieldBinding staticField = (FieldBinding) resolvedImport;
+									if (CharOperation.equals(staticField.name, selector)) {
+										// must find the importRef's type again since the field can be from an inherited type
+										char[][] importName = importBinding.reference.tokens;
+										TypeBinding referencedType = getType(importName, importName.length - 1);
+										if (referencedType != null)
+											// answers closest approximation, may not check argumentTypes or visibility
+											possible = findMethod((ReferenceBinding) referencedType, selector, argumentTypes, invocationSite, true);
 									}
 								}
-							} else if (resolvedImport instanceof FieldBinding) {
-								// check to see if there are also methods with the same name
-								FieldBinding staticField = (FieldBinding) resolvedImport;
-								if (CharOperation.equals(staticField.name, selector)) {
-									// must find the importRef's type again since the field can be from an inherited type
-									char[][] importName = importBinding.reference.tokens;
-									TypeBinding referencedType = getType(importName, importName.length - 1);
-									if (referencedType != null)
-										// answers closest approximation, may not check argumentTypes or visibility
-										possible = findMethod((ReferenceBinding) referencedType, selector, argumentTypes, invocationSite, true);
-								}
 							}
-						}
-						if (possible != null && possible != foundProblem) {
-							if (!possible.isValidBinding()) {
-								if (foundProblem == null)
-									foundProblem = possible; // answer as error case match
-							} else if (possible.isStatic()) {
-								MethodBinding compatibleMethod = computeCompatibleMethod(possible, argumentTypes, invocationSite);
-								if (compatibleMethod != null) {
-									if (compatibleMethod.isValidBinding()) {
-										method2sourceDeclaring.put(compatibleMethod, method2sourceDeclaring.get(possible));
-										if (compatibleMethod.canBeSeenBy(unitScope.fPackage)) {
-											if (!skipOnDemand && !importBinding.onDemand) {
-												visible = null; // forget previous matches from on demand imports
-												skipOnDemand = true;
-											}
-											if (visible == null || !visible.contains(compatibleMethod)) {
-												ImportReference importReference = importBinding.reference;
-												if (importReference != null) {
-													importReference.bits |= ASTNode.Used;
+							if (possible != null && possible != foundProblem) {
+								if (!possible.isValidBinding()) {
+									if (foundProblem == null)
+										foundProblem = possible; // answer as error case match
+								} else if (possible.isStatic()) {
+									MethodBinding compatibleMethod = computeCompatibleMethod(possible, argumentTypes, invocationSite);
+									if (compatibleMethod != null) {
+										if (compatibleMethod.isValidBinding()) {
+											method2sourceDeclaring.put(compatibleMethod, method2sourceDeclaring.get(possible));
+											if (compatibleMethod.canBeSeenBy(unitScope.fPackage)) {
+												if (!skipOnDemand && !importBinding.onDemand) {
+													visible = null; // forget previous matches from on demand imports
+													skipOnDemand = true;
 												}
-												if (visible == null)
-													visible = new ObjectVector(3);
-												visible.add(compatibleMethod);
+												if (visible == null || !visible.contains(compatibleMethod)) {
+													ImportReference importReference = importBinding.reference;
+													if (importReference != null) {
+														importReference.bits |= ASTNode.Used;
+													}
+													if (visible == null)
+														visible = new ObjectVector(3);
+													visible.add(compatibleMethod);
+												}
+											} else if (foundProblem == null) {
+												foundProblem = new ProblemMethodBinding(compatibleMethod, selector, compatibleMethod.parameters, ProblemReasons.NotVisible);
 											}
 										} else if (foundProblem == null) {
-											foundProblem = new ProblemMethodBinding(compatibleMethod, selector, compatibleMethod.parameters, ProblemReasons.NotVisible);
+											foundProblem = compatibleMethod;
 										}
 									} else if (foundProblem == null) {
-										foundProblem = compatibleMethod;
+										foundProblem = new ProblemMethodBinding(possible, selector, argumentTypes, ProblemReasons.NotFound);
 									}
-								} else if (foundProblem == null) {
-									foundProblem = new ProblemMethodBinding(possible, selector, argumentTypes, ProblemReasons.NotFound);
 								}
 							}
 						}
 					}
+				} finally {
+					this.inOverloadDisambiguation = disambiguationSave;
 				}
 				if (visible != null) {
 					if (visible.size == 1) {
@@ -5306,12 +5358,18 @@ public abstract class Scope {
 		}
 		MethodBinding[] compatible = new MethodBinding[sfi];
 		int compatibleIndex = 0;
-		for (int i = 0; i < sfi; i++) {
-			MethodBinding compatibleMethod = computeCompatibleMethod(staticFactories[i], argumentTypes, allocationSite);
-			if (compatibleMethod != null) {
-				if (compatibleMethod.isValidBinding())
-					compatible[compatibleIndex++] = compatibleMethod;
+		boolean disambiguationSave = this.inOverloadDisambiguation;
+		this.inOverloadDisambiguation |= compatible.length > 1;
+		try {
+			for (int i = 0; i < sfi; i++) {
+				MethodBinding compatibleMethod = computeCompatibleMethod(staticFactories[i], argumentTypes, allocationSite);
+				if (compatibleMethod != null) {
+					if (compatibleMethod.isValidBinding())
+						compatible[compatibleIndex++] = compatibleMethod;
+				}
 			}
+		} finally {
+			this.inOverloadDisambiguation = disambiguationSave;
 		}
 
 		if (compatibleIndex == 0) {
