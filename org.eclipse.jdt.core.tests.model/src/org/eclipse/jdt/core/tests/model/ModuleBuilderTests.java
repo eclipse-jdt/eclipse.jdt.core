@@ -15,6 +15,7 @@ package org.eclipse.jdt.core.tests.model;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.URI;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -36,12 +37,36 @@ import org.eclipse.core.runtime.IStatus;
 import org.eclipse.core.runtime.Path;
 import org.eclipse.core.runtime.Status;
 import org.eclipse.jdt.core.*;
+import org.eclipse.jdt.core.compiler.CategorizedProblem;
+import org.eclipse.jdt.core.compiler.CharOperation;
+import org.eclipse.jdt.core.compiler.IProblem;
 import org.eclipse.jdt.core.dom.AST;
 import org.eclipse.jdt.core.dom.CompilationUnit;
 import org.eclipse.jdt.core.tests.util.Util;
+import org.eclipse.jdt.internal.compiler.CompilationResult;
+import org.eclipse.jdt.internal.compiler.DefaultErrorHandlingPolicies;
+import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
+import org.eclipse.jdt.internal.compiler.env.AccessRestriction;
+import org.eclipse.jdt.internal.compiler.env.IBinaryAnnotation;
+import org.eclipse.jdt.internal.compiler.env.IBinaryModule;
+import org.eclipse.jdt.internal.compiler.env.IBinaryType;
+import org.eclipse.jdt.internal.compiler.env.IModule;
+import org.eclipse.jdt.internal.compiler.env.IModuleAwareNameEnvironment;
+import org.eclipse.jdt.internal.compiler.env.ISourceType;
+import org.eclipse.jdt.internal.compiler.env.IUpdatableModule;
+import org.eclipse.jdt.internal.compiler.env.NameEnvironmentAnswer;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
+import org.eclipse.jdt.internal.compiler.impl.ITypeRequestor;
+import org.eclipse.jdt.internal.compiler.lookup.BinaryModuleBinding;
+import org.eclipse.jdt.internal.compiler.lookup.LookupEnvironment;
+import org.eclipse.jdt.internal.compiler.lookup.ModuleBinding;
+import org.eclipse.jdt.internal.compiler.lookup.PackageBinding;
 import org.eclipse.jdt.internal.compiler.lookup.SplitPackageBinding;
 import org.eclipse.jdt.internal.compiler.lookup.TypeConstants;
+import org.eclipse.jdt.internal.compiler.parser.Parser;
+import org.eclipse.jdt.internal.compiler.problem.AbortCompilation;
+import org.eclipse.jdt.internal.compiler.problem.DefaultProblemFactory;
+import org.eclipse.jdt.internal.compiler.problem.ProblemReporter;
 import org.eclipse.jdt.internal.core.ClasspathAttribute;
 import org.eclipse.jdt.internal.core.ClasspathEntry;
 import org.eclipse.jdt.internal.core.builder.ClasspathJrt;
@@ -8110,6 +8135,129 @@ public class ModuleBuilderTests extends ModifyingResourceTests {
 			if (outputDir.exists())
 				Util.flushDirectoryContent(outputDir);
 		}
+	}
+
+	/*
+	 * Lookup environment over stub modules: binary modules (name -> required module names) and source modules
+	 * (name -> module-info source), the latter being built and resolved immediately when accepted, like
+	 * CompilationUnitProblemFinder does. addReads (module name -> module name) is applied as a module update.
+	 */
+	private static LookupEnvironment newReentrantModuleEnvironment(Map<String, String[]> binaryModules,
+			Map<String, String> sourceModules, Map<String, String> addReads, Map<String, CompilationUnitDeclaration> parsedUnits) {
+		class StubModule implements IBinaryModule {
+			final char[] name;
+			StubModule(char[] name) { this.name = name; }
+			@Override public char[] name() { return this.name; }
+			@Override public IModuleReference[] requires() {
+				String[] requiredNames = binaryModules.get(String.valueOf(this.name));
+				if (requiredNames == null)
+					throw new AbortCompilation(); // simulate a failure reading this module
+				return Arrays.stream(requiredNames).map(required -> new IModuleReference() {
+					@Override public char[] name() { return required.toCharArray(); }
+					@Override public int getModifiers() { return 0; }
+				}).toArray(IModuleReference[]::new);
+			}
+			@Override public IPackageExport[] exports() { return NO_EXPORTS; }
+			@Override public char[][] uses() { return NO_USES; }
+			@Override public IService[] provides() { return NO_PROVIDES; }
+			@Override public IPackageExport[] opens() { return NO_OPENS; }
+			@Override public boolean isOpen() { return false; }
+			@Override public IBinaryAnnotation[] getAnnotations() { return null; }
+			@Override public long getTagBits() { return 0; }
+			@Override public URI getURI() { return null; }
+		}
+		IModuleAwareNameEnvironment nameEnvironment = new IModuleAwareNameEnvironment() {
+			@Override public IModule getModule(char[] moduleName) {
+				String name = String.valueOf(moduleName);
+				return binaryModules.containsKey(name) || sourceModules.containsKey(name) ? new StubModule(moduleName) : null;
+			}
+			@Override public void applyModuleUpdates(IUpdatableModule module, IUpdatableModule.UpdateKind kind) {
+				String reads = addReads.get(String.valueOf(module.name()));
+				if (kind == IUpdatableModule.UpdateKind.MODULE && reads != null)
+					module.addReads(reads.toCharArray());
+			}
+			@Override public NameEnvironmentAnswer findType(char[][] compoundName, char[] moduleName) { return null; }
+			@Override public NameEnvironmentAnswer findType(char[] typeName, char[][] packageName, char[] moduleName) { return null; }
+			@Override public char[][] getModulesDeclaringPackage(char[][] packageName, char[] moduleName) { return null; }
+			@Override public boolean hasCompilationUnit(char[][] packageName, char[] moduleName, boolean checkCUs) { return false; }
+			@Override public char[][] getAllAutomaticModules() { return new char[0][]; }
+			@Override public char[][] listPackages(char[] moduleName) { return new char[0][]; }
+			@Override public void cleanup() { /* nothing */ }
+		};
+		CompilerOptions options = new CompilerOptions(Map.of(
+				CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_9,
+				CompilerOptions.OPTION_Source, CompilerOptions.VERSION_9));
+		ProblemReporter problemReporter = new ProblemReporter(
+				DefaultErrorHandlingPolicies.proceedWithAllProblems(), options, new DefaultProblemFactory());
+		Parser parser = new Parser(problemReporter, false);
+		ITypeRequestor requestor = new ITypeRequestor() {
+			@Override public void accept(IBinaryType binaryType, PackageBinding packageBinding, AccessRestriction accessRestriction) { /* not needed */ }
+			@Override public void accept(org.eclipse.jdt.internal.compiler.env.ICompilationUnit unit, AccessRestriction accessRestriction) { /* not needed */ }
+			@Override public void accept(ISourceType[] sourceType, PackageBinding packageBinding, AccessRestriction accessRestriction) { /* not needed */ }
+			@Override public void accept(IModule module, LookupEnvironment environment) {
+				String name = String.valueOf(module.name());
+				String source = sourceModules.get(name);
+				if (source == null) {
+					BinaryModuleBinding.create(module, environment);
+					return;
+				}
+				org.eclipse.jdt.internal.compiler.env.ICompilationUnit unit = new org.eclipse.jdt.internal.compiler.batch.CompilationUnit(
+						source.toCharArray(), "module-info.java", null);
+				CompilationUnitDeclaration parsedUnit = parser.parse(unit, new CompilationResult(unit, 0, 0, 10));
+				parsedUnits.put(name, parsedUnit);
+				environment.buildTypeBindings(parsedUnit, null);
+				parsedUnit.moduleDeclaration.resolveModuleDirectives(parsedUnit.scope);
+			}
+		};
+		return new LookupEnvironment(requestor, options, problemReporter, nameEnvironment);
+	}
+	// NPE in ModuleBinding.dependencyGraphCollector() on re-entrant module resolution (requires graph Z -> R -> Y is acyclic)
+	public void testReentrantModuleResolution() {
+		// binary: module R { requires Y; } and module X {}, source: Y and Z; add-reads: R=X
+		Map<String, CompilationUnitDeclaration> units = new HashMap<>();
+		LookupEnvironment environment = newReentrantModuleEnvironment(
+				Map.of("R", new String[] { "Y" }, "X", new String[0]),
+				Map.of("Y", "module Y { exports y to Z; }", "Z", "module Z { requires R; }"),
+				Map.of("R", "X"), // applied by the re-entrant R.getRequires() during Z's cycle check
+				units);
+		// R -> Y -> (exports to) Z -> (requires) R, while R's requires array is still being populated
+		ModuleBinding r = environment.getModule("R".toCharArray());
+		String requires = Arrays.stream(r.getRequires()).map(m -> String.valueOf(m.moduleName)).sorted().toList().toString();
+		assertEquals("[X, Y]", requires);
+		assertFalse("no cycle expected", units.get("Z").compilationResult.hasProblems());
+	}
+	// real cycle R -> Y -> R, where Y's cycle check runs while binary R's requires are still being populated
+	public void testReentrantModuleResolution_cycle() {
+		Map<String, CompilationUnitDeclaration> units = new HashMap<>();
+		LookupEnvironment environment = newReentrantModuleEnvironment(
+				Map.of("R", new String[] { "Y" }),
+				Map.of("Y", "module Y { requires R; }"),
+				Map.of(),
+				units);
+		environment.getModule("R".toCharArray());
+		assertTrue("cycle not reported", units.get("Y").compilationResult.hasProblems());
+		CategorizedProblem[] problems = units.get("Y").compilationResult.getAllProblems();
+		assertEquals("expected one problem", 1, problems.length);
+		assertEquals(IProblem.CyclicModuleDependency, problems[0].getID());
+		ModuleBinding y = environment.getModule("Y".toCharArray());
+		assertFalse("cyclic requires edge should be dropped",
+				Arrays.stream(y.getRequires()).anyMatch(m -> CharOperation.equals(m.moduleName, "R".toCharArray())));
+	}
+
+	// initialization of binary R aborts while resolving its requires: R must not stay "initializing"
+	public void testReentrantModuleResolution_abort() {
+		Map<String, String[]> binaryModules = new HashMap<>();
+		binaryModules.put("R", new String[] { "Y" });
+		binaryModules.put("Y", null); // reading Y aborts the compilation while R is being initialized
+		LookupEnvironment environment = newReentrantModuleEnvironment(binaryModules, Map.of(), Map.of(), new HashMap<>());
+		try {
+			environment.getModule("R".toCharArray());
+			fail("expected initialization of R to abort");
+		} catch (AbortCompilation e) {
+			// expected
+		}
+		ModuleBinding r = environment.getModule("R".toCharArray()); // already registered in knownModules
+		assertFalse("R must not stay initializing", r.isInitializingRequires());
 	}
 
 	public void testBug543765() throws CoreException, IOException {
