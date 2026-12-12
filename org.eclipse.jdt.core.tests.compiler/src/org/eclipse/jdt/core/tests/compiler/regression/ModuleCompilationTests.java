@@ -3678,6 +3678,70 @@ public void testBug521362_emptyFile() {
 		     "option -source is not supported when --release is used\n",
 		     true);
 	}
+	public void testDefaultRootModulesRelease11() throws Exception {
+		if (!isJRE11Plus) return;
+		this.runConformTest(
+				new String[] {
+					"X.java",
+					"import javax.smartcardio.TerminalFactory;\n" +
+					"public class X {\n" +
+					"	TerminalFactory f = TerminalFactory.getDefault();\n" +
+					"}",
+				},
+		     "\"" + OUTPUT_DIR +  File.separator + "X.java\""
+		     + " --release 11 -d \"" + OUTPUT_DIR + "\"",
+		     "",
+		     "",
+		     true);
+	}
+	public void testDefaultRootModulesWithoutRelease() throws Exception {
+		if (!isJRE11Plus) return;
+		this.runConformTest(
+				new String[] {
+					"X.java",
+					"import javax.smartcardio.TerminalFactory;\n" +
+					"public class X {\n" +
+					"	TerminalFactory f = TerminalFactory.getDefault();\n" +
+					"}",
+				},
+		     "\"" + OUTPUT_DIR +  File.separator + "X.java\""
+		     + " -d \"" + OUTPUT_DIR + "\"",
+		     "",
+		     "",
+		     true);
+	}
+	public void testDefaultRootModulesRelease10() throws Exception {
+		if (!isJRE11Plus) return;
+		this.runNegativeTest(
+				new String[] {
+					"X.java",
+					"import javax.smartcardio.TerminalFactory;\n" +
+					"public class X {\n" +
+					"	TerminalFactory f = TerminalFactory.getDefault();\n" +
+					"}",
+				},
+		     "\"" + OUTPUT_DIR +  File.separator + "X.java\""
+		     + " --release 10 -d \"" + OUTPUT_DIR + "\"",
+		     "",
+		     "----------\n" +
+		     "1. ERROR in ---OUTPUT_DIR_PLACEHOLDER---/X.java (at line 1)\n" +
+		     "	import javax.smartcardio.TerminalFactory;\n" +
+		     "	       ^^^^^^^^^^^^^^^^^\n" +
+		     "The import javax.smartcardio cannot be resolved\n" +
+		     "----------\n" +
+		     "2. ERROR in ---OUTPUT_DIR_PLACEHOLDER---/X.java (at line 3)\n" +
+		     "	TerminalFactory f = TerminalFactory.getDefault();\n" +
+		     "	^^^^^^^^^^^^^^^\n" +
+		     "TerminalFactory cannot be resolved to a type\n" +
+		     "----------\n" +
+		     "3. ERROR in ---OUTPUT_DIR_PLACEHOLDER---/X.java (at line 3)\n" +
+		     "	TerminalFactory f = TerminalFactory.getDefault();\n" +
+		     "	                    ^^^^^^^^^^^^^^^\n" +
+		     "TerminalFactory cannot be resolved\n" +
+		     "----------\n" +
+		     "3 problems (3 errors)\n",
+		     true);
+	}
 	public void testReleaseOption5() throws Exception {
 		this.runNegativeTest(
 				new String[] {
@@ -6226,5 +6290,150 @@ public void testBug521362_emptyFile() {
 					----------
 					1 problem (1 warning)
 					""");
+	}
+
+	public void testIssue5756_requiresSystemModuleOutsideJavaSE() {
+		runConformModuleTest(
+			new String[] {
+				"module-info.java",
+				"module mod.one {\n" +
+				"	requires java.smartcardio;\n" +
+				"}",
+				"p/X.java",
+				"package p;\n" +
+				"public class X {\n" +
+				"	javax.smartcardio.TerminalFactory factory;\n" +
+				"}"
+			},
+			" -9 \"" + OUTPUT_DIR + File.separator + "module-info.java\" "
+			+ "\"" + OUTPUT_DIR + File.separator + "p/X.java\" "
+			+ "-d " + OUTPUT_DIR,
+			"",
+			"",
+			true);
+	}
+
+	public void testIssue5756_packageOfAnObservableModuleThatIsNotRead() {
+		runNegativeModuleTest(
+			new String[] {
+				"module-info.java",
+				"module mod.one {\n" +
+				"	requires jdk.naming.rmi;\n" +
+				"}",
+				"p/X.java",
+				"package p;\n" +
+				"public class X {\n" +
+				"	javax.naming.Context context;\n" +
+				"}"
+			},
+			" -9 \"" + getSourceDir() + File.separator + "module-info.java\" "
+			+ "\"" + getSourceDir() + File.separator + "p/X.java\"",
+			"",
+			"----------\n" +
+			"1. ERROR in ---OUTPUT_DIR_PLACEHOLDER---/src/p/X.java (at line 3)\n" +
+			"	javax.naming.Context context;\n" +
+			"	^^^^^^^^^^^^^^^^^^^^\n" +
+			"The type javax.naming.Context is not accessible\n" +
+			"----------\n" +
+			"1 problem (1 error)\n",
+			true,
+			"package javax.naming is not visible");
+	}
+
+	public void testIssue5756_unnamedModuleDoesNotReadSystemModuleThatIsNotADefaultRoot() {
+		runNegativeModuleTest(
+			new String[] {
+				"p/X.java",
+				"package p;\n" +
+				"public class X {\n" +
+				"	com.sun.jndi.rmi.registry.ReferenceWrapper wrapper;\n" +
+				"}"
+			},
+			" -11 \"" + getSourceDir() + File.separator + "p/X.java\"",
+			"",
+			"----------\n" +
+			"1. ERROR in ---OUTPUT_DIR_PLACEHOLDER---/src/p/X.java (at line 3)\n" +
+			"	com.sun.jndi.rmi.registry.ReferenceWrapper wrapper;\n" +
+			"	^^^^^^^^^^^^^^^^\n" +
+			"com.sun.jndi.rmi cannot be resolved to a type\n" +
+			"----------\n" +
+			"1 problem (1 error)\n",
+			true,
+			"does not exist");
+	}
+
+	public void testIssue5756_unnamedModuleDoesNotImportPackageOfSystemModuleThatIsNotRead() {
+		runNegativeModuleTest(
+			new String[] {
+				"p/X.java",
+				"package p;\n" +
+				"import com.sun.jndi.rmi.registry.*;\n" +
+				"public class X {\n" +
+				"}"
+			},
+			" -11 \"" + getSourceDir() + File.separator + "p/X.java\"",
+			"",
+			"----------\n" +
+			"1. ERROR in ---OUTPUT_DIR_PLACEHOLDER---/src/p/X.java (at line 2)\n" +
+			"	import com.sun.jndi.rmi.registry.*;\n" +
+			"	       ^^^^^^^^^^^^^^^^\n" +
+			"The import com.sun.jndi.rmi cannot be resolved\n" +
+			"----------\n" +
+			"1 problem (1 error)\n",
+			true,
+			"does not exist");
+	}
+
+	public void testIssue5756_addModulesMakesTheUnnamedModuleReadASystemModule() {
+		runConformModuleTest(
+			new String[] {
+				"p/X.java",
+				"package p;\n" +
+				"public class X {\n" +
+				"	javax.smartcardio.TerminalFactory factory;\n" +
+				"}"
+			},
+			" -11 --add-modules java.smartcardio \"" + OUTPUT_DIR + File.separator + "p/X.java\" "
+			+ "-d " + OUTPUT_DIR,
+			"",
+			"",
+			true);
+	}
+
+	public void testIssue5756_limitModulesToSystemModuleOutsideJavaSE() {
+		runConformModuleTest(
+			new String[] {
+				"module-info.java",
+				"module mod.one {\n" +
+				"	requires java.smartcardio;\n" +
+				"}",
+				"p/X.java",
+				"package p;\n" +
+				"public class X {\n" +
+				"	javax.smartcardio.TerminalFactory factory;\n" +
+				"}"
+			},
+			" -11 --limit-modules java.base,java.smartcardio \"" + OUTPUT_DIR + File.separator + "module-info.java\" "
+			+ "\"" + OUTPUT_DIR + File.separator + "p/X.java\" "
+			+ "-d " + OUTPUT_DIR,
+			"",
+			"",
+			true);
+	}
+
+	public void testIssue5756_below9TheUnnamedModuleReadsEverySystemModule() {
+		runConformModuleTest(
+			new String[] {
+				"p/X.java",
+				"package p;\n" +
+				"public class X {\n" +
+				"	com.sun.jndi.rmi.registry.ReferenceWrapper wrapper;\n" +
+				"}"
+			},
+			" -8 -warn:-forbidden,-discouraged \"" + OUTPUT_DIR + File.separator + "p/X.java\" "
+			+ "-d " + OUTPUT_DIR,
+			"",
+			"",
+			true);
 	}
 }

@@ -46,6 +46,7 @@ import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.CompilationUnitDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import org.eclipse.jdt.internal.compiler.batch.FileSystem.Classpath;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.env.AccessRestriction;
 import org.eclipse.jdt.internal.compiler.env.INameEnvironment;
 import org.eclipse.jdt.internal.compiler.env.ISourceType;
@@ -432,6 +433,12 @@ class CompilationUnitResolver extends Compiler {
 	}
 
 
+	private static NameEnvironmentWithProgress newBatchEnvironment(Classpath[] entries, Map options, IProgressMonitor monitor) {
+		NameEnvironmentWithProgress environment = new NameEnvironmentWithProgress(entries, null, monitor);
+		if (new CompilerOptions(options).sourceLevel < ClassFileConstants.JDK9)
+			environment.unnamedModuleReadsAllObservableModules();
+		return environment;
+	}
 	protected static CompilerOptions getCompilerOptions(Map options, boolean statementsRecovery) {
 		CompilerOptions compilerOptions = new CompilerOptions(options);
 		compilerOptions.performMethodsFullRecovery = statementsRecovery;
@@ -767,7 +774,7 @@ class CompilationUnitResolver extends Compiler {
 				SubMonitor subMonitor = SubMonitor.convert(monitor, amountOfWork);
 				Classpath[] allEntries = new Classpath[classpaths.size()];
 				classpaths.toArray(allEntries);
-				environment = new NameEnvironmentWithProgress(allEntries, null, subMonitor);
+				environment = newBatchEnvironment(allEntries, options, subMonitor);
 				problemFactory = new CancelableProblemFactory(subMonitor);
 				CompilerOptions compilerOptions = getCompilerOptions(options, (flags & ICompilationUnit.ENABLE_STATEMENTS_RECOVERY) != 0);
 				compilerOptions.ignoreMethodBodies = (flags & ICompilationUnit.IGNORE_METHOD_BODIES) != 0;
@@ -812,7 +819,7 @@ class CompilationUnitResolver extends Compiler {
 			if (javaProject == null) {
 				Classpath[] allEntries = new Classpath[classpaths.size()];
 				classpaths.toArray(allEntries);
-				environment = new NameEnvironmentWithProgress(allEntries, null, monitor);
+				environment = newBatchEnvironment(allEntries, options, monitor);
 			} else {
 				// resolve as seen from the source folder the unit lives in, honoring a release specific module-info.java
 				char[] fileName = sourceUnit.getFileName();
