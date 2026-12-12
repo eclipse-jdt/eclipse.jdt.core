@@ -810,7 +810,7 @@ public class TypeVariableBinding extends ReferenceBinding {
 		long nullTagBits = this.tagBits & TagBits.AnnotationNullMASK;
 
 		TypeBinding oldSuperclass = this.superclass, oldFirstInterface = null;
-		if (this.superclass != null) {
+		if (this.superclass != null && TypeBinding.notEquals(this.superclass, this)) { // X<T extends T> is not valid Java, but guard against class files from scala causing unbounded recursion
 			ReferenceBinding resolveType = (ReferenceBinding) BinaryTypeBinding.resolveType(this.superclass, this.environment, true /* raw conversion */);
 			this.tagBits |= resolveType.tagBits & (TagBits.ContainsNestedTypeReferences | TagBits.HasMissingType);
 			long superNullTagBits = resolveType.tagBits & TagBits.AnnotationNullMASK;
