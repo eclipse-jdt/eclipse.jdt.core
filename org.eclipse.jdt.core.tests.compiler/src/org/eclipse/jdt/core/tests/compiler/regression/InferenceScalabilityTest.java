@@ -46,6 +46,9 @@ public class InferenceScalabilityTest extends AbstractRegressionTest {
 	/** Budget for LARGE on a fast machine, in milliseconds. */
 	private static final long MINIMUM_BUDGET_MS = 4000;
 
+	static {
+//		TESTS_NAMES = new String[] { "testPR5882_manyAnonymousTypes" };
+	}
 	public InferenceScalabilityTest(String name) {
 		super(name);
 	}
@@ -171,5 +174,57 @@ public class InferenceScalabilityTest extends AbstractRegressionTest {
 		}
 		assertTrue("Type inference exceeded the " + TimeUnit.NANOSECONDS.toSeconds(budgetNanos)
 			+ "-second budget: " + measurement, elapsedNanos <= budgetNanos);
+	}
+
+	public void testPR5882_manyAnonymousTypes() {
+		if (RUN_JAVAC || RUN_JAVAC_OPT_IN)
+			return;
+
+		String source = """
+			import java.util.function.Supplier;
+
+			public class X {
+			    static class Marker {}
+			    static String pick(Marker m, Supplier<Marker> s) { throw new AssertionError(); }
+			    static String pick(Object m, Supplier<String> s) { return s.get(); }
+
+			    public static void main(String[] args) {
+			        System.out.print(
+			            pick(new Marker() {}, () ->
+			              pick(new Marker() {}, () ->
+			                pick(new Marker() {}, () ->
+			                  pick(new Marker() {}, () ->
+			                    pick(new Marker() {}, () ->
+			                      pick(new Marker() {}, () ->
+			                        pick(new Marker() {}, () ->
+			                          pick(new Marker() {}, () ->
+			                            pick(new Marker() {}, () ->
+			                              pick(new Marker() {}, () -> "ok")))))))))));
+			    }
+			}
+			""";
+
+		java.util.Map<String, String> options = getCompilerOptions();
+		options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_17);
+		options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_17);
+		options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_17);
+
+		final long budgetNanos = java.util.concurrent.TimeUnit.SECONDS.toNanos(15);
+		final long start = System.nanoTime();
+		long elapsedNanos;
+		String measurement;
+		try {
+			runConformTest(new String[] { "X.java", source }, options);
+		} finally {
+			elapsedNanos = System.nanoTime() - start;
+			measurement = "PR 5882: 10 nested lambdas with anonymous type in call to overloaded method, elapsed="
+					+ java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(elapsedNanos)
+					+ "ms, budget="
+					+ java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(budgetNanos)
+					+ "ms, withinBudget=" + (elapsedNanos <= budgetNanos);
+			System.out.println(testClass().getSimpleName() + ": " + measurement);
+		}
+		assertTrue("Type inference exceeded the 10-second budget: " + measurement,
+				elapsedNanos <= budgetNanos);
 	}
 }
