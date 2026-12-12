@@ -1410,8 +1410,7 @@ public void test045() {
 }
 // for and definite assignment
 public void test046() {
-	this.runConformTest(
-		true,
+	this.runNegativeTest(
 		new String[] {
 			"X.java",
 			"public abstract class X {\n" +
@@ -1424,14 +1423,16 @@ public void test046() {
 			"}\n",
 		},
 		"----------\n" +
-		"1. WARNING in X.java (at line 3)\n" +
+		"1. ERROR in X.java (at line 3)\n" +
+		"	for (final int i; 0 < (i = 1); i = i + 1) {\n" +
+		"	                       ^\n" +
+		"The final local variable i may already have been assigned\n" +
+		"----------\n" +
+		"2. WARNING in X.java (at line 3)\n" +
 		"	for (final int i; 0 < (i = 1); i = i + 1) {\n" +
 		"	                               ^^^^^^^^^\n" +
 		"Dead code\n" +
-		"----------\n",
-		"1",
-		"",
-		JavacTestOptions.JavacHasABug.JavacBug4660984);
+		"----------\n");
 }
 // do while and named labels
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=176472
@@ -4674,7 +4675,56 @@ public void testIssue5730() {
 		"----------\n",
 		JavacTestOptions.Excuse.EclipseWarningConfiguredAsError /* javac test options */);
 }
-public static Class testClass() {
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4330
+// ECJ fails to report lambda capture of non-effectively final variable in dead code
+public void testIssue4330() {
+	runNegativeTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+			    public static void main(String[] strArr) {
+			        if (false) {
+			                StructContainer[] structArray = new StructContainer[5];
+			                for (int i = 0; i < structArray.length; i++) {
+			                    structArray[i] = new StructContainer(() -> i * 10);
+			                }
+			        }else {
+			        }
+			    }
+			}
+
+			class StructContainer {
+
+			    private final java.util.function.IntSupplier valueSupplier;
+
+			    public StructContainer(java.util.function.IntSupplier supplier) {
+			        this.valueSupplier = supplier;
+			    }
+
+			    public int getValue() {
+			        return valueSupplier.getAsInt();
+			    }
+			}
+			"""
+		},
+		"----------\n" +
+		"1. WARNING in X.java (at line 3)\n" +
+		"	if (false) {\n" +
+		"                StructContainer[] structArray = new StructContainer[5];\n" +
+		"                for (int i = 0; i < structArray.length; i++) {\n" +
+		"                    structArray[i] = new StructContainer(() -> i * 10);\n" +
+		"                }\n" +
+		"        }else {\n" +
+		"	           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
+		"Dead code\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 5)\n" +
+		"	for (int i = 0; i < structArray.length; i++) {\n" +
+		"	                                        ^\n" +
+		"Local variable i is required to be final or effectively final based on its usage\n" +
+		"----------\n");
+}static Class testClass() {
 	return FlowAnalysisTest.class;
 }
 }

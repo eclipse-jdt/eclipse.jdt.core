@@ -43,6 +43,7 @@ public class ForStatement extends Statement {
 	//scope is positioned either to a new scope, or to the "upper"scope (see resolveType)
 	public BlockScope scope;
 
+	private static BranchLabel unreachableLable = new BranchLabel();
 	private BranchLabel breakLabel, continueLabel;
 
 	// for local variables table attributes
@@ -158,21 +159,21 @@ public class ForStatement extends Statement {
 				actionInfo = this.action.analyseCode(this.scope, loopingContext, actionInfo).unconditionalInits();
 			}
 
-			// code generation can be optimized when no need to continue in the loop
+			// code generation can be optimized when no need to continue in the loop, but flow analysis should not be short circuited
 			if ((actionInfo.tagBits &
 					loopingContext.initsOnContinue.tagBits &
 					FlowInfo.UNREACHABLE_OR_DEAD) != 0) {
-				this.continueLabel = null;
+				this.continueLabel = unreachableLable;
 			}
-			else {
-				if (condLoopContext != null) {
-					condLoopContext.complainOnDeferredFinalChecks(this.scope,
-							condInfo);
-				}
-				actionInfo = actionInfo.mergedWith(loopingContext.initsOnContinue);
-				loopingContext.complainOnDeferredFinalChecks(this.scope,
-						actionInfo);
+
+			if (condLoopContext != null) {
+				condLoopContext.complainOnDeferredFinalChecks(this.scope,
+						condInfo);
 			}
+			actionInfo = actionInfo.mergedWith(loopingContext.initsOnContinue);
+			loopingContext.complainOnDeferredFinalChecks(this.scope,
+					actionInfo);
+
 		}
 		// for increments
 		FlowInfo exitBranch = flowInfo.copy();
@@ -195,7 +196,8 @@ public class ForStatement extends Statement {
 			}
 			exitBranch.addPotentialInitializationsFrom(actionInfo).
 				addInitializationsFrom(condInfo.initsWhenFalse());
-		} else {
+		}
+		if (this.continueLabel == unreachableLable) {
 			exitBranch.addInitializationsFrom(condInfo.initsWhenFalse());
 			if (this.increments != null) {
 				if (initialComplaintLevel == Statement.NOT_COMPLAINED) {
@@ -247,6 +249,8 @@ public class ForStatement extends Statement {
 			this.scope.checkUnclosedCloseables(mergedInfo, loopingContext, null, null);
 		if (this.condition != null)
 			this.condition.updateFlowOnBooleanResult(mergedInfo, false);
+		if (this.continueLabel == unreachableLable)
+			this.continueLabel = null;
 		return mergedInfo;
 	}
 	/**

@@ -1053,7 +1053,7 @@ protected static class JavacTestOptions {
 			EclipseBug235543 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=235543
 				new EclipseJustification(MismatchType.EclipseErrorsJavacNone),
 			EclipseBug235546 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=235546
-				new EclipseJustification(MismatchType.JavacErrorsEclipseNone),
+				new EclipseJustification(MismatchType.JavacErrorsEclipseNone), // check if needed
 			EclipseBug449063 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=449063
 					 new EclipseJustification(MismatchType.StandardOutputMismatch),
 			EclipseBug561549 = // https://bugs.eclipse.org/bugs/show_bug.cgi?id=561549
@@ -1130,8 +1130,6 @@ protected static class JavacTestOptions {
 		public static JavacHasABug
 			JavacBug4094180 = // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=4094180
 				new JavacHasABug(MismatchType.EclipseErrorsJavacNone),
-			JavacBug4660984 = // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=4660984 & https://bugs.eclipse.org/bugs/show_bug.cgi?id=235555
-				new JavacHasABug(MismatchType.JavacErrorsEclipseNone),
 			JavacBug5042462 = // http://bugs.sun.com/bugdatabase/view_bug.do?bug_id=5042462 & https://bugs.eclipse.org/bugs/show_bug.cgi?id=208873
 				new JavacHasABug(
 					MismatchType.JavacErrorsEclipseNone,

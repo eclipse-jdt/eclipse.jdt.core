@@ -1420,9 +1420,7 @@ public void test055_definite_unassignment_try_catch() {
 }
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=235546
 public void test056_definite_unassignment_infinite_for_loop() {
-	runConformTest(
-		// test directory preparation
-		true /* flush output directory */,
+	runNegativeTest(
 		new String[] { /* test files */
 			"X.java",
 			"public class X {\n" +
@@ -1440,12 +1438,19 @@ public void test056_definite_unassignment_infinite_for_loop() {
 			"  }\n" +
 			"}"
 	 	},
-		// compiler results
-	 	null /* do not check compiler log */,
-	 	// runtime results
-		"1" /* expected output string */,
-		"" /* expected error string */,
-		JavacTestOptions.EclipseJustification.EclipseBug235546 /* javac test options */);
+		"----------\n" +
+		"1. WARNING in X.java (at line 7)\n" +
+		"	} else {\n" +
+		"        i = 0;\n" +
+		"      }\n" +
+		"	       ^^^^^^^^^^^^^^^^^^^^^^^^\n" +
+		"Statement unnecessarily nested within else clause. The corresponding then clause does not complete normally\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 11)\n" +
+		"	i = 1;\n" +
+		"	^\n" +
+		"The final local variable i may already have been assigned\n" +
+		"----------\n");
 }
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=235546
 // variant
@@ -1504,9 +1509,7 @@ public void test058_definite_unassignment_try_finally() {
 }
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=235555
 public void test059_definite_unassignment_assign_in_for_condition() {
-	runConformTest(
-		// test directory preparation
-		true /* flush output directory */,
+	runNegativeTest(
 		new String[] { /* test files */
 			"X.java",
 			"public class X {\n" +
@@ -1519,12 +1522,11 @@ public void test059_definite_unassignment_assign_in_for_condition() {
 			"  }\n" +
 			"}"
 	 	},
-		// compiler results
-	 	null /* do not check compiler log */,
-	 	// runtime results
-		"SUCCESS" /* expected output string */,
-		"" /* expected error string */,
-		JavacTestOptions.JavacHasABug.JavacBug4660984 /* javac test options */);
+		"----------\n" +
+		"1. ERROR in X.java (at line 4)\n" +
+		"	for (; 0 < (i = 1); i = i + 1) {\n" +
+		"	            ^\n" +
+		"The final local variable i may already have been assigned\n");
 }
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=235555
 // variant
