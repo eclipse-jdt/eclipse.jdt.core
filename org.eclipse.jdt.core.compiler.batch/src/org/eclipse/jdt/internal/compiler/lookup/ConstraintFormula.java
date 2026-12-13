@@ -36,7 +36,15 @@ abstract class ConstraintFormula extends ReductionResult {
 
 	public abstract Object reduce(InferenceContext18 inferenceContext) throws InferenceFailureException;
 
-	Collection<InferenceVariable> inputVariables(InferenceContext18 context) {
+	Collection<InferenceVariable> inputVariables;
+
+	final Collection<InferenceVariable> inputVariables(InferenceContext18 context) {
+		if (this.inputVariables != null)
+			return this.inputVariables;
+		return  this.inputVariables = gatherInputVariables(context);
+	}
+
+	Collection<InferenceVariable> gatherInputVariables(InferenceContext18 context) {
 		return EMPTY_VARIABLE_LIST;
 	}
 
