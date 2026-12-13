@@ -1817,7 +1817,7 @@ public void markPotentiallyNonNullBit(LocalVariableBinding local) {
 
 @Override
 public UnconditionalFlowInfo mergedWith(UnconditionalFlowInfo otherInits) {
-	if (!(this != DEAD_END && (this.tagBits & UNREACHABLE_OR_DEAD) != 0 && otherInits != DEAD_END && (otherInits.tagBits & UNREACHABLE_OR_DEAD) != 0)) {
+	if (this == DEAD_END || otherInits == DEAD_END || (this.tagBits & UNREACHABLE_OR_DEAD) == 0 || (otherInits.tagBits & UNREACHABLE_OR_DEAD) == 0) {
 		if ((otherInits.tagBits & UNREACHABLE_OR_DEAD) != 0 && this != DEAD_END) {
 			if (COVERAGE_TEST_FLAG) {
 				if(CoverageTestId == 28) {
