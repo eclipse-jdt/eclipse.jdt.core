@@ -54,6 +54,18 @@ public class ParameterizedGenericMethodBinding extends ParameterizedMethodBindin
 	public boolean inferredWithUncheckedConversion;
 	public TypeBinding targetType; // used to distinguish different PGMB created for different target types (needed because inference contexts are remembered per PGMB)
 
+	/**
+	 * Given a variable arity generic method and its invocation arguments, filter out those variable
+	 * arity arguments that have no influence over the outcome of the inference (on account of being
+	 * "isomorphic" with earlier variable arity arguments)
+	 *
+	 * They are isomorphic in the sense that they will induce the same constraints that would already have
+	 * been induced by earlier arguments. So these are not "material" for the solution to the inference.
+	 *
+	 * Note: We apply this pruning only in the case of poly-type arguments. Furthermore this is a targeted fix for
+	 * specific code patterns that recur in the field. This is not meant to be a general purpose solution. Conceivably
+	 * we would widen the note over time to address more and more "patterns"
+	 */
 	private static TypeBinding [] materialArguments(MethodBinding method, TypeBinding[] arguments) {
 		int parametersLength = method.parameters.length;
 		int argumentsLength = arguments.length;
@@ -63,7 +75,7 @@ public class ParameterizedGenericMethodBinding extends ParameterizedMethodBindin
 		boolean isomorphic = true;
 		TypeBinding varArgType = arguments[parametersLength - 1];
 		for (int i = parametersLength; isomorphic && i < argumentsLength; i++)
-			isomorphic = TypeBinding.patternMatch(varArgType, arguments[i]);
+			isomorphic = varArgType.isIsomorphicWith(arguments[i]);
 
 		return isomorphic ? Arrays.copyOf(arguments, parametersLength + 1 /* retain variable arity nature */) : arguments;
 	}

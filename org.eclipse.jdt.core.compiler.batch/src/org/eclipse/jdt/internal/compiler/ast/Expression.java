@@ -1407,7 +1407,7 @@ protected Constant optimizedNullComparisonConstant() {
 	return Constant.NotAConstant;
 }
 
-public boolean patternMatch(Expression expression) {
+public boolean isIsomorphicWith(Expression expression) {
 	return false;
 }
 }

@@ -703,7 +703,7 @@ public int nullStatus(FlowInfo flowInfo, FlowContext flowContext) {
 }
 
 @Override
-public boolean patternMatch(Expression expression) {
+public boolean isIsomorphicWith(Expression expression) {
 	if (expression instanceof MessageSend that) {
 		if (this.binding == null || !this.binding.equals(that.binding))
 			return false;

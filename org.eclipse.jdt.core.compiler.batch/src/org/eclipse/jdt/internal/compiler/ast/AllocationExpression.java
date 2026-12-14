@@ -321,7 +321,7 @@ public void manageSyntheticAccessIfNecessary(BlockScope currentScope, FlowInfo f
 }
 
 @Override
-public boolean patternMatch(Expression expression) {
+public boolean isIsomorphicWith(Expression expression) {
 	if (expression instanceof AllocationExpression that) {
 		if (this.binding == null || !this.binding.equals(that.binding))
 			return false;

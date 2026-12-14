@@ -1733,10 +1733,8 @@ public static boolean notEquals(TypeBinding that, TypeBinding other) {
 	return true;
 }
 
-public static boolean patternMatch(TypeBinding that, TypeBinding other) {
-	if (that instanceof PolyTypeBinding thatPoly && other instanceof PolyTypeBinding otherPoly)
-		return thatPoly.expression.patternMatch(otherPoly.expression);
-	return TypeBinding.equalsEquals(that, other);
+public boolean isIsomorphicWith(TypeBinding that) {
+	return false;
 }
 
 /** Return the primordial type from which the receiver was cloned. Not all types track a prototype, only {@link SourceTypeBinding},
