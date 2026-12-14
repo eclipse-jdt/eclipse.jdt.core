@@ -7243,7 +7243,7 @@ public void testGHIssue5394() {
 // Slow compilation of JDK-8221301 and JDK-8152289 examples
 public void testIssue_copilot_review_comment() {
 	runNegativeTest(new String[] {
-			"X",
+			"X.java",
 			"""
 			import java.util.Arrays;
 			import java.util.List;
@@ -7270,7 +7270,7 @@ public void testIssue_copilot_review_comment() {
 			"""
 			},
 			"----------\n" +
-			"1. ERROR in X (at line 15)\n" +
+			"1. ERROR in X.java (at line 15)\n" +
 			"	List<Map<String, ?>> maps = Arrays.asList(\n" +
 			"            strings.make(),\n" +
 			"            strings.make(),\n" +
@@ -7284,7 +7284,7 @@ public void testIssue_copilot_review_comment() {
 // Slow compilation of JDK-8221301 and JDK-8152289 examples
 public void testIssue_copilot_review_comment_2() {
 	runNegativeTest(new String[] {
-			"X",
+			"X.java",
 			"""
 			import java.util.Arrays;
 			import java.util.List;
@@ -7310,7 +7310,7 @@ public void testIssue_copilot_review_comment_2() {
 			"""
 			},
 			"----------\n" +
-			"1. ERROR in X (at line 14)\n" +
+			"1. ERROR in X.java (at line 14)\n" +
 			"	List<Outer<String>.Inner<?>> list = Arrays.asList(\n" +
 			"            strings.new Inner<>(),\n" +
 			"            strings.new Inner<>(),\n" +
