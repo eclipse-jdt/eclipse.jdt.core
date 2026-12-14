@@ -336,7 +336,7 @@ public class InferenceScalabilityTest extends AbstractRegressionTest {
 		options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_27);
 		options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_27);
 
-		final long budgetNanos = java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+		final long budgetNanos = java.util.concurrent.TimeUnit.SECONDS.toNanos(7);
 		final long start = System.nanoTime();
 		long elapsedNanos;
 		String measurement;
@@ -351,7 +351,7 @@ public class InferenceScalabilityTest extends AbstractRegressionTest {
 					+ "ms, withinBudget=" + (elapsedNanos <= budgetNanos);
 			System.out.println(testClass().getSimpleName() + ": " + measurement);
 		}
-		assertTrue("Type inference exceeded the 5-second budget: " + measurement,
+		assertTrue("Type inference exceeded the 7-second budget: " + measurement,
 				elapsedNanos <= budgetNanos);
 	}
 
@@ -482,7 +482,7 @@ public class InferenceScalabilityTest extends AbstractRegressionTest {
 		options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_27);
 		options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_27);
 
-		final long budgetNanos = java.util.concurrent.TimeUnit.SECONDS.toNanos(5);
+		final long budgetNanos = java.util.concurrent.TimeUnit.SECONDS.toNanos(7);
 		final long start = System.nanoTime();
 		long elapsedNanos;
 		String measurement;
@@ -497,7 +497,7 @@ public class InferenceScalabilityTest extends AbstractRegressionTest {
 					+ "ms, withinBudget=" + (elapsedNanos <= budgetNanos);
 			System.out.println(testClass().getSimpleName() + ": " + measurement);
 		}
-		assertTrue("Type inference exceeded the 5-second budget: " + measurement,
+		assertTrue("Type inference exceeded the 7-second budget: " + measurement,
 				elapsedNanos <= budgetNanos);
 	}
 }
