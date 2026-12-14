@@ -20750,4 +20750,30 @@ public void testIssue5624_nullableVarargOrder() {
 			getCompilerOptions(),
 			"");
 }
+public void testIssue5624_nullablePolyVarargs() {
+	Map<String, String> options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_ReportNullUncheckedConversion, CompilerOptions.ERROR);
+	runNegativeTestWithLibs(new String[] { "X.java",
+			"""
+			import static java.util.Collections.singletonList;
+			import java.util.Arrays;
+			import org.eclipse.jdt.annotation.*;
+
+			public class X {
+				void test(@NonNull String a, @Nullable String b) {
+					Arrays.asList(singletonList(b), singletonList(b), singletonList(a));
+				}
+			}
+			"""
+			},
+			options,
+			"""
+			----------
+			1. ERROR in X.java (at line 7)
+				Arrays.asList(singletonList(b), singletonList(b), singletonList(a));
+				                                                  ^^^^^^^^^^^^^^^^
+			Null type safety (type annotations): The expression of type 'List<String>' needs unchecked conversion to conform to 'List<@Nullable String>'
+			----------
+			""");
+}
 }
