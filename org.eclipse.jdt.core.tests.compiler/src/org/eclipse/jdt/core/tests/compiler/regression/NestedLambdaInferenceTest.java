@@ -317,6 +317,34 @@ public class NestedLambdaInferenceTest extends AbstractRegressionTest {
 			"ok");
 	}
 
+	public void testNestedLambdaReturnsAnonymousListElement() {
+		if (this.complianceLevel < ClassFileConstants.JDK10)
+			return;
+		runConformTest(new String[] {
+			"X.java",
+			"""
+			import java.util.List;
+			import java.util.function.Function;
+			import java.util.function.Supplier;
+
+			public class X {
+			    static <T> T get(Supplier<T> s) { return s.get(); }
+			    static <T> T map(Function<String, T> f) { return f.apply("ok"); }
+
+			    public static void main(String[] args) {
+			        String result = map(x -> {
+			            var items = List.of(new Object() {
+			                String text() { return x; }
+			            });
+			            return get(() -> items.get(0)).text();
+			        });
+			        System.out.print(result);
+			    }
+			}
+			"""
+		}, "ok");
+	}
+
 	private void runNestedLambdaTest(String className, String overloads) {
 		this.runConformTest(new String[] {
 			className + ".java",
