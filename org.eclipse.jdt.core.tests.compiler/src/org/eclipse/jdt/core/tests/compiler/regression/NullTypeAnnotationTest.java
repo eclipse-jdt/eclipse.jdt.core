@@ -20664,4 +20664,116 @@ public void testGH5597() throws Exception {
 		----------
 		""");
 }
+
+public void testIssue_JDK8221301_pos() {
+	// see https://github.com/eclipse-jdt/eclipse.jdt.core/pull/5681
+	Map<String,String> compilerOptions = getCompilerOptions();
+	compilerOptions.put(CompilerOptions.OPTION_ReportUncheckedTypeOperation, CompilerOptions.IGNORE);
+	compilerOptions.put(CompilerOptions.OPTION_ReportNonNullTypeVariableFromLegacyInvocation, CompilerOptions.IGNORE);
+	compilerOptions.put(CompilerOptions.OPTION_ReportNullUncheckedConversion, CompilerOptions.ERROR);
+	runConformTestWithLibs(new String[] { "X.java",
+			"""
+			import java.util.*;
+			import org.eclipse.jdt.annotation.*;
+			public class X {
+
+			  static class Pair<A, B> {
+			    static <A, B> Pair<A, B> of(A a, B b) {
+			      throw new RuntimeException();
+			    }
+			  }
+
+			  Pair<String, @NonNull String> m() {
+				  List<@NonNull String> nns = new ArrayList<>();
+				  return
+				  List.of(
+				      Pair.of("a", nns.get(0)), Pair.of("a", nns.get(1)), Pair.of("a", nns.get(0)), Pair.of("a", nns.get(0))).get(0);
+			  }
+			}
+			"""
+			},
+			compilerOptions,
+			"");
+}
+public void testIssue_JDK8221301_neg() {
+	// see https://github.com/eclipse-jdt/eclipse.jdt.core/pull/5681
+	Map<String,String> compilerOptions = getCompilerOptions();
+	compilerOptions.put(CompilerOptions.OPTION_ReportUncheckedTypeOperation, CompilerOptions.IGNORE);
+	compilerOptions.put(CompilerOptions.OPTION_ReportNonNullTypeVariableFromLegacyInvocation, CompilerOptions.IGNORE);
+	compilerOptions.put(CompilerOptions.OPTION_ReportNullUncheckedConversion, CompilerOptions.ERROR);
+	runNegativeTestWithLibs(new String[] { "X.java",
+			"""
+			import java.util.*;
+			import org.eclipse.jdt.annotation.*;
+			public class X {
+
+			  static class Pair<A, B> {
+			    static <A, B> Pair<A, B> of(A a, B b) {
+			      throw new RuntimeException();
+			    }
+			  }
+
+			  Pair<String, @NonNull String> m() {
+				  List<@NonNull String> nns = new ArrayList<>();
+				  List<@Nullable String> nus = new ArrayList<>();
+				  return
+				  List.of(
+				      Pair.of("a", nns.get(0)), Pair.of("a", nns.get(1)), Pair.of("a", nus.get(0)), Pair.of("a", nns.get(0))).get(0);
+			  }
+			}
+			"""
+			},
+			compilerOptions,
+			"""
+			----------
+			1. ERROR in X.java (at line 16)
+				Pair.of("a", nns.get(0)), Pair.of("a", nns.get(1)), Pair.of("a", nus.get(0)), Pair.of("a", nns.get(0))).get(0);
+				                                                    ^^^^^^^^^^^^^^^^^^^^^^^^
+			Null type safety (type annotations): The expression of type 'X.Pair<String,String>' needs unchecked conversion to conform to 'X.Pair<String,@NonNull String>'
+			----------
+			""");
+}
+public void testIssue5624_nullableVarargOrder() {
+	runConformTestWithLibs(new String[] { "X.java",
+			"""
+			import java.util.Arrays;
+			import org.eclipse.jdt.annotation.*;
+
+			public class X {
+				void test(@NonNull String a, @Nullable String b) {
+					Arrays.asList(a, a, b);
+					Arrays.asList(b, a, a);
+				}
+			}
+			"""
+			},
+			getCompilerOptions(),
+			"");
+}
+public void testIssue5624_nullablePolyVarargs() {
+	Map<String, String> options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_ReportNullUncheckedConversion, CompilerOptions.ERROR);
+	runNegativeTestWithLibs(new String[] { "X.java",
+			"""
+			import static java.util.Collections.singletonList;
+			import java.util.Arrays;
+			import org.eclipse.jdt.annotation.*;
+
+			public class X {
+				void test(@NonNull String a, @Nullable String b) {
+					Arrays.asList(singletonList(b), singletonList(b), singletonList(a));
+				}
+			}
+			"""
+			},
+			options,
+			"""
+			----------
+			1. ERROR in X.java (at line 7)
+				Arrays.asList(singletonList(b), singletonList(b), singletonList(a));
+				                                                  ^^^^^^^^^^^^^^^^
+			Null type safety (type annotations): The expression of type 'List<String>' needs unchecked conversion to conform to 'List<@Nullable String>'
+			----------
+			""");
+}
 }

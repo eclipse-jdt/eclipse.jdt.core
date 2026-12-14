@@ -33,6 +33,21 @@ public class PolyParameterizedGenericMethodBinding extends ParameterizedGenericM
 	}
 
 	@Override
+	public boolean isIsomorphicWith(MethodBinding that) {
+		if (that instanceof PolyParameterizedGenericMethodBinding thatPpgmb) {
+			if (this.wrappedBinding.isIsomorphicWith(thatPpgmb.wrappedBinding))
+				return true;
+			MethodBinding thisOriginal = this.wrappedBinding.original();
+			MethodBinding thatOriginal = thatPpgmb.wrappedBinding.original();
+			if (thisOriginal.isIsomorphicWith(thatOriginal))
+				return true;
+			if (thisOriginal instanceof SyntheticFactoryMethodBinding thisFactory && thatOriginal instanceof SyntheticFactoryMethodBinding thatFactory)
+				return thisFactory.getConstructor().isIsomorphicWith(thatFactory.getConstructor());
+		}
+		return false;
+	}
+
+	@Override
 	public int hashCode() {
 		return this.wrappedBinding.hashCode();
 	}
