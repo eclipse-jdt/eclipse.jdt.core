@@ -7239,5 +7239,86 @@ public void testGHIssue5394() {
 			"""
 	});
 }
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5624
+// Slow compilation of JDK-8221301 and JDK-8152289 examples
+public void testIssue_copilot_review_comment() {
+	runNegativeTest(new String[] {
+			"X",
+			"""
+			import java.util.Arrays;
+			import java.util.List;
+			import java.util.Map;
+
+			interface Source<T> {
+			    <U> Map<T, U> make();
+			}
+
+			public class X {
+
+			    public static void main(String[] args) {
+			        Source<String> strings = null;
+			        Source<Integer> integers = null;
+
+			        List<Map<String, ?>> maps = Arrays.asList(
+			            strings.make(),
+			            strings.make(),
+			            integers.make()
+			        );
+					System.out.println(maps.size());
+			    }
+			}
+			"""
+			},
+			"----------\n" +
+			"1. ERROR in X (at line 15)\n" +
+			"	List<Map<String, ?>> maps = Arrays.asList(\n" +
+			"            strings.make(),\n" +
+			"            strings.make(),\n" +
+			"            integers.make()\n" +
+			"        );\n" +
+			"	                            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
+			"Type mismatch: cannot convert from List<Map<? extends Object & Serializable & Comparable<?> & Constable & ConstantDesc,Object>> to List<Map<String,?>>\n" +
+			"----------\n");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5624
+// Slow compilation of JDK-8221301 and JDK-8152289 examples
+public void testIssue_copilot_review_comment_2() {
+	runNegativeTest(new String[] {
+			"X",
+			"""
+			import java.util.Arrays;
+			import java.util.List;
+
+			class Outer<T> {
+			    class Inner<U> {
+			    }
+			}
+
+			public class X {
+			    public static void main(String[] args) {
+			        Outer<String> strings = new Outer<>();
+			        Outer<Integer> integers = new Outer<>();
+
+			        List<Outer<String>.Inner<?>> list = Arrays.asList(
+			            strings.new Inner<>(),
+			            strings.new Inner<>(),
+			            integers.new Inner<>()
+			        );
+			        System.out.println(list.size());
+			    }
+			}
+			"""
+			},
+			"----------\n" +
+			"1. ERROR in X (at line 14)\n" +
+			"	List<Outer<String>.Inner<?>> list = Arrays.asList(\n" +
+			"            strings.new Inner<>(),\n" +
+			"            strings.new Inner<>(),\n" +
+			"            integers.new Inner<>()\n" +
+			"        );\n" +
+			"	                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
+			"Type mismatch: cannot convert from List<Outer<T>.Inner<Object>> to List<Outer<String>.Inner<?>>\n" +
+			"----------\n");
+}
 }
 

@@ -705,7 +705,9 @@ public int nullStatus(FlowInfo flowInfo, FlowContext flowContext) {
 @Override
 public boolean isIsomorphicWith(Expression expression) {
 	if (expression instanceof MessageSend that) {
-		if (this.binding == null || !this.binding.equals(that.binding))
+		if (this.binding == null || !this.binding.isIsomorphicWith(that.binding))
+			return false;
+		if (TypeBinding.notEquals(this.actualReceiverType, that.actualReceiverType))
 			return false;
 		if (this.argumentTypes.length != that.argumentTypes.length)
 			return false;

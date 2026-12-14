@@ -878,6 +878,10 @@ public final boolean isImplementing() {
 	return (this.modifiers & ExtraCompilerModifiers.AccImplementing) != 0;
 }
 
+public boolean isIsomorphicWith(MethodBinding that) {
+	return this == that;
+}
+
 /*
  * Answer true if the receiver is a "public static void main(String[])" method
  */

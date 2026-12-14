@@ -323,7 +323,9 @@ public void manageSyntheticAccessIfNecessary(BlockScope currentScope, FlowInfo f
 @Override
 public boolean isIsomorphicWith(Expression expression) {
 	if (expression instanceof AllocationExpression that) {
-		if (this.binding == null || !this.binding.equals(that.binding))
+		if (this.binding == null || !this.binding.isIsomorphicWith(that.binding))
+			return false;
+		if (TypeBinding.notEquals(this.resolvedType.enclosingType(), that.resolvedType.enclosingType()))
 			return false;
 		if (this.argumentTypes.length != that.argumentTypes.length)
 			return false;
