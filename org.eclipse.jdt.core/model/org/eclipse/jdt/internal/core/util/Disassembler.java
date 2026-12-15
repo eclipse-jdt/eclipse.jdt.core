@@ -17,6 +17,14 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.core.util;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.Signature;
 import org.eclipse.jdt.core.compiler.CharOperation;
@@ -890,7 +898,9 @@ public class Disassembler extends ClassFileBytesDisassembler {
 
 		if (checkMode(mode, SYSTEM | DETAILED)) {
 			if (codeAttribute != null) {
-				disassemble(codeAttribute, parameterNames, methodDescriptor, (accessFlags & IModifierConstants.ACC_STATIC) != 0, buffer, lineSeparator, tabNumber, mode);
+				Map<Integer, String> instructionComments = checkMode(mode, 32 /*ANNOTATED_FRAMES */) ? new HashMap<>() : null;
+				Map<Integer, List<String>> frameDescriptions = instructionComments != null ? describeFrames(classFileReader, methodInfo, codeAttribute, instructionComments) : null;
+				disassemble(codeAttribute, parameterNames, methodDescriptor, (accessFlags & IModifierConstants.ACC_STATIC) != 0, buffer, lineSeparator, tabNumber, mode, frameDescriptions, instructionComments);
 			}
 		}
 		if (checkMode(mode, SYSTEM | DETAILED)) {
@@ -1587,9 +1597,12 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		// check the presence of the unspecified Varargs attribute
 		return Util.getAttribute(methodInfo, AttributeNamesConstants.VarargsName) != null;
 	}
-	private void disassemble(ICodeAttribute codeAttribute, char[][] parameterNames, char[] methodDescriptor, boolean isStatic, StringBuilder buffer, String lineSeparator, int tabNumber, int mode) {
+	private void disassemble(ICodeAttribute codeAttribute, char[][] parameterNames, char[] methodDescriptor, boolean isStatic, StringBuilder buffer, String lineSeparator, int tabNumber, int mode, Map<Integer, List<String>> frameDescriptions, Map<Integer, String> instructionComments) {
 		writeNewLine(buffer, lineSeparator, tabNumber - 1);
 		DefaultBytecodeVisitor visitor = new DefaultBytecodeVisitor(codeAttribute, parameterNames, methodDescriptor, isStatic, buffer, lineSeparator, tabNumber, mode);
+		visitor.setFrameDescriptions(frameDescriptions);
+		visitor.setInstructionComments(instructionComments);
+		int codeStart = buffer.length();
 		try {
 			codeAttribute.traverse(visitor);
 		} catch(ClassFormatException e) {
@@ -1597,6 +1610,8 @@ public class Disassembler extends ClassFileBytesDisassembler {
 			buffer.append(Messages.classformat_classformatexception);
 			writeNewLine(buffer, lineSeparator, tabNumber - 1);
 		}
+		if (instructionComments != null)
+			alignInstructionComments(buffer, codeStart, lineSeparator);
 		final int exceptionTableLength = codeAttribute.getExceptionTableLength();
 		boolean isFirstAttribute = true;
 		if (exceptionTableLength != 0) {
@@ -2955,6 +2970,675 @@ public class Disassembler extends ClassFileBytesDisassembler {
 
 	private boolean checkMode(int mode, int flag) {
 		return (mode & flag) != 0;
+	}
+
+	private static final class FrameState {
+		final List<String> locals;
+		final List<String> stack;
+		FrameState(List<String> locals, List<String> stack) {
+			this.locals = new ArrayList<>(locals);
+			this.stack = new ArrayList<>(stack);
+		}
+	}
+
+	private Map<Integer, List<String>> describeFrames(IClassFileReader classFileReader, IMethodInfo methodInfo, ICodeAttribute codeAttribute, Map<Integer, String> instructionComments) {
+		Map<Integer, List<String>> result = new HashMap<>();
+		ILocalVariableAttribute lvAttribute = codeAttribute.getLocalVariableAttribute();
+		ILocalVariableTableEntry[] lvTable = lvAttribute == null ? null : lvAttribute.getLocalVariableTable();
+
+		// implicit initial frame
+		List<String> locals = new ArrayList<>();
+		if ((methodInfo.getAccessFlags() & IModifierConstants.ACC_STATIC) == 0) {
+			char[] className = classFileReader.getClassName();
+			if (methodInfo.isConstructor() && !CharOperation.equals(className, "java/lang/Object".toCharArray())) //$NON-NLS-1$
+				locals.add("uninitializedThis"); //$NON-NLS-1$
+			else
+				locals.add('\'' + new String(className) + '\'');
+		}
+		for (char[] parameterType : Signature.getParameterTypes(methodInfo.getDescriptor()))
+			locals.add(describeFieldDescriptor(parameterType));
+		FrameState initialFrame = new FrameState(locals, new ArrayList<>());
+
+		// explicit frames from the StackMapTable
+		Map<Integer, FrameState> frames = new TreeMap<>();
+		IStackMapTableAttribute table = (IStackMapTableAttribute) Util.getAttribute(codeAttribute, IAttributeNamesConstants.STACK_MAP_TABLE);
+		if (table != null) {
+			IStackMapFrame[] stackMapFrames = table.getStackMapFrame();
+			int pc = -1;
+			for (int i = 0, max = table.getNumberOfEntries(); i < max; i++) {
+				IStackMapFrame frame = stackMapFrames[i];
+				pc = pc == -1 ? frame.getOffsetDelta() : pc + frame.getOffsetDelta() + 1;
+				int type = frame.getFrameType();
+				List<String> stack = new ArrayList<>();
+				if (type <= 63 || type == 251) {
+					// same_frame / same_frame_extended: same locals, empty stack
+				} else if (type <= 127 || type == 247) {
+					stack.add(describeVerificationType(frame.getStackItems()[0]));
+				} else if (type >= 248 && type <= 250) {
+					for (int k = 251 - type; k > 0 && !locals.isEmpty(); k--)
+						locals.remove(locals.size() - 1);
+				} else if (type >= 252 && type <= 254) {
+					for (IVerificationTypeInfo info : frame.getLocals())
+						locals.add(describeVerificationType(info));
+				} else if (type == 255) {
+					locals = new ArrayList<>();
+					for (IVerificationTypeInfo info : frame.getLocals())
+						locals.add(describeVerificationType(info));
+					for (IVerificationTypeInfo info : frame.getStackItems())
+						stack.add(describeVerificationType(info));
+				}
+				frames.put(pc, new FrameState(locals, stack));
+			}
+		}
+
+		// decode instruction boundaries, branch targets and exception handlers
+		byte[] code = codeAttribute.getBytecodes();
+		TreeSet<Integer> instructionPCs = new TreeSet<>();
+		Map<Integer, List<Integer>> jumpSources = new HashMap<>();
+		for (int pc = 0; pc < code.length; pc += instructionLength(code, pc)) {
+			instructionPCs.add(pc);
+			for (int target : branchTargets(code, pc))
+				jumpSources.computeIfAbsent(target, _ -> new ArrayList<>()).add(pc);
+		}
+		IExceptionTableEntry[] exceptionTable = codeAttribute.getExceptionTable();
+		if (exceptionTable == null)
+			exceptionTable = new IExceptionTableEntry[0];
+		Set<Integer> handlerPCs = new HashSet<>();
+		for (IExceptionTableEntry entry : exceptionTable)
+			handlerPCs.add(entry.getHandlerPC());
+
+		IConstantPool constantPool = classFileReader.getConstantPool();
+		String thisClass = '\'' + new String(classFileReader.getClassName()) + '\'';
+		FrameState previousFrame = initialFrame;
+		Map<Integer, String> simLocals = bySlot(initialFrame.locals);
+		List<String> simStack = new ArrayList<>();
+		boolean known = true;
+		boolean fallsThrough = true;
+		Map<Integer, Map<Integer, String>> branchOutLocals = new HashMap<>(); // locals after a branching instruction
+		Map<Integer, List<String>> branchOutStack = new HashMap<>();          // stack after a branching instruction
+		Map<Integer, Map<Integer, String>> handlerInLocals = new HashMap<>(); // locals before an instruction covered by a handler
+		for (int pc : instructionPCs) {
+			List<String> lines = new ArrayList<>();
+			if (pc == 0)
+				lines.addAll(describeFrame(0, initialFrame, lvTable, null));
+			FrameState frame = frames.get(pc);
+			if (frame != null) {
+				lines.addAll(describeFrame(pc, frame, lvTable, previousFrame));
+				previousFrame = frame;
+			}
+
+			// (6) local variable scope markers
+			if (lvTable != null) {
+				for (ILocalVariableTableEntry entry : lvTable)
+					if (entry.getStartPC() + entry.getLength() == pc)
+						lines.add("// Locals {...} -= " + new String(entry.getName()) + " (#" + entry.getIndex() + ')'); //$NON-NLS-1$ //$NON-NLS-2$
+				if (pc != 0) // entries starting at 0 (this, parameters) are already shown by the initial frame
+					for (ILocalVariableTableEntry entry : lvTable)
+						if (entry.getStartPC() == pc)
+							lines.add("// Locals {...} += " + new String(entry.getName()) + " (#" + entry.getIndex() + ')'); //$NON-NLS-1$ //$NON-NLS-2$
+			}
+
+			// (2) handler entries and jump sources
+			for (IExceptionTableEntry entry : exceptionTable) {
+				if (entry.getHandlerPC() == pc) {
+					lines.add("// handler for [" + entry.getStartPC() + ", " + entry.getEndPC() + ") catch " + (entry.getCatchTypeIndex() == 0 ? "any" : new String(entry.getCatchType()))); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
+				}
+			}
+			List<Integer> sources = jumpSources.get(pc);
+			if (sources != null) {
+				StringBuilder builder = new StringBuilder("// target of: "); //$NON-NLS-1$
+				boolean first = true;
+				for (int source : new TreeSet<>(sources)) { // switches may hit the same target repeatedly
+					if (!first)
+						builder.append(", "); //$NON-NLS-1$
+					first = false;
+					builder.append('@').append(source);
+					if (source >= pc)
+						builder.append(" (backward)"); //$NON-NLS-1$
+				}
+				if (pc > 0 && fallsThrough) // fallsThrough still describes the previous instruction here
+					builder.append(", fall-through"); //$NON-NLS-1$
+				lines.add(builder.toString());
+			}
+
+			// (1) frame presence checks
+			boolean isTarget = sources != null || handlerPCs.contains(pc);
+			if (isTarget && frame == null && pc != 0)
+				lines.add("// !! no stack map frame at this branch target"); //$NON-NLS-1$
+			else if (!isTarget && frame != null && fallsThrough)
+				lines.add("// note: stack map frame at a pc that is not a branch target"); //$NON-NLS-1$
+
+			// (4) operand stack simulation: check fall-through congruence, then restart from each explicit frame
+			if (frame != null) {
+				if (fallsThrough && known && pc != 0) {
+					String problems = incongruities(simLocals, simStack, frame);
+					if (!problems.isEmpty())
+						lines.add("// !! fall-through into frame not congruent: " + problems); //$NON-NLS-1$
+				}
+				simLocals = bySlot(frame.locals);
+				simStack = new ArrayList<>(frame.stack);
+				known = true;
+			} else if (!fallsThrough) {
+				known = false;
+			}
+
+			if (known) {
+				for (IExceptionTableEntry entry : exceptionTable) {
+					if (pc >= entry.getStartPC() && pc < entry.getEndPC()) {
+						handlerInLocals.put(pc, new TreeMap<>(simLocals));
+						break;
+					}
+				}
+			}
+
+			if (!lines.isEmpty())
+				result.put(pc, lines);
+
+			fallsThrough = !isUnconditional(code[pc] & 0xFF);
+			if (known) {
+				try {
+					simulate(code, pc, constantPool, thisClass, simLocals, simStack);
+				} catch (RuntimeException e) {
+					known = false;
+				}
+			}
+			instructionComments.put(pc, "// stack: " + (known ? braces(simStack) : "?")); //$NON-NLS-1$ //$NON-NLS-2$
+			int op = code[pc] & 0xFF;
+			if (known && op != 0xa8 && op != 0xc9 && branchTargets(code, pc).length > 0) { // jsr edges carry a returnAddress; skip
+				branchOutLocals.put(pc, new TreeMap<>(simLocals));
+				branchOutStack.put(pc, new ArrayList<>(simStack));
+			}
+		}
+
+		// branch / switch edges
+		for (Map.Entry<Integer, List<Integer>> edge : jumpSources.entrySet()) {
+			int target = edge.getKey();
+			FrameState targetFrame = frames.get(target);
+			if (targetFrame == null)
+				continue; // already reported as "no stack map frame"
+			for (int source : new TreeSet<>(edge.getValue())) {
+				Map<Integer, String> outLocals = branchOutLocals.get(source);
+				if (outLocals == null)
+					continue; // state unknown at source
+				String problems = incongruities(outLocals, branchOutStack.get(source), targetFrame);
+				if (!problems.isEmpty())
+					result.computeIfAbsent(target, _ -> new ArrayList<>()).add("// !! edge @" + source + " -> @" + target + " not congruent: " + problems); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+			}
+		}
+
+		// exception edges
+		for (IExceptionTableEntry entry : exceptionTable) {
+			int handler = entry.getHandlerPC();
+			FrameState handlerFrame = frames.get(handler);
+			if (handlerFrame == null)
+				continue;
+			if (handlerFrame.stack.size() != 1 || !handlerFrame.stack.get(0).startsWith("'")) //$NON-NLS-1$
+				result.computeIfAbsent(handler, _ -> new ArrayList<>()).add("// !! handler frame stack must be exactly one throwable, found " + braces(handlerFrame.stack)); //$NON-NLS-1$
+			for (int pc : instructionPCs.subSet(entry.getStartPC(), entry.getEndPC())) {
+				Map<Integer, String> in = handlerInLocals.get(pc);
+				if (in == null)
+					continue;
+				List<String> problems = new ArrayList<>();
+				localIncongruities(in, handlerFrame, problems);
+				if (!problems.isEmpty())
+					result.computeIfAbsent(handler, _ -> new ArrayList<>()).add("// !! exception edge @" + pc + " -> @" + handler + " not congruent: " + String.join("; ", problems)); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
+			}
+		}
+
+		// (1) frames that do not sit on an instruction boundary
+		for (int framePC : frames.keySet()) {
+			if (!instructionPCs.contains(framePC)) {
+				Integer next = instructionPCs.ceiling(framePC);
+				if (next != null)
+					result.computeIfAbsent(next, _ -> new ArrayList<>()).add(0, "// !! stack map frame at @" + framePC + " is not on an instruction boundary"); //$NON-NLS-1$ //$NON-NLS-2$
+			}
+		}
+		return result;
+	}
+
+	private static List<String> describeFrame(int pc, FrameState frame, ILocalVariableTableEntry[] lvTable, FrameState previous) {
+		List<String> lines = new ArrayList<>(9);
+		lines.add(""); //$NON-NLS-1$
+		lines.add("// ----"); //$NON-NLS-1$
+		lines.add("bci: @" + pc); //$NON-NLS-1$
+		if (frame.locals.contains("uninitializedThis")) //$NON-NLS-1$
+			lines.add("  flags: { flagThisUninit }"); //$NON-NLS-1$
+		if (previous == null) {
+			lines.add("  locals here: " + braces(nameLocals(pc, frame.locals, lvTable))); //$NON-NLS-1$
+		} else {
+			String[] aligned = alignLocals(pc, frame, previous, lvTable);
+			lines.add("  locals here: " + aligned[0]); //$NON-NLS-1$
+			lines.add("  locals were: " + aligned[1]); //$NON-NLS-1$
+		}
+		lines.add("  stack: " + braces(frame.stack)); //$NON-NLS-1$
+		lines.add("// ----"); //$NON-NLS-1$
+		lines.add(""); //$NON-NLS-1$
+		return lines;
+	}
+
+	/**
+	 * Renders current and previous frame locals so that each "#slot" starts in the same column,
+	 * the comma follows the type immediately, and the (unnamed) previous types line up with the current types.
+	 */
+	private static String[] alignLocals(int pc, FrameState frame, FrameState previous, ILocalVariableTableEntry[] lvTable) {
+		Map<Integer, String> hereTypes = bySlot(frame.locals);
+		Map<Integer, String> wereTypes = bySlot(previous.locals);
+		TreeSet<Integer> slots = new TreeSet<>(hereTypes.keySet());
+		slots.addAll(wereTypes.keySet());
+		StringBuilder h = new StringBuilder("{ "); //$NON-NLS-1$
+		StringBuilder w = new StringBuilder("{ "); //$NON-NLS-1$
+		int remaining = slots.size();
+		for (int slot : slots) {
+			String hereType = hereTypes.get(slot);
+			String wereType = wereTypes.get(slot);
+			String name = hereType == null || lvTable == null ? null : localName(pc, slot, lvTable);
+			String namePrefix = name == null ? "" : name + ':'; //$NON-NLS-1$
+			String hc = hereType == null ? "" : "#" + slot + ' ' + namePrefix + hereType; //$NON-NLS-1$ //$NON-NLS-2$
+			String wc = wereType == null ? "" : "#" + slot + ' ' + " ".repeat(namePrefix.length()) + wereType; //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+			int width = Math.max(hc.length(), wc.length());
+			boolean last = --remaining == 0;
+			appendCell(h, hc, width, last);
+			appendCell(w, wc, width, last);
+		}
+		return new String[] { closeBraces(h), closeBraces(w) };
+	}
+
+	private static void appendCell(StringBuilder builder, String cell, int width, boolean last) {
+		builder.append(cell);
+		if (last)
+			return;
+		builder.append(cell.isEmpty() ? ' ' : ',');
+		builder.append(" ".repeat(width - cell.length() + 1)); //$NON-NLS-1$
+	}
+
+	private static String closeBraces(StringBuilder builder) {
+		String content = builder.toString().stripTrailing();
+		return "{".equals(content) ? "{ }" : content + " }"; //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+	}
+
+	private static Map<Integer, String> bySlot(List<String> locals) {
+		Map<Integer, String> map = new TreeMap<>();
+		int slot = 0;
+		for (String type : locals) {
+			map.put(slot, type);
+			slot += slotSize(type);
+		}
+		return map;
+	}
+
+	private static int slotSize(String type) {
+		return "long".equals(type) || "double".equals(type) ? 2 : 1; //$NON-NLS-1$ //$NON-NLS-2$
+	}
+
+	private static int slotCount(List<String> types) {
+		int count = 0;
+		for (String type : types)
+			count += slotSize(type);
+		return count;
+	}
+
+	/** Describes how a simulated state fails to be assignable to a stack map frame; empty if congruent. */
+	private static String incongruities(Map<Integer, String> locals, List<String> stack, FrameState frame) {
+		List<String> problems = new ArrayList<>();
+		localIncongruities(locals, frame, problems);
+		if (slotCount(stack) != slotCount(frame.stack)) {
+			problems.add("stack depth " + slotCount(stack) + " vs frame " + slotCount(frame.stack)); //$NON-NLS-1$ //$NON-NLS-2$
+		} else {
+			for (int i = 0, max = Math.min(stack.size(), frame.stack.size()); i < max; i++)
+				if (!isAssignable(stack.get(i), frame.stack.get(i)))
+					problems.add("stack[" + i + "] " + stack.get(i) + " vs frame " + frame.stack.get(i)); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		}
+		return String.join("; ", problems); //$NON-NLS-1$
+	}
+
+	private static void localIncongruities(Map<Integer, String> locals, FrameState frame, List<String> problems) {
+		for (Map.Entry<Integer, String> expected : bySlot(frame.locals).entrySet()) {
+			String actual = locals.get(expected.getKey());
+			if (!isAssignable(actual, expected.getValue()))
+				problems.add("#" + expected.getKey() + ' ' + (actual == null ? "-" : actual) + " vs frame " + expected.getValue()); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+		}
+	}
+
+	/**
+	 * Approximates verifier assignability without a class hierarchy: any reference is assumed
+	 * assignable to any other reference, so only definite mismatches are reported.
+	 */
+	private static boolean isAssignable(String actual, String expected) {
+		if ("top".equals(expected) || expected.equals(actual)) //$NON-NLS-1$
+			return true;
+		if (actual == null)
+			return false;                         // slot absent / unset, frame expects a value
+		if (UNKNOWN.equals(actual))
+			return true;                          // simulation lost track; do not complain
+		if (expected.startsWith("'")) //$NON-NLS-1$
+			return "null".equals(actual) || actual.startsWith("'"); //$NON-NLS-1$ //$NON-NLS-2$
+		return false;                             // primitive / uninitialized mismatch
+	}
+
+	// (3) slot index + name + type
+	private static List<String> nameLocals(int pc, List<String> locals, ILocalVariableTableEntry[] lvTable) {
+		List<String> named = new ArrayList<>(locals.size());
+		int slot = 0;
+		for (String type : locals) {
+			String name = lvTable == null ? null : localName(pc, slot, lvTable);
+			named.add("#" + slot + ' ' + (name == null ? type : name + ':' + type)); //$NON-NLS-1$
+			slot += slotSize(type);
+		}
+		return named;
+	}
+
+	private static int u1(byte[] code, int i) {
+		return code[i] & 0xFF;
+	}
+
+	private static int u2(byte[] code, int i) {
+		return ((code[i] & 0xFF) << 8) | (code[i + 1] & 0xFF);
+	}
+
+	private static int s2(byte[] code, int i) {
+		return (short) u2(code, i);
+	}
+
+	private static int s4(byte[] code, int i) {
+		return ((code[i] & 0xFF) << 24) | ((code[i + 1] & 0xFF) << 16) | ((code[i + 2] & 0xFF) << 8) | (code[i + 3] & 0xFF);
+	}
+
+	private static int switchBase(int pc) {
+		return (pc + 4) & ~3; // first 4-byte aligned offset after the opcode
+	}
+
+	private static int instructionLength(byte[] code, int pc) {
+		int op = u1(code, pc);
+		switch (op) {
+			case 0xaa: { // tableswitch
+				int base = switchBase(pc);
+				return base - pc + 12 + 4 * (s4(code, base + 8) - s4(code, base + 4) + 1);
+			}
+			case 0xab: { // lookupswitch
+				int base = switchBase(pc);
+				return base - pc + 8 + 8 * s4(code, base + 4);
+			}
+			case 0xc4: // wide
+				return u1(code, pc + 1) == 0x84 ? 6 : 4;
+			case 0x10, 0x12, 0x15, 0x16, 0x17, 0x18, 0x19, 0x36, 0x37, 0x38, 0x39, 0x3a, 0xa9, 0xbc:
+				return 2;
+			case 0x11, 0x13, 0x14, 0x84, 0xbb, 0xbd, 0xc0, 0xc1, 0xc6, 0xc7:
+				return 3;
+			case 0xc5:
+				return 4;
+			case 0xb9, 0xba, 0xc8, 0xc9:
+				return 5;
+		}
+		if ((op >= 0x99 && op <= 0xa8) || (op >= 0xb2 && op <= 0xb8))
+			return 3;
+		return 1;
+	}
+
+	private static int[] branchTargets(byte[] code, int pc) {
+		int op = u1(code, pc);
+		if ((op >= 0x99 && op <= 0xa8) || op == 0xc6 || op == 0xc7)
+			return new int[] { pc + s2(code, pc + 1) };
+		if (op == 0xc8 || op == 0xc9)
+			return new int[] { pc + s4(code, pc + 1) };
+		if (op == 0xaa) {
+			int base = switchBase(pc);
+			int low = s4(code, base + 4), high = s4(code, base + 8);
+			int[] targets = new int[high - low + 2];
+			targets[0] = pc + s4(code, base);
+			for (int i = 0; i <= high - low; i++)
+				targets[i + 1] = pc + s4(code, base + 12 + 4 * i);
+			return targets;
+		}
+		if (op == 0xab) {
+			int base = switchBase(pc);
+			int npairs = s4(code, base + 4);
+			int[] targets = new int[npairs + 1];
+			targets[0] = pc + s4(code, base);
+			for (int i = 0; i < npairs; i++)
+				targets[i + 1] = pc + s4(code, base + 8 + 8 * i + 4);
+			return targets;
+		}
+		return new int[0];
+	}
+
+	private static boolean isUnconditional(int op) {
+		return op == 0xa7 || op == 0xc8 || op == 0xa9 || op == 0xaa || op == 0xab || (op >= 0xac && op <= 0xb1) || op == 0xbf;
+	}
+
+	private static final String INT = "integer"; //$NON-NLS-1$
+	private static final String LONG = "long"; //$NON-NLS-1$
+	private static final String FLOAT = "float"; //$NON-NLS-1$
+	private static final String DOUBLE = "double"; //$NON-NLS-1$
+	private static final String UNKNOWN = "?"; //$NON-NLS-1$
+	private static final String HIGH_HALF = "\u0000hi"; //$NON-NLS-1$
+	private static final String[] KINDS = { INT, LONG, FLOAT, DOUBLE };
+	private static final String[] CONVERSIONS = { LONG, FLOAT, DOUBLE, INT, FLOAT, DOUBLE, INT, LONG, DOUBLE, INT, LONG, FLOAT, INT, INT, INT }; // i2l .. i2s
+	private static final String[] PRIMITIVE_ARRAYS = { null, null, null, null, "'[Z'", "'[C'", "'[F'", "'[D'", "'[B'", "'[S'", "'[I'", "'[J'" }; //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$ //$NON-NLS-5$ //$NON-NLS-6$ //$NON-NLS-7$ //$NON-NLS-8$
+
+	private static boolean isCategory2(String type) {
+		return LONG.equals(type) || DOUBLE.equals(type);
+	}
+
+	private static String pop(List<String> stack) {
+		return stack.remove(stack.size() - 1); // underflow throws -> state becomes unknown
+	}
+
+	private static String className(IConstantPool constantPool, int index) {
+		return new String(constantPool.decodeEntry(index).getClassInfoName());
+	}
+
+	private static String arrayElement(String arrayType) {
+		if (arrayType.length() > 3 && arrayType.startsWith("'[")) //$NON-NLS-1$
+			return describeFieldDescriptor(arrayType.substring(2, arrayType.length() - 1).toCharArray());
+		return UNKNOWN;
+	}
+
+	private static String constantType(IConstantPool constantPool, int index) {
+		return switch (constantPool.getEntryKind(index)) {
+			case IConstantPoolConstant.CONSTANT_Integer -> INT;
+			case IConstantPoolConstant.CONSTANT_Float -> FLOAT;
+			case IConstantPoolConstant.CONSTANT_Long -> LONG;
+			case IConstantPoolConstant.CONSTANT_Double -> DOUBLE;
+			case IConstantPoolConstant.CONSTANT_String -> "'java/lang/String'"; //$NON-NLS-1$
+			case IConstantPoolConstant.CONSTANT_Class -> "'java/lang/Class'"; //$NON-NLS-1$
+			case IConstantPoolConstant.CONSTANT_MethodType -> "'java/lang/invoke/MethodType'"; //$NON-NLS-1$
+			case IConstantPoolConstant.CONSTANT_MethodHandle -> "'java/lang/invoke/MethodHandle'"; //$NON-NLS-1$
+			default -> throw new IllegalStateException(); // dynamic constants: give up
+		};
+	}
+
+	private static void load(int kind, int slot, Map<Integer, String> locals, List<String> stack) {
+		if (kind == 4) {
+			String type = locals.get(slot);
+			stack.add(type == null ? UNKNOWN : type);
+		} else {
+			stack.add(KINDS[kind]);
+		}
+	}
+
+	private static void store(int kind, int slot, Map<Integer, String> locals, List<String> stack) {
+		String value = pop(stack);
+		String previous = locals.get(slot - 1);
+		if (previous != null && isCategory2(previous))
+			locals.put(slot - 1, "top"); //$NON-NLS-1$
+		locals.put(slot, kind == 4 ? value : KINDS[kind]);
+		if (kind == 1 || kind == 3)
+			locals.remove(slot + 1);
+	}
+
+	/** pop, pop2, dup*, swap - performed on slots so category 2 forms come out right. */
+	private static void shuffle(int op, List<String> stack) {
+		List<String> slots = new ArrayList<>();
+		for (String type : stack) {
+			slots.add(type);
+			if (isCategory2(type))
+				slots.add(HIGH_HALF);
+		}
+		int n = slots.size();
+		switch (op) {
+			case 0x57 -> slots.remove(n - 1);
+			case 0x58 -> { slots.remove(n - 1); slots.remove(n - 2); }
+			case 0x5f -> slots.add(n - 2, slots.remove(n - 1));
+			default -> {
+				int width = op <= 0x5b ? 1 : 2;
+				int skip = (op - 0x59) % 3;
+				slots.addAll(n - width - skip, new ArrayList<>(slots.subList(n - width, n)));
+			}
+		}
+		stack.clear();
+		for (String slot : slots)
+			if (!HIGH_HALF.equals(slot))
+				stack.add(slot);
+	}
+
+	private static void invoke(int op, byte[] code, int pc, IConstantPool constantPool, String thisClass, Map<Integer, String> locals, List<String> stack) {
+		IConstantPoolEntry entry = constantPool.decodeEntry(u2(code, pc + 1));
+		char[] descriptor = entry.getMethodDescriptor();
+		for (int i = Signature.getParameterCount(descriptor); i > 0; i--)
+			pop(stack);
+		if (op != 0xb8 && op != 0xba) {
+			final String receiver = pop(stack);
+			if (op == 0xb7 && receiver.startsWith("uninitialized") && CharOperation.equals(entry.getMethodName(), "<init>".toCharArray())) { //$NON-NLS-1$ //$NON-NLS-2$
+				final String initialized = "uninitializedThis".equals(receiver) ? thisClass : '\'' + new String(entry.getClassName()) + '\''; //$NON-NLS-1$
+				stack.replaceAll(type -> type.equals(receiver) ? initialized : type);
+				locals.replaceAll((_, type) -> type.equals(receiver) ? initialized : type);
+			}
+		}
+		char[] returnType = Signature.getReturnType(descriptor);
+		if (returnType[0] != 'V')
+			stack.add(describeFieldDescriptor(returnType));
+	}
+
+	/** Applies the instruction at pc to the simulated locals/stack. Throws if the effect cannot be determined. */
+	private static void simulate(byte[] code, int pc, IConstantPool constantPool, String thisClass, Map<Integer, String> locals, List<String> stack) {
+		int op = u1(code, pc);
+		if (op == 0x00) return;                                                              // nop
+		if (op == 0x01) { stack.add("null"); return; } //$NON-NLS-1$                         // aconst_null
+		if (op <= 0x08 || op == 0x10 || op == 0x11) { stack.add(INT); return; }             // iconst_*, bipush, sipush
+		if (op <= 0x0a) { stack.add(LONG); return; }                                         // lconst_*
+		if (op <= 0x0d) { stack.add(FLOAT); return; }                                        // fconst_*
+		if (op <= 0x0f) { stack.add(DOUBLE); return; }                                       // dconst_*
+		if (op <= 0x14) { stack.add(constantType(constantPool, op == 0x12 ? u1(code, pc + 1) : u2(code, pc + 1))); return; } // ldc*
+		if (op <= 0x19) { load(op - 0x15, u1(code, pc + 1), locals, stack); return; }        // xload
+		if (op <= 0x2d) { load((op - 0x1a) / 4, (op - 0x1a) % 4, locals, stack); return; }  // xload_n
+		if (op <= 0x35) {                                                                    // xaload
+			pop(stack);
+			String array = pop(stack);
+			stack.add(switch (op) { case 0x2f -> LONG; case 0x30 -> FLOAT; case 0x31 -> DOUBLE; case 0x32 -> arrayElement(array); default -> INT; });
+			return;
+		}
+		if (op <= 0x3a) { store(op - 0x36, u1(code, pc + 1), locals, stack); return; }       // xstore
+		if (op <= 0x4e) { store((op - 0x3b) / 4, (op - 0x3b) % 4, locals, stack); return; } // xstore_n
+		if (op <= 0x56) { pop(stack); pop(stack); pop(stack); return; }                     // xastore
+		if (op <= 0x5f) { shuffle(op, stack); return; }                                      // pop*, dup*, swap
+		if (op <= 0x73) { pop(stack); pop(stack); stack.add(KINDS[(op - 0x60) % 4]); return; } // add/sub/mul/div/rem
+		if (op <= 0x77) { pop(stack); stack.add(KINDS[op - 0x74]); return; }                // neg
+		if (op <= 0x7d) { pop(stack); pop(stack); stack.add((op - 0x78) % 2 == 0 ? INT : LONG); return; } // shifts
+		if (op <= 0x83) { pop(stack); pop(stack); stack.add((op - 0x7e) % 2 == 0 ? INT : LONG); return; } // and/or/xor
+		if (op == 0x84) return;                                                              // iinc
+		if (op <= 0x93) { pop(stack); stack.add(CONVERSIONS[op - 0x85]); return; }           // conversions
+		if (op <= 0x98) { pop(stack); pop(stack); stack.add(INT); return; }                  // *cmp*
+		if (op <= 0x9e) { pop(stack); return; }                                              // if<cond>
+		if (op <= 0xa6) { pop(stack); pop(stack); return; }                                  // if_icmp*, if_acmp*
+		switch (op) {
+			case 0xa7, 0xa9, 0xc8, 0xb1 -> { /* goto, ret, goto_w, return */ }
+			case 0xa8, 0xc9 -> stack.add("returnAddress"); //$NON-NLS-1$
+			case 0xaa, 0xab, 0xac, 0xad, 0xae, 0xaf, 0xb0, 0xbf, 0xc2, 0xc3, 0xc6, 0xc7 -> pop(stack); // switches, xreturn, athrow, monitor*, ifnull/ifnonnull
+			case 0xb2 -> stack.add(describeFieldDescriptor(constantPool.decodeEntry(u2(code, pc + 1)).getFieldDescriptor()));
+			case 0xb3 -> pop(stack);
+			case 0xb4 -> { pop(stack); stack.add(describeFieldDescriptor(constantPool.decodeEntry(u2(code, pc + 1)).getFieldDescriptor())); }
+			case 0xb5 -> { pop(stack); pop(stack); }
+			case 0xb6, 0xb7, 0xb8, 0xb9, 0xba -> invoke(op, code, pc, constantPool, thisClass, locals, stack);
+			case 0xbb -> stack.add("uninitialized(" + pc + ')'); //$NON-NLS-1$
+			case 0xbc -> { pop(stack); stack.add(PRIMITIVE_ARRAYS[u1(code, pc + 1)]); }
+			case 0xbd -> {
+				pop(stack);
+				String element = className(constantPool, u2(code, pc + 1));
+				stack.add(element.startsWith("[") ? "'[" + element + '\'' : "'[L" + element + ";'"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
+			}
+			case 0xbe, 0xc1 -> { pop(stack); stack.add(INT); }                               // arraylength, instanceof
+			case 0xc0 -> { pop(stack); stack.add('\'' + className(constantPool, u2(code, pc + 1)) + '\''); } // checkcast
+			case 0xc4 -> {                                                                   // wide
+				int wideOp = u1(code, pc + 1);
+				int slot = u2(code, pc + 2);
+				if (wideOp >= 0x15 && wideOp <= 0x19)
+					load(wideOp - 0x15, slot, locals, stack);
+				else if (wideOp >= 0x36 && wideOp <= 0x3a)
+					store(wideOp - 0x36, slot, locals, stack);
+				// wide iinc / wide ret: no stack change
+			}
+			case 0xc5 -> {                                                                   // multianewarray
+				for (int i = u1(code, pc + 3); i > 0; i--)
+					pop(stack);
+				stack.add('\'' + className(constantPool, u2(code, pc + 1)) + '\'');
+			}
+			default -> throw new IllegalStateException();
+		}
+	}
+
+	/** Replaces each comment marker with padding so all trailing instruction comments start in the same column. */
+	private static void alignInstructionComments(StringBuilder buffer, int start, String lineSeparator) {
+		String region = buffer.substring(start);
+		String[] lines = region.split(java.util.regex.Pattern.quote(lineSeparator), -1);
+		int column = 0;
+		for (String line : lines)
+			column = Math.max(column, line.indexOf(DefaultBytecodeVisitor.COMMENT_MARKER));
+		StringBuilder aligned = new StringBuilder(region.length() + lines.length * 8);
+		for (int i = 0; i < lines.length; i++) {
+			String line = lines[i];
+			int marker = line.indexOf(DefaultBytecodeVisitor.COMMENT_MARKER);
+			if (marker < 0) {
+				aligned.append(line);
+			} else {
+				aligned.append(line, 0, marker);
+				for (int k = marker; k < column; k++)
+					aligned.append(' ');
+				aligned.append('\t').append(line, marker + 1, line.length());
+			}
+			if (i < lines.length - 1)
+				aligned.append(lineSeparator);
+		}
+		buffer.setLength(start);
+		buffer.append(aligned);
+	}
+
+	private static String localName(int pc, int slot, ILocalVariableTableEntry[] lvTable) {
+		for (ILocalVariableTableEntry entry : lvTable) {
+			int start = entry.getStartPC();
+			if (entry.getIndex() == slot && pc >= start && pc < start + entry.getLength())
+				return new String(entry.getName());
+		}
+		return null;
+	}
+
+	private static String braces(List<String> items) {
+		return items.isEmpty() ? "{ }" : "{ " + String.join(", ", items) + " }"; //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
+	}
+
+	private static String describeVerificationType(IVerificationTypeInfo info) {
+		return switch (info.getTag()) {
+			case IVerificationTypeInfo.ITEM_TOP -> "top"; //$NON-NLS-1$
+			case IVerificationTypeInfo.ITEM_INTEGER -> "integer"; //$NON-NLS-1$
+			case IVerificationTypeInfo.ITEM_FLOAT -> "float"; //$NON-NLS-1$
+			case IVerificationTypeInfo.ITEM_DOUBLE -> "double"; //$NON-NLS-1$
+			case IVerificationTypeInfo.ITEM_LONG -> "long"; //$NON-NLS-1$
+			case IVerificationTypeInfo.ITEM_NULL -> "null"; //$NON-NLS-1$
+			case IVerificationTypeInfo.ITEM_UNINITIALIZED_THIS -> "uninitializedThis"; //$NON-NLS-1$
+			case IVerificationTypeInfo.ITEM_UNINITIALIZED -> "uninitialized(" + info.getOffset() + ")"; //$NON-NLS-1$ //$NON-NLS-2$
+			case IVerificationTypeInfo.ITEM_OBJECT -> '\'' + new String(info.getClassTypeName()) + '\'';
+			default -> "?" + info.getTag(); //$NON-NLS-1$
+		};
+	}
+
+	private static String describeFieldDescriptor(char[] descriptor) {
+		return switch (descriptor[0]) {
+			case 'Z', 'B', 'C', 'S', 'I' -> "integer"; //$NON-NLS-1$
+			case 'F' -> "float"; //$NON-NLS-1$
+			case 'J' -> "long"; //$NON-NLS-1$
+			case 'D' -> "double"; //$NON-NLS-1$
+			case 'L' -> '\'' + new String(descriptor, 1, descriptor.length - 2) + '\'';
+			default -> '\'' + new String(descriptor) + '\'';
+		};
 	}
 
 	private boolean isCompact(int mode) {

@@ -42,6 +42,11 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 	private final char[][] parameterNames;
 	private final boolean isStatic;
 	private int[] argumentSizes;
+	private java.util.Map<Integer, java.util.List<String>> frameDescriptions;
+	private java.util.Map<Integer, String> instructionComments;
+	private String pendingComment;
+	/** Marks where a trailing instruction comment starts; replaced by alignment padding afterwards. */
+	static final char COMMENT_MARKER = '\u0001';
 
 	public DefaultBytecodeVisitor(ICodeAttribute codeAttribute, char[][] parameterNames, char[] methodDescriptor, boolean isStatic, StringBuilder buffer, String lineSeparator, int tabNumber, int mode) {
 		ILocalVariableAttribute localVariableAttribute = codeAttribute.getLocalVariableAttribute();
@@ -79,7 +84,23 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 		this.buffer.append(OpcodeStringValues.BYTECODE_NAMES[IOpcodeMnemonics.AALOAD]);
 		writeNewLine();
 	}
+	void setFrameDescriptions(java.util.Map<Integer, java.util.List<String>> frameDescriptions) {
+		this.frameDescriptions = frameDescriptions;
+	}
+	void setInstructionComments(java.util.Map<Integer, String> instructionComments) {
+		this.instructionComments = instructionComments;
+	}
 	private void dumpPcNumber(int pc) {
+		if (this.frameDescriptions != null) {
+			java.util.List<String> lines = this.frameDescriptions.get(pc);
+			if (lines != null) {
+				for (String line : lines) {
+					writeTabs();
+					this.buffer.append(line);
+					writeNewLine();
+				}
+			}
+		}
 		writeTabs();
 		int digitForPC = 1;
 		if (pc != 0) {
@@ -89,7 +110,11 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 			this.buffer.append(' ');
 		}
 		this.buffer.append(pc);
+		if (this.instructionComments != null)
+			this.buffer.append(':');
 		this.buffer.append(Messages.disassembler_indentation);
+		if (this.instructionComments != null)
+			this.pendingComment = this.instructionComments.get(pc);
 	}
 
 	/**
@@ -2822,6 +2847,10 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 	}
 
 	private void writeNewLine() {
+		if (this.pendingComment != null) {
+			this.buffer.append(COMMENT_MARKER).append(this.pendingComment);
+			this.pendingComment = null;
+		}
 		this.buffer.append(this.lineSeparator);
 	}
 
