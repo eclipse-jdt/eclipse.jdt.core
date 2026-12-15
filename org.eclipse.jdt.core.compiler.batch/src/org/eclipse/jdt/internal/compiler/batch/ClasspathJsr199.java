@@ -63,12 +63,21 @@ public class ClasspathJsr199 extends ClasspathLocation {
 	private Set<JavaFileObject> initialJavaFileObjects;
 
 	public ClasspathJsr199(JavaFileManager file, JavaFileManager.Location location) {
+		this(file, location, null);
+	}
+	private ClasspathJsr199(JavaFileManager file, JavaFileManager.Location location, Set<JavaFileObject.Kind> fileTypes) {
 		super(null, null);
 		this.fileManager = file;
 		this.location = location;
-		this.fileTypes = location == StandardLocation.SOURCE_PATH
-				? Collections.singleton(JavaFileObject.Kind.SOURCE)
-				: Collections.singleton(JavaFileObject.Kind.CLASS);
+		this.fileTypes = fileTypes != null ? fileTypes
+				: location == StandardLocation.SOURCE_PATH
+						? Collections.singleton(JavaFileObject.Kind.SOURCE)
+						: Collections.singleton(JavaFileObject.Kind.CLASS);
+	}
+	public ClasspathJsr199(JavaFileManager file, JavaFileManager.Location location, Set<JavaFileObject> initialJavaFileObjects, Supplier<Parser> parserSupplier, Set<JavaFileObject.Kind> fileTypes) {
+		this(file, location, fileTypes);
+		this.initialJavaFileObjects = initialJavaFileObjects;
+		this.parserSupplier = parserSupplier;
 	}
 	public ClasspathJsr199(Classpath jrt, JavaFileManager file, JavaFileManager.Location location) {
 		this(file, location);
@@ -109,12 +118,24 @@ public class ClasspathJsr199 extends ClasspathLocation {
 		try {
 			int lastDot = qualifiedBinaryFileName.lastIndexOf('.');
 			String className = lastDot < 0 ? qualifiedBinaryFileName : qualifiedBinaryFileName.substring(0, lastDot);
-			JavaFileObject jfo = null;
-			try {
-				jfo = this.fileManager.getJavaFileForInput(this.location, className, this.fileTypes.iterator().next());
-			} catch (IOException e) {
-				// treat as if class file is missing
+			JavaFileObject classJfo = null;
+			JavaFileObject sourceJfo = null;
+			if (this.fileTypes.contains(JavaFileObject.Kind.CLASS)) {
+				try {
+					classJfo = this.fileManager.getJavaFileForInput(this.location, className, JavaFileObject.Kind.CLASS);
+				} catch (IOException e) {
+					// treat as if class file is missing
+				}
 			}
+			if (this.fileTypes.contains(JavaFileObject.Kind.SOURCE)) {
+				try {
+					sourceJfo = this.fileManager.getJavaFileForInput(this.location, className, JavaFileObject.Kind.SOURCE);
+				} catch (IOException e) {
+					// treat as if source file is missing
+				}
+			}
+			JavaFileObject jfo = sourceJfo != null && (classJfo == null || sourceJfo.getLastModified() > classJfo.getLastModified())
+					? sourceJfo : classJfo;
 
 			if (jfo == null)
 				return null; // most common case
@@ -188,6 +209,8 @@ public class ClasspathJsr199 extends ClasspathLocation {
 	public void initialize() throws IOException {
 		if (this.jrt != null) {
 			this.jrt.initialize();
+		} else if (this.module != null) {
+			return;
 		} else if (this.location instanceof LocationWrapper wrapper) {
 			for (Path locPath : wrapper.getPaths()) {
 				File file = locPath.toFile();
@@ -331,7 +354,7 @@ public class ClasspathJsr199 extends ClasspathLocation {
 		if (this.jrt != null)
 			return this.jrt.getModuleNames(limitModules);
 		if (this.module != null) {
-			return Collections.singletonList(String.valueOf(this.module.name()));
+			return getModuleNames(limitModules, m -> getModule(m.toCharArray()));
 		}
 		return Collections.emptyList();
 	}

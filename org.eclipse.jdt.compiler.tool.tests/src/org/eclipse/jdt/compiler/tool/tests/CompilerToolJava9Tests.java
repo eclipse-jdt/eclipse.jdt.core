@@ -39,6 +39,9 @@ import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.function.Consumer;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import java.util.stream.Stream;
 import javax.lang.model.SourceVersion;
 import javax.tools.Diagnostic;
 import javax.tools.FileObject;
@@ -1171,6 +1174,337 @@ public class CompilerToolJava9Tests extends TestCase {
 		);
 
 		assertTrue(task.call());
+	}
+
+	public void testPatchModuleOption() throws IOException {
+		if (this.isJREBelow9) return;
+		Path root = Paths.get(_tmpFolder);
+		Path mainOutput = compilePatchedModule(root);
+		Path tests = writePatchModuleTests(root);
+		checkPatchModuleCompilation(root, mainOutput, tests.toString(), tests);
+	}
+	public void testPatchModuleOptionRelativeLocation() throws IOException {
+		if (this.isJREBelow9) return;
+		Path root = Paths.get(_tmpFolder);
+		Path mainOutput = compilePatchedModule(root);
+		Path tests = writePatchModuleTests(root);
+		String relativeLocation;
+		try {
+			relativeLocation = Paths.get("").toRealPath().relativize(tests.toRealPath()).toString();
+		} catch (IllegalArgumentException e) {
+			return;
+		}
+		checkPatchModuleCompilation(root, mainOutput, relativeLocation, tests);
+	}
+	public void testPatchModuleOptionMavenValue() throws IOException {
+		if (this.isJREBelow9) return;
+		Path root = Paths.get(_tmpFolder);
+		Path mainOutput = compilePatchedModule(root);
+		Path tests = writePatchModuleTests(root);
+		checkPatchModuleCompilation(root, mainOutput, mainOutput + File.pathSeparator + tests + File.pathSeparator, tests);
+	}
+	public void testPatchModuleOptionSymbolicLink() throws IOException {
+		if (this.isJREBelow9) return;
+		Path root = Paths.get(_tmpFolder);
+		Path mainOutput = compilePatchedModule(root);
+		Path tests = writePatchModuleTests(root);
+		Path link = root.resolve("tests-link");
+		try {
+			Files.createSymbolicLink(link, tests);
+		} catch (IOException | UnsupportedOperationException e) {
+			return;
+		}
+		checkPatchModuleCompilation(root, mainOutput, link.toString(), tests);
+	}
+	public void testPatchModuleOptionInvalidValue() throws IOException {
+		if (this.isJREBelow9) return;
+		JavaCompiler compiler = this.compilers[1];
+		List<Diagnostic<? extends JavaFileObject>> diagnostics = new ArrayList<>();
+		try (StandardJavaFileManager manager = compiler.getStandardFileManager(null, Locale.getDefault(), Charset.defaultCharset())) {
+			compiler.getTask(null, manager, diagnostics::add, List.of("--patch-module", "demo.lib"), null, null);
+			fail("--patch-module demo.lib is accepted");
+		} catch (IllegalArgumentException e) {
+			assertEquals("invalid syntax for --patch-module: demo.lib", e.getMessage());
+			assertEquals(diagnostics.toString(), 1, diagnostics.size());
+		}
+	}
+	public void testSetLocationForModuleAgain() throws IOException {
+		if (this.isJREBelow9) return;
+		Path root = Paths.get(_tmpFolder);
+		Path a = root.resolve("a").resolve("p/A.java");
+		Path b = root.resolve("b").resolve("p/B.java");
+		writeFile(a, "package p;\nclass A {}\n");
+		writeFile(b, "package p;\nclass B {}\n");
+		for (int i = 0; i < 2; i++) {
+			try (StandardJavaFileManager manager = this.compilers[i].getStandardFileManager(null, Locale.getDefault(), Charset.defaultCharset())) {
+				manager.setLocationForModule(StandardLocation.MODULE_PATH, "m", List.of(root.resolve("a")));
+				manager.setLocationForModule(StandardLocation.MODULE_PATH, "m", List.of(root.resolve("b")));
+				assertNull(this.compilerNames[i], manager.getLocationForModule(StandardLocation.MODULE_PATH,
+						manager.getJavaFileObjects(a).iterator().next()));
+				Location location = manager.getLocationForModule(StandardLocation.MODULE_PATH, manager.getJavaFileObjects(b).iterator().next());
+				assertNotNull(this.compilerNames[i], location);
+				assertEquals(this.compilerNames[i], "m", manager.inferModuleName(location));
+			}
+		}
+	}
+	public void testPatchModuleOptionAccessCheck() throws IOException {
+		if (this.isJREBelow9) return;
+		Path root = Paths.get(_tmpFolder);
+		Path mainOutput = compilePatchedModule(root);
+		Path tests = writePatchModuleTests(root);
+		writeFile(tests.resolve("demo/other/OtherTest.java"),
+				"package demo.other;\n" +
+				"class OtherTest {\n" +
+				"	String s = new demo.lib.Greeter().greet(\"you\");\n" +
+				"}\n");
+		for (int i = 0; i < 2; i++) {
+			List<Diagnostic<? extends JavaFileObject>> diagnostics = new ArrayList<>();
+			boolean success = compilePatchModuleTests(this.compilers[i], FileManagerSetup.STANDARD, root.resolve("negative-bin" + i), mainOutput,
+					tests.toString(), tests, diagnostics);
+			assertFalse(this.compilerNames[i] + " should not compile: " + diagnostics, success);
+			List<Diagnostic<? extends JavaFileObject>> errors = diagnostics.stream().filter(d -> d.getKind() == Diagnostic.Kind.ERROR).toList();
+			assertEquals(this.compilerNames[i] + ": " + errors, 1, errors.size());
+			assertTrue(this.compilerNames[i] + ": " + errors, errors.get(0).getSource().getName().endsWith("OtherTest.java"));
+			assertTrue(this.compilerNames[i] + ": " + errors, errors.get(0).getMessage(Locale.ROOT).contains("greet(java.lang.String)"));
+		}
+	}
+	public void testPatchModuleClassDirectoryOption() throws IOException {
+		if (this.isJREBelow9) return;
+		Path root = Paths.get(_tmpFolder);
+		Path baseOutput = compilePatchedClasses(root);
+		Path overlay = root.resolve("overlay");
+		writeFile(overlay.resolve("module-info.java"),
+				"module demo.lib {\n" +
+				"	exports demo.lib;\n" +
+				"}\n");
+		writeFile(overlay.resolve("demo/lib/Overlay.java"),
+				"package demo.lib;\n" +
+				"class Overlay {\n" +
+				"	Base base = new Base();\n" +
+				"}\n");
+		List<File> files = List.of(overlay.resolve("module-info.java").toFile(), overlay.resolve("demo/lib/Overlay.java").toFile());
+		for (FileManagerSetup setup : FileManagerSetup.values()) {
+			Path output = root.resolve("overlay-bin-" + setup);
+			List<Diagnostic<? extends JavaFileObject>> diagnostics = new ArrayList<>();
+			List<String> options = List.of("-d", output.toString(), "--patch-module", "demo.lib=" + baseOutput);
+			boolean success = compileWithPatch(this.compilers[1], setup, options, files, diagnostics);
+			assertTrue(setup + " failed: " + diagnostics, success);
+			assertTrue("Missing module-info.class", Files.exists(output.resolve("module-info.class")));
+			assertTrue("Missing Overlay.class", Files.exists(output.resolve("demo/lib/Overlay.class")));
+		}
+	}
+	public void testPatchModuleClassDirectoryOnModulePathOption() throws IOException {
+		if (this.isJREBelow9) return;
+		Path root = Paths.get(_tmpFolder);
+		Path mainOutput = compilePatchedModule(root);
+		Path patchOutput = root.resolve("patch-bin");
+		writeFile(root.resolve("patch/demo/lib/Helper.java"),
+				"package demo.lib;\n" +
+				"public class Helper {\n" +
+				"	public String help() { return \"help\"; }\n" +
+				"}\n");
+		compilePlainClasses(root.resolve("patch/demo/lib/Helper.java"), patchOutput);
+		Path client = root.resolve("client");
+		writeFile(client.resolve("module-info.java"),
+				"module other {\n" +
+				"	requires demo.lib;\n" +
+				"}\n");
+		writeFile(client.resolve("test/Use.java"),
+				"package test;\n" +
+				"import demo.lib.Greeter;\n" +
+				"import demo.lib.Helper;\n" +
+				"class Use {\n" +
+				"	Greeter greeter;\n" +
+				"	Helper helper;\n" +
+				"}\n");
+		List<File> files = List.of(client.resolve("module-info.java").toFile(), client.resolve("test/Use.java").toFile());
+		for (FileManagerSetup setup : FileManagerSetup.values()) {
+			Path output = root.resolve("client-bin-" + setup);
+			List<Diagnostic<? extends JavaFileObject>> diagnostics = new ArrayList<>();
+			List<String> options = List.of("-d", output.toString(), "--module-path", mainOutput.toString(),
+					"--patch-module", "demo.lib=" + patchOutput);
+			boolean success = compileWithPatch(this.compilers[1], setup, options, files, diagnostics);
+			assertTrue(setup + " failed: " + diagnostics, success);
+			assertTrue("Missing Use.class", Files.exists(output.resolve("test/Use.class")));
+		}
+	}
+	public void testPatchModuleJarFileOption() throws IOException {
+		if (this.isJREBelow9) return;
+		Path root = Paths.get(_tmpFolder);
+		Path mainOutput = compilePatchedModule(root);
+		Path patchOutput = root.resolve("patch-bin");
+		writeFile(root.resolve("patch/demo/lib/Helper.java"),
+				"package demo.lib;\n" +
+				"public class Helper {\n" +
+				"	public String help() { return \"help\"; }\n" +
+				"}\n");
+		compilePlainClasses(root.resolve("patch/demo/lib/Helper.java"), patchOutput);
+		Path jarPath = root.resolve("patch.jar");
+		try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(jarPath));
+				Stream<Path> entries = Files.walk(patchOutput)) {
+			for (Path entry : entries.filter(Files::isRegularFile).toList()) {
+				jar.putNextEntry(new JarEntry(patchOutput.relativize(entry).toString().replace(File.separatorChar, '/')));
+				Files.copy(entry, jar);
+				jar.closeEntry();
+			}
+		}
+		Path client = root.resolve("client");
+		writeFile(client.resolve("module-info.java"),
+				"module other {\n" +
+				"	requires demo.lib;\n" +
+				"}\n");
+		writeFile(client.resolve("test/Use.java"),
+				"package test;\n" +
+				"import demo.lib.Greeter;\n" +
+				"import demo.lib.Helper;\n" +
+				"class Use {\n" +
+				"	Greeter greeter;\n" +
+				"	Helper helper;\n" +
+				"}\n");
+		List<File> files = List.of(client.resolve("module-info.java").toFile(), client.resolve("test/Use.java").toFile());
+		for (FileManagerSetup setup : FileManagerSetup.values()) {
+			Path output = root.resolve("client-jar-bin-" + setup);
+			List<Diagnostic<? extends JavaFileObject>> diagnostics = new ArrayList<>();
+			List<String> options = List.of("-d", output.toString(), "--module-path", mainOutput.toString(),
+					"--patch-module", "demo.lib=" + jarPath);
+			boolean success = compileWithPatch(this.compilers[1], setup, options, files, diagnostics);
+			assertTrue(setup + " failed: " + diagnostics, success);
+			assertTrue("Missing Use.class", Files.exists(output.resolve("test/Use.class")));
+		}
+	}
+	public void testPatchModuleSourceDirectoryOption() throws IOException {
+		if (this.isJREBelow9) return;
+		Path root = Paths.get(_tmpFolder);
+		Path mainOutput = compilePatchedModule(root);
+		Path patchSources = root.resolve("patchsrc");
+		writeFile(patchSources.resolve("demo/lib/Helper.java"),
+				"package demo.lib;\n" +
+				"public class Helper {\n" +
+				"	public String help() { return \"help\"; }\n" +
+				"}\n");
+		Path client = root.resolve("client");
+		writeFile(client.resolve("module-info.java"),
+				"module other {\n" +
+				"	requires demo.lib;\n" +
+				"}\n");
+		writeFile(client.resolve("test/Use.java"),
+				"package test;\n" +
+				"import demo.lib.Greeter;\n" +
+				"import demo.lib.Helper;\n" +
+				"class Use {\n" +
+				"	Greeter greeter;\n" +
+				"	Helper helper;\n" +
+				"}\n");
+		List<File> files = List.of(client.resolve("module-info.java").toFile(), client.resolve("test/Use.java").toFile());
+		for (FileManagerSetup setup : FileManagerSetup.values()) {
+			Path output = root.resolve("client-src-bin-" + setup);
+			List<Diagnostic<? extends JavaFileObject>> diagnostics = new ArrayList<>();
+			List<String> options = List.of("-d", output.toString(), "--module-path", mainOutput.toString(),
+					"--patch-module", "demo.lib=" + patchSources);
+			boolean success = compileWithPatch(this.compilers[1], setup, options, files, diagnostics);
+			assertTrue(setup + " failed: " + diagnostics, success);
+			assertTrue("Missing Use.class", Files.exists(output.resolve("test/Use.class")));
+		}
+	}
+	private Path compilePatchedClasses(Path root) throws IOException {
+		Path baseOutput = root.resolve("base-bin");
+		writeFile(root.resolve("base/demo/lib/Base.java"),
+				"package demo.lib;\n" +
+				"public class Base {}\n");
+		compilePlainClasses(root.resolve("base/demo/lib/Base.java"), baseOutput);
+		return baseOutput;
+	}
+	private void compilePlainClasses(Path source, Path output) throws IOException {
+		JavaCompiler compiler = this.compilers[0];
+		try (StandardJavaFileManager manager = compiler.getStandardFileManager(null, Locale.getDefault(), Charset.defaultCharset())) {
+			Iterable<? extends JavaFileObject> units = manager.getJavaFileObjectsFromFiles(List.of(source.toFile()));
+			assertTrue("Plain classes do not compile", compiler.getTask(null, manager, null, List.of("-d", output.toString()), null, units).call());
+		}
+	}
+	private boolean compileWithPatch(JavaCompiler compiler, FileManagerSetup setup, List<String> options,
+			List<File> files, List<Diagnostic<? extends JavaFileObject>> diagnostics) throws IOException {
+		JavaCompiler managerCompiler = setup == FileManagerSetup.JAVAC_STANDARD ? this.compilers[0] : compiler;
+		try (StandardJavaFileManager standardManager = managerCompiler.getStandardFileManager(null, Locale.getDefault(), Charset.defaultCharset())) {
+			JavaFileManager fileManager = setup == FileManagerSetup.FORWARDING ? getFileManager(standardManager) : standardManager;
+			return compiler.getTask(null, fileManager, diagnostics::add, options, null,
+					standardManager.getJavaFileObjectsFromFiles(files)).call();
+		}
+	}
+	private Path compilePatchedModule(Path root) throws IOException {
+		Path main = root.resolve("main");
+		writeFile(main.resolve("module-info.java"),
+				"module demo.lib {\n" +
+				"	exports demo.lib;\n" +
+				"}\n");
+		writeFile(main.resolve("demo/lib/Greeter.java"),
+				"package demo.lib;\n" +
+				"public class Greeter {\n" +
+				"	String greet(String name) { // package private\n" +
+				"		return \"Hello \" + name;\n" +
+				"	}\n" +
+				"}\n");
+		JavaCompiler compiler = this.compilers[0];
+		Path output = root.resolve("main-bin");
+		List<String> options = List.of("-d", output.toString());
+		try (StandardJavaFileManager manager = compiler.getStandardFileManager(null, Locale.getDefault(), Charset.defaultCharset())) {
+			Iterable<? extends JavaFileObject> units = manager.getJavaFileObjectsFromFiles(
+					List.of(main.resolve("module-info.java").toFile(), main.resolve("demo/lib/Greeter.java").toFile()));
+			assertTrue("The module does not compile", compiler.getTask(null, manager, null, options, null, units).call());
+		}
+		return output;
+	}
+	private Path writePatchModuleTests(Path root) throws IOException {
+		Path tests = root.resolve("tests");
+		writeFile(tests.resolve("demo/lib/GreeterTest.java"),
+				"package demo.lib;\n" +
+				"class GreeterTest {\n" +
+				"	String s = new Greeter().greet(\"you\");\n" +
+				"}\n");
+		writeFile(tests.resolve("demo/other/OtherTest.java"),
+				"package demo.other;\n" +
+				"import demo.lib.Greeter;\n" +
+				"class OtherTest {\n" +
+				"	Greeter greeter;\n" +
+				"}\n");
+		return tests;
+	}
+	private enum FileManagerSetup {
+		STANDARD, FORWARDING, JAVAC_STANDARD
+	}
+	private void checkPatchModuleCompilation(Path root, Path mainOutput, String patchLocation, Path tests) throws IOException {
+		checkPatchModuleCompilation(0, FileManagerSetup.STANDARD, root, mainOutput, patchLocation, tests);
+		for (FileManagerSetup setup : FileManagerSetup.values())
+			checkPatchModuleCompilation(1, setup, root, mainOutput, patchLocation, tests);
+	}
+	private void checkPatchModuleCompilation(int compilerIndex, FileManagerSetup setup, Path root, Path mainOutput, String patchLocation,
+			Path tests) throws IOException {
+		Path output = root.resolve("tests-bin-" + compilerIndex + "-" + setup);
+		List<Diagnostic<? extends JavaFileObject>> diagnostics = new ArrayList<>();
+		boolean success = compilePatchModuleTests(this.compilers[compilerIndex], setup, output, mainOutput, patchLocation, tests, diagnostics);
+		assertTrue(this.compilerNames[compilerIndex] + " with the file manager setup " + setup + " failed: " + diagnostics, success);
+		assertTrue("Missing GreeterTest.class", Files.exists(output.resolve("demo/lib/GreeterTest.class")));
+		assertTrue("Missing OtherTest.class", Files.exists(output.resolve("demo/other/OtherTest.class")));
+	}
+	private boolean compilePatchModuleTests(JavaCompiler compiler, FileManagerSetup setup, Path output, Path mainOutput,
+			String patchLocation, Path tests, List<Diagnostic<? extends JavaFileObject>> diagnostics) throws IOException {
+		List<File> files = new ArrayList<>();
+		try (var walk = Files.walk(tests)) {
+			walk.filter(f -> f.toString().endsWith(".java")).forEach(f -> files.add(f.toFile()));
+		}
+		Files.createDirectories(output);
+		List<String> options = List.of("-d", output.toString(), "--module-path", mainOutput.toString(),
+				"--patch-module", "demo.lib=" + patchLocation, "--add-reads", "demo.lib=ALL-UNNAMED");
+		JavaCompiler managerCompiler = setup == FileManagerSetup.JAVAC_STANDARD ? this.compilers[0] : compiler;
+		try (StandardJavaFileManager standardManager = managerCompiler.getStandardFileManager(null, Locale.getDefault(), Charset.defaultCharset())) {
+			JavaFileManager fileManager = setup == FileManagerSetup.FORWARDING ? getFileManager(standardManager) : standardManager;
+			CompilationTask task = compiler.getTask(null, fileManager, diagnostics::add, options, null,
+					standardManager.getJavaFileObjectsFromFiles(files));
+			return task.call();
+		}
+	}
+	private static void writeFile(Path file, String content) throws IOException {
+		Files.createDirectories(file.getParent());
+		Files.writeString(file, content);
 	}
 
 	/**

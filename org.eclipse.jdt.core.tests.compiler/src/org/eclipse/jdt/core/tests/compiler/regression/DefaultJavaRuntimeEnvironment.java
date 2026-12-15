@@ -15,6 +15,7 @@ package org.eclipse.jdt.core.tests.compiler.regression;
 
 import java.io.File;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map.Entry;
 import org.eclipse.jdt.core.tests.util.Util;
 import org.eclipse.jdt.internal.compiler.batch.FileSystem;
@@ -63,10 +64,15 @@ public class DefaultJavaRuntimeEnvironment extends FileSystem {
 		// see #getDefaultClassPaths()
 		Classpath outputFolder = this.classpaths[this.classpaths.length - 1];
 		// and remove the path from cached module locations:
-		for (Iterator<Entry<String, Classpath>> iterator = this.moduleLocations.entrySet().iterator(); iterator.hasNext();) {
-			Entry<String, Classpath> entry = iterator.next();
-			if (entry.getValue().equals(outputFolder))
-				iterator.remove();
+		for (Iterator<Entry<String, List<Classpath>>> iterator = this.moduleLocations.entrySet().iterator(); iterator.hasNext();) {
+			Entry<String, List<Classpath>> entry = iterator.next();
+			List<Classpath> locations = entry.getValue();
+			if (locations != null) {
+				locations.removeIf(outputFolder::equals);
+				if (!locations.isEmpty())
+					continue;
+			}
+			iterator.remove();
 		}
 		outputFolder.reset();
 	}
