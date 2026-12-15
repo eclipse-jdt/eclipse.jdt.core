@@ -1817,8 +1817,15 @@ public void markPotentiallyNonNullBit(LocalVariableBinding local) {
 
 @Override
 public UnconditionalFlowInfo mergedWith(UnconditionalFlowInfo otherInits) {
-	if (this == DEAD_END || otherInits == DEAD_END || (this.tagBits & UNREACHABLE_OR_DEAD) == 0 || (otherInits.tagBits & UNREACHABLE_OR_DEAD) == 0) {
-		if ((otherInits.tagBits & UNREACHABLE_OR_DEAD) != 0 && this != DEAD_END) {
+
+	if (this == DEAD_END)
+		return (UnconditionalFlowInfo) otherInits.copy();
+	if (otherInits == DEAD_END)
+		return this;
+
+	// neither is a DEAD_END hereafter
+	if ((this.tagBits & UNREACHABLE_OR_DEAD) == 0 || (otherInits.tagBits & UNREACHABLE_OR_DEAD) == 0) {
+		if ((otherInits.tagBits & UNREACHABLE_OR_DEAD) != 0) {
 			if (COVERAGE_TEST_FLAG) {
 				if(CoverageTestId == 28) {
 					throw new AssertionFailedException("COVERAGE 28"); //$NON-NLS-1$
