@@ -4306,4 +4306,169 @@ public void testIssue4328() {
 			true/*shouldFlushOutputDirectory*/,
 			customOptions);
 }
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3944
+// A method used as a method reference implements the functional interface method:
+// its unused parameters are ignored when OPTION_ReportUnusedParameterWhenImplementingAbstract is disabled
+public void testGH3944a() {
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedParameter, CompilerOptions.WARNING);
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedParameterWhenImplementingAbstract, CompilerOptions.DISABLED);
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"public class X {\n" +
+			"    interface I {\n" +
+			"        int apply(int p, int q);\n" +
+			"    }\n" +
+			"    static int impl(int unused, int used) {\n" +
+			"        return used;\n" +
+			"    }\n" +
+			"    static int call(I i) {\n" +
+			"        return i.apply(1, 2);\n" +
+			"    }\n" +
+			"    public static void main(String[] args) {\n" +
+			"        call(X::impl);\n" +
+			"    }\n" +
+			"}\n"
+		},
+		"",
+		null/*classLibraries*/,
+		true/*shouldFlushOutputDirectory*/,
+		customOptions);
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3944
+// The same method reference reports unused parameters when the option is enabled
+public void testGH3944b() {
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedParameter, CompilerOptions.WARNING);
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedParameterWhenImplementingAbstract, CompilerOptions.ENABLED);
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"public class X {\n" +
+			"    interface I {\n" +
+			"        int apply(int p, int q);\n" +
+			"    }\n" +
+			"    static int impl(int unused, int used) {\n" +
+			"        return used;\n" +
+			"    }\n" +
+			"    static int call(I i) {\n" +
+			"        return i.apply(1, 2);\n" +
+			"    }\n" +
+			"    public static void main(String[] args) {\n" +
+			"        call(X::impl);\n" +
+			"    }\n" +
+			"}\n"
+		},
+		"----------\n" +
+		"1. WARNING in X.java (at line 5)\n" +
+		"	static int impl(int unused, int used) {\n" +
+		"	                    ^^^^^^\n" +
+		"The value of the parameter unused is not used\n" +
+		"----------\n",
+		null/*classLibraries*/,
+		true/*shouldFlushOutputDirectory*/,
+		customOptions);
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3944
+// A method that is not used as a method reference still reports its unused parameter
+public void testGH3944c() {
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedParameter, CompilerOptions.WARNING);
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedParameterWhenImplementingAbstract, CompilerOptions.DISABLED);
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"public class X {\n" +
+			"    interface I {\n" +
+			"        int apply(int p, int q);\n" +
+			"    }\n" +
+			"    static int impl(int unused, int used) {\n" +
+			"        return used;\n" +
+			"    }\n" +
+			"    static int other(int unused) {\n" +
+			"        return 0;\n" +
+			"    }\n" +
+			"    static int call(I i) {\n" +
+			"        return i.apply(1, 2);\n" +
+			"    }\n" +
+			"    public static void main(String[] args) {\n" +
+			"        call(X::impl);\n" +
+			"    }\n" +
+			"}\n"
+		},
+		"----------\n" +
+		"1. WARNING in X.java (at line 8)\n" +
+		"	static int other(int unused) {\n" +
+		"	                     ^^^^^^\n" +
+		"The value of the parameter unused is not used\n" +
+		"----------\n",
+		null/*classLibraries*/,
+		true/*shouldFlushOutputDirectory*/,
+		customOptions);
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3944
+// A parameter only read through an increment is ignored for a method used as a method reference
+public void testGH3944d() {
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedParameter, CompilerOptions.WARNING);
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedParameterWhenImplementingAbstract, CompilerOptions.DISABLED);
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"public class X {\n" +
+			"    interface I {\n" +
+			"        int apply(int p);\n" +
+			"    }\n" +
+			"    static int impl(int unused) {\n" +
+			"        unused++;\n" +
+			"        return 0;\n" +
+			"    }\n" +
+			"    static int call(I i) {\n" +
+			"        return i.apply(1);\n" +
+			"    }\n" +
+			"    public static void main(String[] args) {\n" +
+			"        call(X::impl);\n" +
+			"    }\n" +
+			"}\n"
+		},
+		"",
+		null/*classLibraries*/,
+		true/*shouldFlushOutputDirectory*/,
+		customOptions);
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3944
+// Generic and instance method references are treated like implementing methods too
+public void testGH3944e() {
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedParameter, CompilerOptions.WARNING);
+	customOptions.put(CompilerOptions.OPTION_ReportUnusedParameterWhenImplementingAbstract, CompilerOptions.DISABLED);
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"public class X {\n" +
+			"    interface I {\n" +
+			"        int apply(String s);\n" +
+			"    }\n" +
+			"    static <T> int impl(T unused) {\n" +
+			"        return 0;\n" +
+			"    }\n" +
+			"    int inst(String unused) {\n" +
+			"        return 0;\n" +
+			"    }\n" +
+			"    static int call(I i) {\n" +
+			"        return i.apply(\"\");\n" +
+			"    }\n" +
+			"    public static void main(String[] args) {\n" +
+			"        call(X::impl);\n" +
+			"        call(new X()::inst);\n" +
+			"    }\n" +
+			"}\n"
+		},
+		"",
+		null/*classLibraries*/,
+		true/*shouldFlushOutputDirectory*/,
+		customOptions);
+}
 }

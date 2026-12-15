@@ -652,6 +652,8 @@ public class ReferenceExpression extends FunctionalExpression implements IPolyEx
 
 			if (!lhsType.isRawType()) // RawType::m and RawType::new are not exact method references
 	    		this.binding = this.exactMethodBinding = isMethodReference() ? scope.getExactMethod(lhsType, this.selector, this) : scope.getExactConstructor(lhsType, this);
+			if (isMethodReference() && this.exactMethodBinding != null && this.exactMethodBinding.isValidBinding())
+				this.exactMethodBinding.original().tagBits |= ExtendedTagBits.IsUsedAsMethodReference;
 
     		if (isConstructorReference() && !lhsType.canBeInstantiated()) {
     			scope.problemReporter().cannotInstantiate(this.lhs, lhsType);
@@ -832,6 +834,8 @@ public class ReferenceExpression extends FunctionalExpression implements IPolyEx
         	scope.problemReporter().danglingReference(this, this.receiverType, visibleName, descriptorParameters);
 			return this.resolvedType = null;
         }
+        if (isMethodReference && this.binding.isValidBinding())
+        	this.binding.original().tagBits |= ExtendedTagBits.IsUsedAsMethodReference;
 
         // See https://bugs.eclipse.org/bugs/show_bug.cgi?id=382350#c2, I.super::abstractMethod will be handled there.
 
