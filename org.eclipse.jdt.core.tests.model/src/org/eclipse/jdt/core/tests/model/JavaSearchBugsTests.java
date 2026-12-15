@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2024 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -15595,6 +15595,226 @@ public void testModuleConflictGh723() throws Exception {
 	} finally {
 		deleteProject(projectName);
 		deleteProject(modularProjectName);
+	}
+}
+
+/**
+ * A library calls a method on a field whose type has a type argument that is missing from the
+ * class path. The call has no binding, but the static type of the receiver is known and is not
+ * related to the searched type, so the call must not be reported as a potential match.
+ * Calls on a receiver whose own type or super type is missing are not reported either, because
+ * the names of the missing types are not in the hierarchy of the searched type.
+ */
+public void testMethodReferenceWithMissingTypeArgumentInLibrary() throws Exception {
+	searchGetterReferencesFromLibraryWithMissingType("MissingTypeArgumentProject", "public interface Getter", "",
+			"src/p/Main.java Object p.Main.run(Getter) [get()] EXACT_MATCH");
+}
+
+/**
+ * The super interface of the searched type is missing from the class path and can declare the
+ * method. A call on a receiver of that missing type stays a potential match. Calls on other missing
+ * types are not reported.
+ */
+public void testMethodReferenceWithMissingReceiverTypeAndMissingSupertype() throws Exception {
+	searchGetterReferencesFromLibraryWithMissingType("MissingReceiverTypeMissingSupertypeProject",
+			"public interface Getter extends missing.Base", "",
+			"src/p/Main.java Object p.Main.run(Getter) [get()] EXACT_MATCH\n" +
+			"lib.jar java.lang.Object lib.User.viaMissingBase() POTENTIAL_MATCH");
+}
+
+/**
+ * As above, but the searched type is a class that has no explicit super class.
+ */
+public void testMethodReferenceWithMissingReceiverTypeAndMissingSuperinterfaceOfClass() throws Exception {
+	searchGetterReferencesFromLibraryWithMissingType("MissingReceiverTypeMissingSuperinterfaceProject",
+			"public static abstract class Getter implements missing.Base", "",
+			"src/p/Main.java Object p.Main.run(Getter) [get()] EXACT_MATCH\n" +
+			"lib.jar java.lang.Object lib.User.viaMissingBase() POTENTIAL_MATCH");
+}
+
+/**
+ * The searched method name is a pattern, so there is no focus method and the hierarchy of the
+ * declaring type is not known. A call of an inherited method on a super type of the searched type
+ * has no binding, because a type argument is missing. The call stays a potential match, and so do
+ * the calls on missing types.
+ */
+public void testMethodReferenceWithNamePatternAndMissingTypeArgument() throws Exception {
+	searchGetterReferencesFromLibraryWithMissingType("NamePatternMissingTypeArgumentProject", "interface Getter",
+			"	public static class Child extends lib.Box<Object> {\n" +
+			"	}\n",
+			"p.Main.Child.g*",
+			"lib.jar java.lang.Object lib.User.viaBox() POTENTIAL_MATCH\n" +
+			"lib.jar java.lang.Object lib.User.viaMissingType() POTENTIAL_MATCH\n" +
+			"lib.jar java.lang.Object lib.User.viaMissingSupertype() POTENTIAL_MATCH\n" +
+			"lib.jar java.lang.Object lib.User.viaMissingBase() POTENTIAL_MATCH");
+}
+
+/**
+ * The searched type is in a jar without source, and its super interface is a nested type that is
+ * missing from the class path. A call on a receiver of that missing type stays a potential match.
+ * Calls on other missing types are not reported.
+ */
+public void testMethodReferenceWithMissingNestedSupertypeOfBinaryType() throws Exception {
+	String projectName = "MissingNestedSupertypeOfBinaryTypeProject";
+	try {
+		IJavaProject project = createJavaProject(projectName, new String[] {"src"}, new String[] {"JCL18_LIB"}, "bin", "1.8");
+		String projectLocation = project.getProject().getLocation().toOSString();
+		String[] jcl = getJCLLibrary("1.8");
+		String goneJar = projectLocation + File.separator + "gone.jar";
+		Util.createJar(new String[] {
+				"missing/Outer.java",
+				"package missing;\n" +
+				"public class Outer {\n" +
+				"	public interface Base {\n" +
+				"		Object get();\n" +
+				"	}\n" +
+				"}\n",
+				"missing/Gone.java",
+				"package missing;\n" +
+				"public class Gone {\n" +
+				"	public Object get() {\n" +
+				"		return null;\n" +
+				"	}\n" +
+				"}\n" },
+				null, goneJar, jcl, "1.8");
+		String[] classpath = new String[jcl.length + 1];
+		System.arraycopy(jcl, 0, classpath, 0, jcl.length);
+		classpath[jcl.length] = goneJar;
+		// api.jar and lib.jar are compiled against gone.jar, but gone.jar is not on the class path of the project
+		Util.createJar(new String[] {
+				"p/Api.java",
+				"package p;\n" +
+				"public interface Api extends missing.Outer.Base {\n" +
+				"	Object get();\n" +
+				"}\n" },
+				null, projectLocation + File.separator + "api.jar", classpath, "1.8");
+		String[] librarySources = new String[] {
+				"lib/User.java",
+				"package lib;\n" +
+				"public class User {\n" +
+				"	private missing.Outer.Base base;\n" +
+				"	private missing.Gone gone;\n" +
+				"	public Object viaNestedBase() {\n" +
+				"		return this.base.get();\n" +
+				"	}\n" +
+				"	public Object viaMissingType() {\n" +
+				"		return this.gone.get();\n" +
+				"	}\n" +
+				"}\n" };
+		Util.createJar(librarySources, null, projectLocation + File.separator + "lib.jar", classpath, "1.8");
+		Util.createSourceZip(librarySources, projectLocation + File.separator + "lib.src.zip");
+		project.getProject().refreshLocal(IResource.DEPTH_INFINITE, null);
+		addLibraryEntry(project, new Path("/" + projectName + "/api.jar"), null, null, null, null, false);
+		addLibraryEntry(project, new Path("/" + projectName + "/lib.jar"), new Path("/" + projectName + "/lib.src.zip"),
+				null, null, null, false);
+		waitUntilIndexesReady();
+
+		IMethod method = project.findType("p.Api").getMethod("get", new String[0]);
+		search(method, REFERENCES, EXACT_RULE, SearchEngine.createWorkspaceScope(), this.resultCollector);
+		assertSearchResults("lib.jar java.lang.Object lib.User.viaNestedBase() POTENTIAL_MATCH");
+	} finally {
+		deleteProject(projectName);
+	}
+}
+
+private void searchGetterReferencesFromLibraryWithMissingType(String projectName, String getterDeclaration,
+		String otherMembers, String expected) throws Exception {
+	searchGetterReferencesFromLibraryWithMissingType(projectName, getterDeclaration, otherMembers, null, expected);
+}
+
+/*
+ * Searches references of Main.Getter.get(), or of the methods that the given pattern names, in a
+ * library with attached source that was compiled against a jar that is missing from the class path.
+ */
+private void searchGetterReferencesFromLibraryWithMissingType(String projectName, String getterDeclaration,
+		String otherMembers, String pattern, String expected) throws Exception {
+	try {
+		IJavaProject project = createJavaProject(projectName, new String[] {"src"}, new String[] {"JCL18_LIB"}, "bin", "1.8");
+		createFolder("/" + projectName + "/src/p");
+		createFile("/" + projectName + "/src/p/Main.java",
+				"package p;\n" +
+				"public class Main {\n" +
+				"	" + getterDeclaration + " {\n" +
+				"		abstract Object get();\n" +
+				"	}\n" +
+				otherMembers +
+				"	Object run(Getter getter) {\n" +
+				"		return getter.get();\n" +
+				"	}\n" +
+				"}\n");
+
+		String projectLocation = project.getProject().getLocation().toOSString();
+		String[] jcl = getJCLLibrary("1.8");
+		String goneJar = projectLocation + File.separator + "gone.jar";
+		Util.createJar(new String[] {
+				"missing/Gone.java",
+				"package missing;\n" +
+				"public class Gone {\n" +
+				"	public Object get() {\n" +
+				"		return null;\n" +
+				"	}\n" +
+				"}\n",
+				"missing/Base.java",
+				"package missing;\n" +
+				"public interface Base {\n" +
+				"	Object get();\n" +
+				"}\n" },
+				null, goneJar, jcl, "1.8");
+
+		String[] librarySources = new String[] {
+				"lib/Box.java",
+				"package lib;\n" +
+				"public class Box<T> {\n" +
+				"	public T get() {\n" +
+				"		return null;\n" +
+				"	}\n" +
+				"}\n",
+				"lib/Sub.java",
+				"package lib;\n" +
+				"public class Sub extends missing.Gone {\n" +
+				"}\n",
+				"lib/User.java",
+				"package lib;\n" +
+				"import missing.Gone;\n" +
+				"public class User {\n" +
+				"	private final Box<Gone> box = new Box<Gone>();\n" +
+				"	private Gone gone;\n" +
+				"	private Sub sub;\n" +
+				"	private missing.Base base;\n" +
+				"	public Object viaBox() {\n" +
+				"		return this.box.get();\n" +
+				"	}\n" +
+				"	public Object viaMissingType() {\n" +
+				"		return this.gone.get();\n" +
+				"	}\n" +
+				"	public Object viaMissingSupertype() {\n" +
+				"		return this.sub.get();\n" +
+				"	}\n" +
+				"	public Object viaMissingBase() {\n" +
+				"		return this.base.get();\n" +
+				"	}\n" +
+				"}\n" };
+		String[] libraryClasspath = new String[jcl.length + 1];
+		System.arraycopy(jcl, 0, libraryClasspath, 0, jcl.length);
+		libraryClasspath[jcl.length] = goneJar;
+		// gone.jar is used to compile lib.jar, but it is not on the class path of the project
+		Util.createJar(librarySources, null, projectLocation + File.separator + "lib.jar", libraryClasspath, "1.8");
+		Util.createSourceZip(librarySources, projectLocation + File.separator + "lib.src.zip");
+		project.getProject().refreshLocal(IResource.DEPTH_INFINITE, null);
+		addLibraryEntry(project, new Path("/" + projectName + "/lib.jar"), new Path("/" + projectName + "/lib.src.zip"),
+				null, null, null, false);
+		waitUntilIndexesReady();
+
+		if (pattern == null) {
+			IMethod method = project.findType("p.Main").getType("Getter").getMethod("get", new String[0]);
+			search(method, REFERENCES, EXACT_RULE, SearchEngine.createWorkspaceScope(), this.resultCollector);
+		} else {
+			search(pattern, METHOD, REFERENCES, SearchPattern.R_PATTERN_MATCH | SearchPattern.R_CASE_SENSITIVE,
+					SearchEngine.createWorkspaceScope(), this.resultCollector);
+		}
+		assertSearchResults(expected);
+	} finally {
+		deleteProject(projectName);
 	}
 }
 
