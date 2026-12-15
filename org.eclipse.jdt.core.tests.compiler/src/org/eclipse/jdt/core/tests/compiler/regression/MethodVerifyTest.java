@@ -13748,4 +13748,303 @@ public void testIssue5389() throws Exception {
 		fail("MyMap should not declare a synthetic bridge method for reversed()");
 	}
 }
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5582
+// No error for conflicting methods in the bounds of a type variable
+public void testIssue5582() {
+	this.runNegativeTest(
+		new String[] {
+			"Test.java",
+			"""
+			interface I { void m(); }
+			interface J { default void m() {} }
+			class U1 {
+				<T extends I & J> void f(T t) { t.m(); }
+			}
+
+			class U2<T extends I & J> {
+				 void f(T t) { t.m(); }
+			}
+
+			interface A { default void n() {} }
+			interface B { default void n() {} }
+			class V1 {
+				<T extends A & B> void g(T t) { t.n(); }
+			}
+
+			class V2<T extends A & B> {
+				 void g(T t) { t.n(); }
+			}
+
+			interface C { int p(); }
+			interface D { long p(); }
+			class W1 {
+				<T extends C & D> void h(T t) { t.p(); }
+			}
+
+			class W2<T extends C & D> {
+				 void h(T t) { t.p(); }
+			}
+			"""
+		},
+		"----------\n" +
+		"1. ERROR in Test.java (at line 4)\n" +
+		"	<T extends I & J> void f(T t) { t.m(); }\n" +
+		"	 ^\n" +
+		"The default method m() inherited from J conflicts with another method inherited from I\n" +
+		"----------\n" +
+		"2. ERROR in Test.java (at line 7)\n" +
+		"	class U2<T extends I & J> {\n" +
+		"	         ^\n" +
+		"The default method m() inherited from J conflicts with another method inherited from I\n" +
+		"----------\n" +
+		"3. ERROR in Test.java (at line 14)\n" +
+		"	<T extends A & B> void g(T t) { t.n(); }\n" +
+		"	 ^\n" +
+		"The default method n() inherited from B conflicts with another method inherited from A\n" +
+		"----------\n" +
+		"4. ERROR in Test.java (at line 17)\n" +
+		"	class V2<T extends A & B> {\n" +
+		"	         ^\n" +
+		"The default method n() inherited from B conflicts with another method inherited from A\n" +
+		"----------\n" +
+		"5. ERROR in Test.java (at line 24)\n" +
+		"	<T extends C & D> void h(T t) { t.p(); }\n" +
+		"	 ^\n" +
+		"The return types are incompatible for the inherited methods C.p(), D.p()\n" +
+		"----------\n" +
+		"6. ERROR in Test.java (at line 27)\n" +
+		"	class W2<T extends C & D> {\n" +
+		"	         ^\n" +
+		"The return types are incompatible for the inherited methods C.p(), D.p()\n" +
+		"----------\n"
+	);
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5582
+// No error for conflicting methods in the bounds of a type variable
+public void testIssue5582_2() {
+	this.runNegativeTest(
+		new String[] {
+			"Test.java",
+			"""
+			interface I<X> {
+				void m(X x);
+			}
+
+			interface J {
+				default void m(String s) {
+				}
+			}
+
+			class U1 {
+				<T extends J & I<String>> void f(T t) {
+					t.m("");
+				}
+			}
+
+			class U2<T extends J & I<String>> {
+				void f(T t) {
+					t.m("");
+				}
+			}
+			"""
+		},
+		"----------\n" +
+		"1. ERROR in Test.java (at line 11)\n" +
+		"	<T extends J & I<String>> void f(T t) {\n" +
+		"	 ^\n" +
+		"The default method m(String) inherited from J conflicts with another method inherited from I<String>\n" +
+		"----------\n" +
+		"2. ERROR in Test.java (at line 16)\n" +
+		"	class U2<T extends J & I<String>> {\n" +
+		"	         ^\n" +
+		"The default method m(String) inherited from J conflicts with another method inherited from I<String>\n" +
+		"----------\n"
+	);
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5582
+// Concrete class method in a bound wins over an interface default method (JLS 8.4.8): no conflict
+public void testIssue5582_concreteClassBound() {
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			class C { public void m() { System.out.print("C.m"); } }
+			interface J { default void m() { System.out.print("J.m"); } }
+
+			class U1 {
+				<T extends C & J> void f(T t) { t.m(); }
+			}
+
+			class U2<T extends C & J> {
+				void f(T t) { t.m(); }
+			}
+
+			class Impl extends C implements J {}
+
+			public class X {
+				public static void main(String[] args) {
+					new U1().f(new Impl());
+					new U2<Impl>().f(new Impl());
+				}
+			}
+			"""
+		},
+		"C.mC.m");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5582
+// Abstract class method in a bound beats the default method (JLS 8.4.8.4): no conflict
+public void testIssue5582_abstractClassBound() {
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			abstract class C { public abstract void m(); }
+			interface J { default void m() {} }
+
+			class U1 {
+				<T extends C & J> void f(T t) { t.m(); }
+			}
+
+			class U2<T extends C & J> {
+				void f(T t) { t.m(); }
+			}
+
+			public class X {
+				public static void main(String[] args) {
+					System.out.print("OK");
+				}
+			}
+			"""
+		},
+		"OK");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5582
+// Default/abstract conflict with incompatible return types: both surface.
+public void testIssue5582_conflictAndReturnType() {
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"""
+			interface I { long q(); }
+			interface J { default int q() { return 0; } }
+			class U1 {
+				<T extends I & J> void f(T t) {}
+			}
+			class U2<T extends I & J> {}
+			public class X {}
+			"""
+		},
+		"----------\n" +
+		"1. ERROR in X.java (at line 4)\n" +
+		"	<T extends I & J> void f(T t) {}\n" +
+		"	 ^\n" +
+		"The default method q() inherited from J conflicts with another method inherited from I\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 4)\n" +
+		"	<T extends I & J> void f(T t) {}\n" +
+		"	 ^\n" +
+		"The return types are incompatible for the inherited methods I.q(), J.q()\n" +
+		"----------\n" +
+		"3. ERROR in X.java (at line 6)\n" +
+		"	class U2<T extends I & J> {}\n" +
+		"	         ^\n" +
+		"The default method q() inherited from J conflicts with another method inherited from I\n" +
+		"----------\n" +
+		"4. ERROR in X.java (at line 6)\n" +
+		"	class U2<T extends I & J> {}\n" +
+		"	         ^\n" +
+		"The return types are incompatible for the inherited methods I.q(), J.q()\n" +
+		"----------\n");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5582
+// Type parameters of generic constructors are checked too
+public void testIssue5582_genericConstructor() {
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"""
+			interface I { void m(); }
+			interface J { default void m() {} }
+			public class X {
+				<T extends I & J> X(T t) {}
+			}
+			"""
+		},
+		"----------\n" +
+		"1. ERROR in X.java (at line 4)\n" +
+		"	<T extends I & J> X(T t) {}\n" +
+		"	 ^\n" +
+		"The default method m() inherited from J conflicts with another method inherited from I\n" +
+		"----------\n");
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5582
+// The conflict must be reported irrespective of the order of the bounds and of which of the two
+// override-equivalent methods (JLS 8.4.2) is the generic one.
+public void testIssue5582_boundOrder() {
+	this.runNegativeTest(
+		new String[] {
+			"Test.java",
+			"""
+			interface I { <S> void m(S s); }
+			interface J { default void m(Object o) {} }
+
+			class A1<T extends J & I> {}
+			class A2<T extends I & J> {}
+			class B1 { <T extends J & I> void f(T t) {} }
+			class B2 { <T extends I & J> void f(T t) {} }
+
+			interface K { void n(Object o); }
+			interface L { default <S> void n(S s) {} }
+
+			class C1<T extends K & L> {}
+			class C2<T extends L & K> {}
+			class D1 { <T extends K & L> void f(T t) {} }
+			class D2 { <T extends L & K> void f(T t) {} }
+			"""
+		},
+		"----------\n" +
+		"1. ERROR in Test.java (at line 4)\n" +
+		"	class A1<T extends J & I> {}\n" +
+		"	         ^\n" +
+		"The default method m(Object) inherited from J conflicts with another method inherited from I\n" +
+		"----------\n" +
+		"2. ERROR in Test.java (at line 5)\n" +
+		"	class A2<T extends I & J> {}\n" +
+		"	         ^\n" +
+		"The default method m(Object) inherited from J conflicts with another method inherited from I\n" +
+		"----------\n" +
+		"3. ERROR in Test.java (at line 6)\n" +
+		"	class B1 { <T extends J & I> void f(T t) {} }\n" +
+		"	            ^\n" +
+		"The default method m(Object) inherited from J conflicts with another method inherited from I\n" +
+		"----------\n" +
+		"4. ERROR in Test.java (at line 7)\n" +
+		"	class B2 { <T extends I & J> void f(T t) {} }\n" +
+		"	            ^\n" +
+		"The default method m(Object) inherited from J conflicts with another method inherited from I\n" +
+		"----------\n" +
+		"5. ERROR in Test.java (at line 12)\n" +
+		"	class C1<T extends K & L> {}\n" +
+		"	         ^\n" +
+		"The default method n(S) inherited from L conflicts with another method inherited from K\n" +
+		"----------\n" +
+		"6. ERROR in Test.java (at line 13)\n" +
+		"	class C2<T extends L & K> {}\n" +
+		"	         ^\n" +
+		"The default method n(S) inherited from L conflicts with another method inherited from K\n" +
+		"----------\n" +
+		"7. ERROR in Test.java (at line 14)\n" +
+		"	class D1 { <T extends K & L> void f(T t) {} }\n" +
+		"	            ^\n" +
+		"The default method n(S) inherited from L conflicts with another method inherited from K\n" +
+		"----------\n" +
+		"8. ERROR in Test.java (at line 15)\n" +
+		"	class D2 { <T extends L & K> void f(T t) {} }\n" +
+		"	            ^\n" +
+		"The default method n(S) inherited from L conflicts with another method inherited from K\n" +
+		"----------\n");
+}
 }
