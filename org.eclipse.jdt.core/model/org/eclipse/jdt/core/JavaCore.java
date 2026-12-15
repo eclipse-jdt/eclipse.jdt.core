@@ -1705,6 +1705,35 @@ public final class JavaCore extends Plugin {
 	public static final String COMPILER_PB_UNLIKELY_EQUALS_ARGUMENT_TYPE = PLUGIN_ID + ".compiler.problem.unlikelyEqualsArgumentType"; //$NON-NLS-1$
 
 	/**
+	 * Compiler option ID: Reporting a reference comparison of wrapper objects or strings.
+	 * <p>
+	 * When enabled, the compiler will issue an error, a warning or an info when the operator <code>==</code> or
+	 * <code>!=</code> compares two references where the static type of at least one operand is a wrapper class
+	 * ({@link Boolean}, {@link Byte}, {@link Short}, {@link Character}, {@link Integer}, {@link Long},
+	 * {@link Float} or {@link Double}) or {@link Number}, or where both operands have static type {@link String}.
+	 * A type variable or wildcard capture is judged by its class bound, an intersection type by its components.
+	 * Such a comparison tests object identity, not the value, as in:</p>
+	 * <pre>
+	 * Long a = 1234L, b = 1234L;
+	 * boolean same = a == b; // compares references, not values
+	 * </pre>
+	 * <p>
+	 * No problem is reported when one operand is <code>null</code>, when one operand has a primitive type
+	 * (the wrapper is unboxed and the values are compared), or when both operands are constant strings
+	 * (which are interned).</p>
+	 * <p>
+	 * This problem can be suppressed using {@code @SuppressWarnings("reference-comparison")}.</p>
+	 * <dl>
+	 * <dt>Option id:</dt><dd><code>"org.eclipse.jdt.core.compiler.problem.dubiousReferenceComparison"</code></dd>
+	 * <dt>Possible values:</dt><dd><code>{ "error", "warning", "info", "ignore" }</code></dd>
+	 * <dt>Default:</dt><dd><code>"info"</code></dd>
+	 * </dl>
+	 * @since 3.49
+	 * @category CompilerOptionID
+	 */
+	public static final String COMPILER_PB_DUBIOUS_REFERENCE_COMPARISON = PLUGIN_ID + ".compiler.problem.dubiousReferenceComparison"; //$NON-NLS-1$
+
+	/**
 	 * Compiler option ID: Reporting when public API uses a non-API type.
 	 * <p>
 	 * This option is relevant only when compiling code in a named module (at compliance 9 or greater).
