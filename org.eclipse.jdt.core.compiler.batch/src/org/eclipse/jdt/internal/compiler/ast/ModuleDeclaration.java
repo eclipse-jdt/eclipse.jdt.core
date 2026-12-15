@@ -159,9 +159,7 @@ public class ModuleDeclaration extends ASTNode implements ReferenceContext {
 				}
 				if (ref.isTransitive())
 					requiredTransitiveModules.add(ref.resolvedBinding);
-				Collection<ModuleBinding> deps = ref.resolvedBinding.dependencyGraphCollector().get();
-				if (deps.contains(this.binding)) {
-					cuScope.problemReporter().cyclicModuleDependency(this.binding, ref.module);
+				if (checkCyclicRequires(ref, cuScope)) {
 					requiredModules.remove(ref.module.binding);
 				}
 			}
@@ -186,6 +184,32 @@ public class ModuleDeclaration extends ASTNode implements ReferenceContext {
 				}
 			}
 		}
+	}
+
+	/**
+	 * Report a cyclic dependency if the module required by {@code ref} (transitively) requires this module.
+	 * If the dependency graph contains a binary module whose requires are still being initialized (re-entrant
+	 * resolution), the check is deferred until they are known, and a cyclic requires edge found then is removed.
+	 * @return whether a cycle was found now
+	 */
+	private boolean checkCyclicRequires(RequiresStatement ref, CompilationUnitScope cuScope) {
+		ModuleBinding required = ref.resolvedBinding;
+		Collection<ModuleBinding> deps = required.dependencyGraphCollector().get();
+		if (deps.contains(this.binding)) {
+			cuScope.problemReporter().cyclicModuleDependency(this.binding, ref.module);
+			return true;
+		}
+		deps.add(required);
+		for (ModuleBinding dep : deps) {
+			if (dep.isInitializingRequires()) {
+				dep.deferDependencyCheck(() -> {
+					if (checkCyclicRequires(ref, cuScope))
+						this.binding.removeRequires(required);
+				});
+				break;
+			}
+		}
+		return false;
 	}
 
 	/** Resolve those module directives that relate to packages (exports, opens). */
