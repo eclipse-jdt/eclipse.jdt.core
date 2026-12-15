@@ -49,6 +49,7 @@ import static org.eclipse.jdt.internal.compiler.ast.ExpressionContext.INVOCATION
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -553,6 +554,7 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 									 UnconditionalFlowInfo.fakeInitializedFlowInfo(this.firstLocalLocal, this.scope.referenceType().maxFieldCount));
 			this.thrownExceptions = ehfc.extendedExceptions == null ? Set.of() : Set.copyOf(ehfc.extendedExceptions);
 		} catch (Exception e) {
+			this.thrownExceptions = Collections.emptySet();
 			// drop silently.
 		} finally {
 			compilerOptions.analyseResourceLeaks = oldAnalyseResources;
