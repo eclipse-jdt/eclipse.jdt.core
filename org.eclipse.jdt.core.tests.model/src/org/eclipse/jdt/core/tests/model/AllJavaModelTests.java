@@ -22,6 +22,7 @@ import junit.framework.TestSuite;
 import org.eclipse.jdt.core.tests.compiler.CharDeduplicationTest;
 import org.eclipse.jdt.core.tests.compiler.DeduplicationUtilTest;
 import org.eclipse.jdt.core.tests.compiler.IrritantSetTest;
+import org.eclipse.jdt.core.tests.compiler.WeakConcurrentCacheTest;
 import org.eclipse.jdt.core.tests.compiler.map.CharArrayMapperTest;
 import org.eclipse.jdt.core.tests.junit.extension.TestCase;
 import org.eclipse.jdt.core.tests.util.CleanupAfterSuiteTests;
@@ -270,6 +271,8 @@ private static Class[] getAllTestClasses() {
 		CharDeduplicationTest.class,
 
 		DeduplicationUtilTest.class,
+
+		WeakConcurrentCacheTest.class,
 
 		RecordsElementTests.class,
 

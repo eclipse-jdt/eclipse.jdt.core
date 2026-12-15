@@ -24,15 +24,16 @@ public final class DeduplicationUtil {
 	private DeduplicationUtil() {
 	}
 
-	private static final WeakHashSet<Object> objectCache = new WeakHashSet<>();
-	private static final WeakHashSet<String> stringSymbols = new WeakHashSet<>();
+	private static final WeakConcurrentCache<Object> OBJECT_CACHE = new WeakConcurrentCache<>(100);
+	private static final WeakConcurrentCache<String> STRING_SYMBOLS = new WeakConcurrentCache<>(500);
 	private static final WeakHashSetOfCharArray charArraySymbols = new WeakHashSetOfCharArray();
 
 	@SuppressWarnings("unchecked")
 	public static <T> T internObject(T obj) {
-		synchronized (objectCache) {
-			return (T) objectCache.add(obj);
+		if (obj == null) {
+			return null;
 		}
+		return (T) OBJECT_CACHE.get(obj);
 	}
 
 	public static char[] intern(char[] array) {
@@ -42,9 +43,7 @@ public final class DeduplicationUtil {
 	}
 
 	public static String toString(char[] array) {
-		synchronized (stringSymbols) {
-			return stringSymbols.add(new String(array));
-		}
+		return intern(new String(array));
 	}
 
 	/*
@@ -54,21 +53,17 @@ public final class DeduplicationUtil {
 		if (s == null) {
 			return null;
 		}
-		synchronized (stringSymbols) {
-			return stringSymbols.add(s);
-		}
+		return STRING_SYMBOLS.get(s);
 	}
 
 	public static String[] intern(String[] a) {
 		if (a.length == 0) {
 			return JavaElement.NO_STRINGS;
 		}
-		synchronized (stringSymbols) {
-			for (int j = 0; j < a.length; j++) {
-				a[j] = a[j] == null ? null : stringSymbols.add(a[j]);
-			}
-			return a;
+		for (int j = 0; j < a.length; j++) {
+			a[j] = intern(a[j]);
 		}
+		return a;
 	}
 
 	/** interns the elements and the list as whole **/
@@ -76,20 +71,15 @@ public final class DeduplicationUtil {
 		if (a.size() == 0) {
 			return List.of();
 		}
-		synchronized (objectCache) {
-			Object existing = objectCache.get(a);
-			if (existing instanceof List l) {
-				@SuppressWarnings("unchecked")
-				List<String> existingList = l;
-				return existingList;
-			}
+		if (OBJECT_CACHE.getIfPresent(a) instanceof List l) {
+			@SuppressWarnings("unchecked")
+			List<String> existingList = l;
+			return existingList;
 		}
 
-		ArrayList<String> result= new ArrayList<>(a.size());
-		synchronized (stringSymbols) {
-			for (String s:a) {
-				result.add(s == null ? null :stringSymbols.add(s));
-			}
+		List<String> result = new ArrayList<>(a.size());
+		for (String s : a) {
+			result.add(intern(s));
 		}
 		return internObject(List.copyOf(result));
 	}
