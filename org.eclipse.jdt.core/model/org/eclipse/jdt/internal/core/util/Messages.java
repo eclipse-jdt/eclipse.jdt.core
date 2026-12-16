@@ -362,7 +362,9 @@ public final class Messages extends NLS {
 	public static String disassembler_stackmapattributeheader;
 	public static String classfileformat_versiondetails;
 	public static String classfileformat_methoddescriptor;
+	public static String classfileformat_methoddescriptor_withoutindex;
 	public static String classfileformat_fieldddescriptor;
+	public static String classfileformat_fielddescriptor_withoutindex;
 	public static String classfileformat_stacksAndLocals;
 	public static String classfileformat_superflagisnotset;
 	public static String classfileformat_superflagisset;
@@ -372,8 +374,11 @@ public final class Messages extends NLS {
 
 	public static String classformat_classformatexception;
 	public static String classformat_anewarray;
+	public static String classformat_anewarray_withoutindex;
 	public static String classformat_checkcast;
+	public static String classformat_checkcast_withoutindex;
 	public static String classformat_instanceof;
+	public static String classformat_instanceof_withoutindex;
 	public static String classformat_ldc_w_class;
 	public static String classformat_ldc_w_methodtype;
 	public static String classformat_ldc_w_methodhandle;
@@ -384,17 +389,28 @@ public final class Messages extends NLS {
 	public static String classformat_ldc2_w_long;
 	public static String classformat_ldc2_w_double;
 	public static String classformat_multianewarray;
+	public static String classformat_multianewarray_withoutindex;
 	public static String classformat_new;
+	public static String classformat_new_withoutindex;
 	public static String classformat_iinc;
 	public static String classformat_invokespecial;
+	public static String classformat_invokespecial_withoutindex;
 	public static String classformat_invokeinterface;
+	public static String classformat_invokeinterface_withoutindex;
 	public static String classformat_invokestatic;
+	public static String classformat_invokestatic_withoutindex;
 	public static String classformat_invokevirtual;
+	public static String classformat_invokevirtual_withoutindex;
 	public static String classformat_invokedynamic;
+	public static String classformat_invokedynamic_withoutindex;
 	public static String classformat_getfield;
+	public static String classformat_getfield_withoutindex;
 	public static String classformat_getstatic;
+	public static String classformat_getstatic_withoutindex;
 	public static String classformat_putstatic;
+	public static String classformat_putstatic_withoutindex;
 	public static String classformat_putfield;
+	public static String classformat_putfield_withoutindex;
 	public static String classformat_newarray_boolean;
 	public static String classformat_newarray_char;
 	public static String classformat_newarray_float;
@@ -411,6 +427,7 @@ public final class Messages extends NLS {
 	public static String classfileformat_localvariabletableentry;
 	public static String classfileformat_versionUnknown;
 	public static String classfileformat_componentdescriptor;
+	public static String classfileformat_componentdescriptor_withoutindex;
 
 	public static String disassembler_frame_same_locals_1_stack_item_extended;
 	public static String disassembler_frame_chop;

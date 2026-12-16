@@ -184,8 +184,9 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 	@Override
 	public void _anewarray(int pc, int index, IConstantPoolEntry constantClass) {
 		dumpPcNumber(pc);
+		final String format = withoutConstantPoolIndexes() ? Messages.classformat_anewarray_withoutindex : Messages.classformat_anewarray;
 		this.buffer
-			.append(Messages.bind(Messages.classformat_anewarray, new String[] {
+			.append(Messages.bind(format, new String[] {
 				OpcodeStringValues.BYTECODE_NAMES[IOpcodeMnemonics.ANEWARRAY],
 				Integer.toString(index),
 				returnConstantClassName(constantClass)
@@ -414,8 +415,9 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 	@Override
 	public void _checkcast(int pc, int index, IConstantPoolEntry constantClass) {
 		dumpPcNumber(pc);
+		final String format = withoutConstantPoolIndexes() ? Messages.classformat_checkcast_withoutindex : Messages.classformat_checkcast;
 		this.buffer
-			.append(Messages.bind(Messages.classformat_checkcast, new String[] {
+			.append(Messages.bind(format, new String[] {
 				OpcodeStringValues.BYTECODE_NAMES[IOpcodeMnemonics.CHECKCAST],
 				Integer.toString(index),
 				returnConstantClassName(constantClass)
@@ -1079,7 +1081,12 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 	@Override
 	public void _getfield(int pc, int index, IConstantPoolEntry constantFieldref) {
 		dumpPcNumber(pc);
-		this.buffer.append(Messages.bind(Messages.classformat_getfield, new String[] {
+
+		final String format = withoutConstantPoolIndexes()
+						? Messages.classformat_getfield_withoutindex
+						: Messages.classformat_getfield;
+
+		this.buffer.append(Messages.bind(format, new String[] {
 			OpcodeStringValues.BYTECODE_NAMES[IOpcodeMnemonics.GETFIELD],
 			Integer.toString(index),
 			returnDeclaringClassName(constantFieldref),
@@ -1095,7 +1102,12 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 	@Override
 	public void _getstatic(int pc, int index, IConstantPoolEntry constantFieldref) {
 		dumpPcNumber(pc);
-		this.buffer.append(Messages.bind(Messages.classformat_getstatic, new String[] {
+
+		final String format = withoutConstantPoolIndexes()
+						? Messages.classformat_getstatic_withoutindex
+						: Messages.classformat_getstatic;
+
+		this.buffer.append(Messages.bind(format, new String[] {
 				OpcodeStringValues.BYTECODE_NAMES[IOpcodeMnemonics.GETSTATIC],
 				Integer.toString(index),
 				returnDeclaringClassName(constantFieldref),
@@ -1607,7 +1619,8 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 	@Override
 	public void _instanceof(int pc, int index, IConstantPoolEntry constantClass) {
 		dumpPcNumber(pc);
-		this.buffer.append(Messages.bind(Messages.classformat_instanceof, new String[] {
+		final String format = withoutConstantPoolIndexes() ? Messages.classformat_instanceof_withoutindex : Messages.classformat_instanceof;
+		this.buffer.append(Messages.bind(format, new String[] {
 			OpcodeStringValues.BYTECODE_NAMES[IOpcodeMnemonics.INSTANCEOF],
 			Integer.toString(index),
 			returnConstantClassName(constantClass)
@@ -1625,7 +1638,12 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 		IConstantPoolEntry descriptorEntry) {
 
 		dumpPcNumber(pc);
-		this.buffer.append(Messages.bind(Messages.classformat_invokedynamic, new String[] {
+
+		final String format = withoutConstantPoolIndexes()
+						? Messages.classformat_invokedynamic_withoutindex
+						: Messages.classformat_invokedynamic;
+
+		this.buffer.append(Messages.bind(format, new String[] {
 			OpcodeStringValues.BYTECODE_NAMES[IOpcodeMnemonics.INVOKEDYNAMIC],
 			Integer.toString(index),
 			Util.toString(
@@ -1647,8 +1665,13 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 		IConstantPoolEntry invokeDynamicEntry) {
 
 		dumpPcNumber(pc);
+
+		final String format = withoutConstantPoolIndexes()
+						? Messages.classformat_invokedynamic_withoutindex
+						: Messages.classformat_invokedynamic;
+
 		IConstantPoolEntry2 entry = (IConstantPoolEntry2) invokeDynamicEntry;
-		this.buffer.append(Messages.bind(Messages.classformat_invokedynamic,
+		this.buffer.append(Messages.bind(format,
 			new String[] {
 				OpcodeStringValues.BYTECODE_NAMES[IOpcodeMnemonics.INVOKEDYNAMIC],
 				Integer.toString(index),
@@ -1673,7 +1696,12 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 		IConstantPoolEntry constantInterfaceMethodref) {
 
 		dumpPcNumber(pc);
-		this.buffer.append(Messages.bind(Messages.classformat_invokeinterface, new String[] {
+
+		final String format = withoutConstantPoolIndexes()
+						? Messages.classformat_invokeinterface_withoutindex
+						: Messages.classformat_invokeinterface;
+
+		this.buffer.append(Messages.bind(format, new String[] {
 			OpcodeStringValues.BYTECODE_NAMES[IOpcodeMnemonics.INVOKEINTERFACE],
 			Integer.toString(index),
 			Integer.toString(nargs),
@@ -1694,7 +1722,8 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 	public void _invokespecial(int pc, int index, IConstantPoolEntry constantMethodref) {
 		dumpPcNumber(pc);
 		final String signature = returnMethodSignature(constantMethodref);
-		this.buffer.append(Messages.bind(Messages.classformat_invokespecial, new String[] {
+		final String format = withoutConstantPoolIndexes() ? Messages.classformat_invokespecial_withoutindex : Messages.classformat_invokespecial;
+		this.buffer.append(Messages.bind(format, new String[] {
 			OpcodeStringValues.BYTECODE_NAMES[IOpcodeMnemonics.INVOKESPECIAL],
 			Integer.toString(index),
 			signature
@@ -1708,7 +1737,8 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 	public void _invokestatic(int pc, int index, IConstantPoolEntry constantMethodref) {
 		dumpPcNumber(pc);
 		final String signature = returnMethodSignature(constantMethodref);
-		this.buffer.append(Messages.bind(Messages.classformat_invokestatic, new String[] {
+		final String format = withoutConstantPoolIndexes() ? Messages.classformat_invokestatic_withoutindex : Messages.classformat_invokestatic;
+		this.buffer.append(Messages.bind(format, new String[] {
 			OpcodeStringValues.BYTECODE_NAMES[IOpcodeMnemonics.INVOKESTATIC],
 			Integer.toString(index),
 			signature
@@ -1723,7 +1753,8 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 	public void _invokevirtual(int pc, int index, IConstantPoolEntry constantMethodref) {
 		dumpPcNumber(pc);
 		final String signature = returnMethodSignature(constantMethodref);
-		this.buffer.append(Messages.bind(Messages.classformat_invokevirtual,new String[] {
+		final String format = withoutConstantPoolIndexes() ?  Messages.classformat_invokevirtual_withoutindex : Messages.classformat_invokevirtual;
+		this.buffer.append(Messages.bind(format,new String[] {
 			OpcodeStringValues.BYTECODE_NAMES[IOpcodeMnemonics.INVOKEVIRTUAL],
 			Integer.toString(index),
 			signature
@@ -2454,7 +2485,8 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 		int dimensions,
 		IConstantPoolEntry constantClass) {
 		dumpPcNumber(pc);
-		this.buffer.append(Messages.bind(Messages.classformat_multianewarray, new String[] {
+		final String format = withoutConstantPoolIndexes() ? Messages.classformat_multianewarray_withoutindex : Messages.classformat_multianewarray;
+		this.buffer.append(Messages.bind(format, new String[] {
 			OpcodeStringValues.BYTECODE_NAMES[IOpcodeMnemonics.MULTIANEWARRAY],
 			Integer.toString(index),
 			returnConstantClassName(constantClass)
@@ -2468,7 +2500,8 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 	@Override
 	public void _new(int pc, int index, IConstantPoolEntry constantClass) {
 		dumpPcNumber(pc);
-		this.buffer.append(Messages.bind(Messages.classformat_new, new String[] {
+		final String format = withoutConstantPoolIndexes() ? Messages.classformat_new_withoutindex : Messages.classformat_new;
+		this.buffer.append(Messages.bind(format, new String[] {
 			OpcodeStringValues.BYTECODE_NAMES[IOpcodeMnemonics.NEW],
 			Integer.toString(index),
 			returnConstantClassName(constantClass)
@@ -2570,7 +2603,12 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 	@Override
 	public void _putfield(int pc, int index, IConstantPoolEntry constantFieldref) {
 		dumpPcNumber(pc);
-		this.buffer.append(Messages.bind(Messages.classformat_putfield, new String[] {
+
+		final String format = withoutConstantPoolIndexes()
+						? Messages.classformat_putfield_withoutindex
+						: Messages.classformat_putfield;
+
+		this.buffer.append(Messages.bind(format, new String[] {
 			OpcodeStringValues.BYTECODE_NAMES[IOpcodeMnemonics.PUTFIELD],
 			Integer.toString(index),
 			returnDeclaringClassName(constantFieldref),
@@ -2586,7 +2624,12 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 	@Override
 	public void _putstatic(int pc, int index, IConstantPoolEntry constantFieldref) {
 		dumpPcNumber(pc);
-		this.buffer.append(Messages.bind(Messages.classformat_putstatic, new String[] {
+
+		final String format = withoutConstantPoolIndexes()
+						? Messages.classformat_putstatic_withoutindex
+						: Messages.classformat_putstatic;
+
+		this.buffer.append(Messages.bind(format, new String[] {
 			OpcodeStringValues.BYTECODE_NAMES[IOpcodeMnemonics.PUTSTATIC],
 			Integer.toString(index),
 			returnDeclaringClassName(constantFieldref),
@@ -2774,6 +2817,10 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 
 	private boolean isCompact() {
 		return (this.mode & ClassFileBytesDisassembler.COMPACT) != 0;
+	}
+
+	private boolean withoutConstantPoolIndexes() {
+		return (this.mode & ClassFileBytesDisassembler.WITHOUT_CONSTANT_POOL_INDEXES) != 0;
 	}
 
 	private String returnConstantClassName(IConstantPoolEntry constantClass) {

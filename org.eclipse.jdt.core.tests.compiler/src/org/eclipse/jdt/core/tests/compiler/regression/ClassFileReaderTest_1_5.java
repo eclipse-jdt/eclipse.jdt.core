@@ -78,6 +78,116 @@ public class ClassFileReaderTest_1_5 extends AbstractRegressionTest {
 	}
 
 	/**
+	 * https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3916
+	 */
+	public void testDisassemblyWithoutConstantPoolIndexes() throws Exception {
+		String source =
+						"public class X {\n" +
+										"    int value;\n" +
+										"    public int add(int a, int b) {\n" +
+										"        return a + b;\n" +
+										"    }\n" +
+										"}";
+
+		compileAndDeploy(source, "", "X", false);
+
+		try {
+			File classFile = new File(EVAL_DIRECTORY, "X.class");
+			byte[] classFileBytes =
+							org.eclipse.jdt.internal.compiler.util.Util
+											.getFileByteContent(classFile);
+
+			ClassFileBytesDisassembler disassembler =
+							ToolFactory.createDefaultClassFileBytesDisassembler();
+
+			String indexed = disassembler.disassemble(
+							classFileBytes,
+							"\n",
+							ClassFileBytesDisassembler.DETAILED);
+
+			String indexFree = disassembler.disassemble(
+							classFileBytes,
+							"\n",
+							ClassFileBytesDisassembler.DETAILED
+											| ClassFileBytesDisassembler.WITHOUT_CONSTANT_POOL_INDEXES);
+
+			assertTrue(indexed.matches(
+							"(?s).*// Field descriptor #\\d+ I\n.*"));
+			assertTrue(indexed.matches(
+							"(?s).*// Method descriptor #\\d+ \\(II\\)I\n.*"));
+
+			assertTrue(indexFree.contains("// Field descriptor I\n"));
+			assertTrue(indexFree.contains("// Method descriptor (II)I\n"));
+
+			assertFalse(indexFree.contains("// Field descriptor #"));
+			assertFalse(indexFree.contains("// Method descriptor #"));
+
+			assertTrue(indexFree.contains("// Stack: 2, Locals: 3"));
+			assertTrue(indexFree.contains("iadd"));
+			assertTrue(indexFree.contains("ireturn"));
+		} finally {
+			removeTempClass("X");
+		}
+	}
+
+	/**
+	 * https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3916
+	 */
+	public void testFieldAccessWithoutConstantPoolIndexes() throws Exception {
+		String source =
+						"public class X {\n" +
+										"    int value;\n" +
+										"    static int shared;\n" +
+										"    public void set(int x) {\n" +
+										"        this.value = x;\n" +
+										"        shared = x;\n" +
+										"    }\n" +
+										"    public int get() {\n" +
+										"        return this.value + shared;\n" +
+										"    }\n" +
+										"}";
+
+		compileAndDeploy(source, "", "X", false);
+
+		try {
+			File classFile = new File(EVAL_DIRECTORY, "X.class");
+			byte[] classFileBytes =
+							org.eclipse.jdt.internal.compiler.util.Util
+											.getFileByteContent(classFile);
+
+			ClassFileBytesDisassembler disassembler =
+							ToolFactory.createDefaultClassFileBytesDisassembler();
+
+			String indexed = disassembler.disassemble(
+							classFileBytes,
+							"\n",
+							ClassFileBytesDisassembler.DETAILED);
+
+			String indexFree = disassembler.disassemble(
+							classFileBytes,
+							"\n",
+							ClassFileBytesDisassembler.DETAILED
+											| ClassFileBytesDisassembler.WITHOUT_CONSTANT_POOL_INDEXES);
+
+			assertTrue(indexed.matches("(?s).*putfield X\\.value : int \\[\\d+\\]\n.*"));
+			assertTrue(indexed.matches("(?s).*putstatic X\\.shared : int \\[\\d+\\]\n.*"));
+			assertTrue(indexed.matches("(?s).*getfield X\\.value : int \\[\\d+\\]\n.*"));
+			assertTrue(indexed.matches("(?s).*getstatic X\\.shared : int \\[\\d+\\]\n.*"));
+
+			assertTrue(indexFree.contains("putfield X.value : int\n"));
+			assertTrue(indexFree.contains("putstatic X.shared : int\n"));
+			assertTrue(indexFree.contains("getfield X.value : int\n"));
+			assertTrue(indexFree.contains("getstatic X.shared : int\n"));
+			assertFalse(indexFree.contains("putfield X.value : int ["));
+			assertFalse(indexFree.contains("putstatic X.shared : int ["));
+			assertFalse(indexFree.contains("getfield X.value : int ["));
+			assertFalse(indexFree.contains("getstatic X.shared : int ["));
+		} finally {
+			removeTempClass("X");
+		}
+	}
+
+	/**
 	 * https://bugs.eclipse.org/bugs/show_bug.cgi?id=76440
 	 */
 	public void test001() throws Exception {

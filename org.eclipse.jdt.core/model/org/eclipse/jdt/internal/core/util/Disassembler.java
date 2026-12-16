@@ -687,11 +687,16 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		final IClassFileAttribute methodParametersAttribute = Util.getAttribute(methodInfo, IAttributeNamesConstants.METHOD_PARAMETERS);
 		final IClassFileAttribute annotationDefaultAttribute = Util.getAttribute(methodInfo, IAttributeNamesConstants.ANNOTATION_DEFAULT);
 		if (checkMode(mode, SYSTEM | DETAILED)) {
-			buffer.append(Messages.bind(Messages.classfileformat_methoddescriptor,
-				new String[] {
-					Integer.toString(methodInfo.getDescriptorIndex()),
-					new String(methodDescriptor)
-				}));
+      if (checkMode(mode, WITHOUT_CONSTANT_POOL_INDEXES)) {
+        buffer.append(Messages.bind(Messages.classfileformat_methoddescriptor_withoutindex,
+                new String(methodDescriptor)));
+      } else {
+        buffer.append(Messages.bind(Messages.classfileformat_methoddescriptor,
+                new String[]{
+                        Integer.toString(methodInfo.getDescriptorIndex()),
+                        new String(methodDescriptor)
+                }));
+      }
 			if (methodInfo.isDeprecated()) {
 				buffer.append(Messages.disassembler_deprecated);
 			}
@@ -1392,11 +1397,16 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		final char[] descriptor = componentInfo.getDescriptor();
 		final ISignatureAttribute signatureAttribute = (ISignatureAttribute) Util.getAttribute(componentInfo, IAttributeNamesConstants.SIGNATURE);
 		if (checkMode(mode, SYSTEM | DETAILED)) {
-			buffer.append(Messages.bind(Messages.classfileformat_componentdescriptor,
-				new String[] {
-					Integer.toString(componentInfo.getDescriptorIndex()),
-					new String(descriptor)
-				}));
+      if (checkMode(mode, WITHOUT_CONSTANT_POOL_INDEXES)) {
+        buffer.append(Messages.bind(Messages.classfileformat_componentdescriptor_withoutindex,
+                new String(descriptor)));
+      } else {
+        buffer.append(Messages.bind(Messages.classfileformat_componentdescriptor,
+                new String[]{
+                        Integer.toString(componentInfo.getDescriptorIndex()),
+                        new String(descriptor)
+                }));
+      }
 			writeNewLine(buffer, lineSeparator, tabNumber);
 			if (signatureAttribute != null) {
 				buffer.append(Messages.bind(Messages.disassembler_signatureattributeheader, new String(signatureAttribute.getSignature())));
@@ -2254,11 +2264,15 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		final char[] fieldDescriptor = fieldInfo.getDescriptor();
 		final ISignatureAttribute signatureAttribute = (ISignatureAttribute) Util.getAttribute(fieldInfo, IAttributeNamesConstants.SIGNATURE);
 		if (checkMode(mode, SYSTEM | DETAILED)) {
-			buffer.append(Messages.bind(Messages.classfileformat_fieldddescriptor,
-				new String[] {
-					Integer.toString(fieldInfo.getDescriptorIndex()),
-					new String(fieldDescriptor)
-				}));
+      if (checkMode(mode, WITHOUT_CONSTANT_POOL_INDEXES)) {
+        buffer.append(Messages.bind(Messages.classfileformat_fielddescriptor_withoutindex, new String(fieldDescriptor)));
+      } else {
+        buffer.append(Messages.bind(Messages.classfileformat_fieldddescriptor,
+                new String[]{
+                        Integer.toString(fieldInfo.getDescriptorIndex()),
+                        new String(fieldDescriptor)
+                }));
+      }
 			if (fieldInfo.isDeprecated()) {
 				buffer.append(Messages.disassembler_deprecated);
 			}
