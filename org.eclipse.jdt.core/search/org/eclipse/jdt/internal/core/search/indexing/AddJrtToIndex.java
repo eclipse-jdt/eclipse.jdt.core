@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2016 IBM Corporation and others.
+ * Copyright (c) 2016, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -27,13 +27,11 @@ import org.eclipse.core.runtime.IPath;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.jdt.core.search.IJavaSearchScope;
 import org.eclipse.jdt.core.search.SearchEngine;
-import org.eclipse.jdt.core.search.SearchParticipant;
 import org.eclipse.jdt.internal.compiler.util.JRTUtil;
 import org.eclipse.jdt.internal.compiler.util.SimpleLookupTable;
 import org.eclipse.jdt.internal.core.JavaModelManager;
 import org.eclipse.jdt.internal.core.index.Index;
 import org.eclipse.jdt.internal.core.index.IndexLocation;
-import org.eclipse.jdt.internal.core.search.JavaSearchDocument;
 import org.eclipse.jdt.internal.core.search.processing.JobManager;
 import org.eclipse.jdt.internal.core.util.Util;
 
@@ -112,21 +110,14 @@ public class AddJrtToIndex extends BinaryContainer {
 	}
 
 	private class JrtIndexer extends JrtTraverser {
-		final SearchParticipant participant;
-		final IPath indexPath;
-		final IndexManager indexManager;
 		final IPath container;
-		final Index index;
 		final File jrt;
+		final ClassFileIndexingQueue classFiles;
 
-		public JrtIndexer(File jrt, SearchParticipant participant, Index index, IPath container, IndexManager indexManager) {
+		public JrtIndexer(File jrt, IPath container, ClassFileIndexingQueue classFiles) {
 			this.jrt = jrt;
-			this.participant = (participant != null) ? participant : SearchEngine.getDefaultSearchParticipant();
-			this.index = index;
-			IndexLocation indexLocation = index.getIndexLocation();
-			this.indexPath = indexLocation != null ? indexLocation.getIndexPath() : null;
 			this.container = container;
-			this.indexManager = indexManager;
+			this.classFiles = classFiles;
 		}
 
 		@Override
@@ -140,8 +131,7 @@ public class AddJrtToIndex extends BinaryContainer {
 					byte[] classFileBytes;
 					classFileBytes = JRTUtil.getClassfileContent(this.jrt, fullPath, mod.toString());
 					String docFullPath =  this.container.toString() + JAR_SEPARATOR + mod.toString() + JAR_SEPARATOR + fullPath;
-					JavaSearchDocument entryDocument = new JavaSearchDocument(docFullPath, classFileBytes, this.participant);
-					this.indexManager.indexDocument(entryDocument, this.participant, this.index, this.indexPath);
+					this.classFiles.add(docFullPath, classFileBytes);
 				} catch (IOException e) {
 					Util.log(e);
 				}
@@ -270,8 +260,11 @@ public class AddJrtToIndex extends BinaryContainer {
 				}
 
 				File jrt = new File(fileName);
-				org.eclipse.jdt.internal.compiler.util.JRTUtil.walkModuleImage(jrt,
-						new JrtIndexer(jrt, SearchEngine.getDefaultSearchParticipant(), index, container, this.manager), JRTUtil.NOTIFY_FILES);
+				try (ClassFileIndexingQueue classFiles = ClassFileIndexingQueue.forLibrary(SearchEngine.getDefaultSearchParticipant(), index)) {
+					org.eclipse.jdt.internal.compiler.util.JRTUtil.walkModuleImage(jrt,
+							new JrtIndexer(jrt, container, classFiles), JRTUtil.NOTIFY_FILES);
+					classFiles.finish();
+				}
 
 				if(this.forceIndexUpdate) {
 					this.manager.savePreBuiltIndex(index);

@@ -72,6 +72,8 @@ private static Class[] getAllTestClasses() {
 		RunJavaSearchTests.class,
 
 		IndexManagerTests.class,
+		// Class files of a library parsed in other threads while indexing it
+		ClassFileIndexingQueueTest.class,
 		SourceIndexerResolveTests.class,
 
 		// Regex ReDoS protection in the search index
