@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2022 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -34,7 +34,6 @@ import org.eclipse.jdt.internal.compiler.util.SimpleLookupTable;
 import org.eclipse.jdt.internal.compiler.util.SimpleSet;
 import org.eclipse.jdt.internal.compiler.util.SimpleSetOfCharArray;
 import org.eclipse.jdt.internal.core.util.Messages;
-import org.eclipse.jdt.internal.core.util.SimpleWordSet;
 import org.eclipse.jdt.internal.core.util.Util;
 import org.eclipse.osgi.util.NLS;
 
@@ -154,7 +153,7 @@ SimpleSet addDocumentNames(String substring, MemoryIndex memoryIndex) throws IOE
 private HashtableOfObject addQueryResult(HashtableOfObject results, char[] word, Object docs, MemoryIndex memoryIndex, boolean prevResults) throws IOException {
 	// must skip over documents which have been added/changed/deleted in the memory index
 	if (results == null)
-		results = new HashtableOfObject(13);
+		results = new HashtableOfObject();
 	EntryResult result = prevResults ? (EntryResult) results.get(word) : null;
 	if (memoryIndex == null) {
 		if (result == null)
@@ -374,29 +373,25 @@ private String[] computeDocumentNames(String[] onDiskNames, int[] positions, Sim
 	}
 	return newDocNames;
 }
-private void copyQueryResults(HashtableOfObject categoryToWords, int newPosition) {
-	char[][] categoryNames = categoryToWords.keyTable;
-	Object[] wordSets = categoryToWords.valueTable;
+private void copyQueryResults(MemoryIndex memoryIndex, SimpleLookupTable indexedDocuments) {
+	int[] positionOfNumber = memoryIndex.positionOfNumbers(indexedDocuments);
+	char[][] categoryNames = memoryIndex.categories.keyTable;
+	Object[] categoryWords = memoryIndex.categories.valueTable;
 	for (int i = 0, l = categoryNames.length; i < l; i++) {
 		char[] categoryName = categoryNames[i];
 		if (categoryName != null) {
-			SimpleWordSet wordSet = (SimpleWordSet) wordSets[i];
-			HashtableOfObject wordsToDocs = (HashtableOfObject) this.categoryTables.get(categoryName);
-			if (wordsToDocs == null)
-				this.categoryTables.put(categoryName, wordsToDocs = new HashtableOfObject(wordSet.elementSize));
-
-			char[][] words = wordSet.words;
-			for (char[] word : words) {
+			MemoryIndex.CategoryWords words = (MemoryIndex.CategoryWords) categoryWords[i];
+			HashtableOfObject wordsToDocs = null;
+			char[][] table = words.words;
+			int[][] documents = words.documents;
+			for (int j = 0, m = table.length; j < m; j++) {
+				char[] word = table[j];
 				if (word != null) {
-					Object o = wordsToDocs.get(word);
-					if (o == null) {
-						wordsToDocs.putUnsafely(word, new int[] {newPosition});
-					} else if (o instanceof IntList) {
-						((IntList) o).add(newPosition);
-					} else {
-						IntList list = new IntList((int[]) o);
-						list.add(newPosition);
-						wordsToDocs.put(word, list);
+					int[] positions = memoryIndex.positionsOf(documents[j], positionOfNumber);
+					if (positions != null) {
+						if (wordsToDocs == null)
+							this.categoryTables.put(categoryName, wordsToDocs = new HashtableOfObject(words.elementSize));
+						wordsToDocs.putUnsafely(word, positions); // each word once in a category of the memory index
 					}
 				}
 			}
@@ -567,14 +562,8 @@ DiskIndex mergeWith(MemoryIndex memoryIndex) throws IOException {
 			docNames = null; // free up the space
 
 			// add each new/changed doc to empty category tables using its new position #
-			if (indexedDocuments.elementSize > 0) {
-				Object[] names = indexedDocuments.keyTable;
-				Object[] integerPositions = indexedDocuments.valueTable;
-				for (int i = 0, l = names.length; i < l; i++)
-					if (names[i] != null)
-						newDiskIndex.copyQueryResults(
-							(HashtableOfObject) memoryIndex.docsToReferences.get(names[i]), ((Integer) integerPositions[i]).intValue());
-			}
+			if (indexedDocuments.elementSize > 0)
+				newDiskIndex.copyQueryResults(memoryIndex, indexedDocuments);
 			indexedDocuments = null; // free up the space
 
 			// merge each category table with the new ones & write them out
