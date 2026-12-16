@@ -489,6 +489,12 @@ public abstract class AbstractCommentParser implements JavadocTagConstants {
 								}
 							}
 						} else {
+							// a star is text, also when it starts or ends the line
+							if (!this.lineStarted) {
+								this.textStart = previousPosition;
+								this.lineStarted = true;
+							}
+							textEndPosition = this.index;
 							if (this.index == this.javadocEnd) {
 								pushText(this.textStart, this.javadocEnd);
 							}

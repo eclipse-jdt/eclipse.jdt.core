@@ -1112,4 +1112,14 @@ public class FormatterMarkdownCommentsTests extends FormatterCommentsTests {
 		formatSource(source, expected);
 	}
 
+	public void testListItemsStartingWithLink() throws Exception {
+		setComplianceLevel(CompilerOptions.VERSION_23);
+		String source = """
+				/// * [String] foo
+				/// * [String] bar
+				class Test {
+				}
+				""";
+		formatSource(source, source);
+	}
 }
