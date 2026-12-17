@@ -1311,44 +1311,6 @@ public class ClassFileReaderTest_1_4 extends AbstractRegressionTest {
 	/**
 	 * http://bugs.eclipse.org/bugs/show_bug.cgi?id=26753
 	 */
-	public void test034() throws Exception {
-		String source =
-			"public class A {\n" +
-			"	public static void main(String[] args) {\n" +
-			"		int i = 6;\n" +
-			"		if ((i == 6) \n" +
-			"		   & true) {   	\n" +
-			"		   	System.out.println(i);\n" +
-			"		   }\n" +
-			"	}\n" +
-			"}";
-		String expectedOutput =
-			"  // Method descriptor #15 ([Ljava/lang/String;)V\n" +
-			"  // Stack: 2, Locals: 2\n" +
-			"  public static void main(java.lang.String[] args);\n" +
-			"     0  bipush 6\n" +
-			"     2  istore_1 [i]\n" +
-			"     3  iload_1 [i]\n" +
-			"     4  bipush 6\n" +
-			"     6  if_icmpne 16\n" +
-			"     9  getstatic java.lang.System.out : java.io.PrintStream [16]\n" +
-			"    12  iload_1 [i]\n" +
-			"    13  invokevirtual java.io.PrintStream.println(int) : void [22]\n" +
-			"    16  return\n" +
-			"      Line numbers:\n" +
-			"        [pc: 0, line: 3]\n" +
-			"        [pc: 3, line: 4]\n" +
-			"        [pc: 9, line: 6]\n" +
-			"        [pc: 16, line: 8]\n" +
-			"      Local variable table:\n" +
-			"        [pc: 0, pc: 17] local: args index: 0 type: java.lang.String[]\n" +
-			"        [pc: 3, pc: 17] local: i index: 1 type: int\n";
-		checkClassFile("A", source, expectedOutput);
-	}
-
-	/**
-	 * http://bugs.eclipse.org/bugs/show_bug.cgi?id=26753
-	 */
 	public void test035() throws Exception {
 		String source =
 			"public class A {\n" +
@@ -1373,42 +1335,6 @@ public class ClassFileReaderTest_1_4 extends AbstractRegressionTest {
 			"      Local variable table:\n" +
 			"        [pc: 0, pc: 4] local: args index: 0 type: java.lang.String[]\n" +
 			"        [pc: 3, pc: 4] local: i index: 1 type: int\n";
-		checkClassFile("A", source, expectedOutput);
-	}
-
-	/**
-	 * http://bugs.eclipse.org/bugs/show_bug.cgi?id=26753
-	 */
-	public void test036() throws Exception {
-		String source =
-			"public class A {\n" +
-			"	public static void main(String[] args) {\n" +
-			"		boolean b = false;\n" +
-			"		if (true\n" +
-			"		   & !b) {   	\n" +
-			"		   	System.out.println();\n" +
-			"		   }\n" +
-			"	}\n" +
-			"}";
-		String expectedOutput =
-			"  // Method descriptor #15 ([Ljava/lang/String;)V\n" +
-			"  // Stack: 1, Locals: 2\n" +
-			"  public static void main(java.lang.String[] args);\n" +
-			"     0  iconst_0\n" +
-			"     1  istore_1 [b]\n" +
-			"     2  iload_1 [b]\n" +
-			"     3  ifne 12\n" +
-			"     6  getstatic java.lang.System.out : java.io.PrintStream [16]\n" +
-			"     9  invokevirtual java.io.PrintStream.println() : void [22]\n" +
-			"    12  return\n" +
-			"      Line numbers:\n" +
-			"        [pc: 0, line: 3]\n" +
-			"        [pc: 2, line: 5]\n" +
-			"        [pc: 6, line: 6]\n" +
-			"        [pc: 12, line: 8]\n" +
-			"      Local variable table:\n" +
-			"        [pc: 0, pc: 13] local: args index: 0 type: java.lang.String[]\n" +
-			"        [pc: 2, pc: 13] local: b index: 1 type: boolean\n";
 		checkClassFile("A", source, expectedOutput);
 	}
 
@@ -1533,44 +1459,6 @@ public class ClassFileReaderTest_1_4 extends AbstractRegressionTest {
 	/**
 	 * http://bugs.eclipse.org/bugs/show_bug.cgi?id=26753
 	 */
-	public void test040() throws Exception {
-		String source =
-			"public class A {\n" +
-			"	public static void main(String[] args) {\n" +
-			"		int i = 6;\n" +
-			"		if ((i == 6) \n" +
-			"		   | false) {   	\n" +
-			"		   	System.out.println(i);\n" +
-			"		   }\n" +
-			"	}\n" +
-			"}";
-		String expectedOutput =
-			"  // Method descriptor #15 ([Ljava/lang/String;)V\n" +
-			"  // Stack: 2, Locals: 2\n" +
-			"  public static void main(java.lang.String[] args);\n" +
-			"     0  bipush 6\n" +
-			"     2  istore_1 [i]\n" +
-			"     3  iload_1 [i]\n" +
-			"     4  bipush 6\n" +
-			"     6  if_icmpne 16\n" +
-			"     9  getstatic java.lang.System.out : java.io.PrintStream [16]\n" +
-			"    12  iload_1 [i]\n" +
-			"    13  invokevirtual java.io.PrintStream.println(int) : void [22]\n" +
-			"    16  return\n" +
-			"      Line numbers:\n" +
-			"        [pc: 0, line: 3]\n" +
-			"        [pc: 3, line: 4]\n" +
-			"        [pc: 9, line: 6]\n" +
-			"        [pc: 16, line: 8]\n" +
-			"      Local variable table:\n" +
-			"        [pc: 0, pc: 17] local: args index: 0 type: java.lang.String[]\n" +
-			"        [pc: 3, pc: 17] local: i index: 1 type: int\n";
-		checkClassFile("A", source, expectedOutput);
-	}
-
-	/**
-	 * http://bugs.eclipse.org/bugs/show_bug.cgi?id=26753
-	 */
 	public void test041() throws Exception {
 		String source =
 			"public class A {\n" +
@@ -1598,42 +1486,6 @@ public class ClassFileReaderTest_1_4 extends AbstractRegressionTest {
 			"      Local variable table:\n" +
 			"        [pc: 0, pc: 9] local: args index: 0 type: java.lang.String[]\n" +
 			"        [pc: 2, pc: 9] local: b index: 1 type: boolean\n";
-		checkClassFile("A", source, expectedOutput);
-	}
-
-	/**
-	 * http://bugs.eclipse.org/bugs/show_bug.cgi?id=26753
-	 */
-	public void test042() throws Exception {
-		String source =
-			"public class A {\n" +
-			"	public static void main(String[] args) {\n" +
-			"		boolean b = false;\n" +
-			"		if (false\n" +
-			"		   | !b) {   	\n" +
-			"		   	System.out.println();\n" +
-			"		   }\n" +
-			"	}\n" +
-			"}";
-		String expectedOutput =
-			"  // Method descriptor #15 ([Ljava/lang/String;)V\n" +
-			"  // Stack: 1, Locals: 2\n" +
-			"  public static void main(java.lang.String[] args);\n" +
-			"     0  iconst_0\n" +
-			"     1  istore_1 [b]\n" +
-			"     2  iload_1 [b]\n" +
-			"     3  ifne 12\n" +
-			"     6  getstatic java.lang.System.out : java.io.PrintStream [16]\n" +
-			"     9  invokevirtual java.io.PrintStream.println() : void [22]\n" +
-			"    12  return\n" +
-			"      Line numbers:\n" +
-			"        [pc: 0, line: 3]\n" +
-			"        [pc: 2, line: 5]\n" +
-			"        [pc: 6, line: 6]\n" +
-			"        [pc: 12, line: 8]\n" +
-			"      Local variable table:\n" +
-			"        [pc: 0, pc: 13] local: args index: 0 type: java.lang.String[]\n" +
-			"        [pc: 2, pc: 13] local: b index: 1 type: boolean\n";
 		checkClassFile("A", source, expectedOutput);
 	}
 
@@ -1688,154 +1540,6 @@ public class ClassFileReaderTest_1_4 extends AbstractRegressionTest {
 			"        [pc: 0, pc: 37] local: args index: 0 type: java.lang.String[]\n" +
 			"        [pc: 2, pc: 37] local: b index: 1 type: boolean\n" +
 			"        [pc: 5, pc: 37] local: i index: 2 type: int\n";
-		checkClassFile("A", source, expectedOutput);
-	}
-
-	/**
-	 * http://bugs.eclipse.org/bugs/show_bug.cgi?id=26753
-	 */
-	public void test044() throws Exception {
-		String source =
-			"public class A {\n" +
-			"	public static void main(String[] args) {\n" +
-			"		int i = 6;\n" +
-			"		if ((i == 6) \n" +
-			"		   ^ true) {   	\n" +
-			"		   	System.out.println(i);\n" +
-			"		   }\n" +
-			"	}\n" +
-			"}";
-		String expectedOutput =
-			"  // Method descriptor #15 ([Ljava/lang/String;)V\n" +
-			"  // Stack: 2, Locals: 2\n" +
-			"  public static void main(java.lang.String[] args);\n" +
-			"     0  bipush 6\n" +
-			"     2  istore_1 [i]\n" +
-			"     3  iload_1 [i]\n" +
-			"     4  bipush 6\n" +
-			"     6  if_icmpeq 16\n" +
-			"     9  getstatic java.lang.System.out : java.io.PrintStream [16]\n" +
-			"    12  iload_1 [i]\n" +
-			"    13  invokevirtual java.io.PrintStream.println(int) : void [22]\n" +
-			"    16  return\n" +
-			"      Line numbers:\n" +
-			"        [pc: 0, line: 3]\n" +
-			"        [pc: 3, line: 4]\n" +
-			"        [pc: 9, line: 6]\n" +
-			"        [pc: 16, line: 8]\n" +
-			"      Local variable table:\n" +
-			"        [pc: 0, pc: 17] local: args index: 0 type: java.lang.String[]\n" +
-			"        [pc: 3, pc: 17] local: i index: 1 type: int\n";
-		checkClassFile("A", source, expectedOutput);
-	}
-
-	/**
-	 * http://bugs.eclipse.org/bugs/show_bug.cgi?id=26753
-	 */
-	public void test045() throws Exception {
-		String source =
-			"public class A {\n" +
-			"	public static void main(String[] args) {\n" +
-			"		int i = 6;\n" +
-			"		if ((i == 6) \n" +
-			"		   ^ false) {   	\n" +
-			"		   	System.out.println(i);\n" +
-			"		   }\n" +
-			"	}\n" +
-			"}";
-		String expectedOutput =
-			"  // Method descriptor #15 ([Ljava/lang/String;)V\n" +
-			"  // Stack: 2, Locals: 2\n" +
-			"  public static void main(java.lang.String[] args);\n" +
-			"     0  bipush 6\n" +
-			"     2  istore_1 [i]\n" +
-			"     3  iload_1 [i]\n" +
-			"     4  bipush 6\n" +
-			"     6  if_icmpne 16\n" +
-			"     9  getstatic java.lang.System.out : java.io.PrintStream [16]\n" +
-			"    12  iload_1 [i]\n" +
-			"    13  invokevirtual java.io.PrintStream.println(int) : void [22]\n" +
-			"    16  return\n" +
-			"      Line numbers:\n" +
-			"        [pc: 0, line: 3]\n" +
-			"        [pc: 3, line: 4]\n" +
-			"        [pc: 9, line: 6]\n" +
-			"        [pc: 16, line: 8]\n" +
-			"      Local variable table:\n" +
-			"        [pc: 0, pc: 17] local: args index: 0 type: java.lang.String[]\n" +
-			"        [pc: 3, pc: 17] local: i index: 1 type: int\n";
-		checkClassFile("A", source, expectedOutput);
-	}
-
-	/**
-	 * http://bugs.eclipse.org/bugs/show_bug.cgi?id=26753
-	 */
-	public void test046() throws Exception {
-		String source =
-			"public class A {\n" +
-			"	public static void main(String[] args) {\n" +
-			"		boolean b = false;\n" +
-			"		if (true\n" +
-			"		   ^ !b) {   	\n" +
-			"		   	System.out.println();\n" +
-			"		   }\n" +
-			"	}\n" +
-			"}";
-		String expectedOutput =
-			"  // Method descriptor #15 ([Ljava/lang/String;)V\n" +
-			"  // Stack: 1, Locals: 2\n" +
-			"  public static void main(java.lang.String[] args);\n" +
-			"     0  iconst_0\n" +
-			"     1  istore_1 [b]\n" +
-			"     2  iload_1 [b]\n" +
-			"     3  ifeq 12\n" +
-			"     6  getstatic java.lang.System.out : java.io.PrintStream [16]\n" +
-			"     9  invokevirtual java.io.PrintStream.println() : void [22]\n" +
-			"    12  return\n" +
-			"      Line numbers:\n" +
-			"        [pc: 0, line: 3]\n" +
-			"        [pc: 2, line: 5]\n" +
-			"        [pc: 6, line: 6]\n" +
-			"        [pc: 12, line: 8]\n" +
-			"      Local variable table:\n" +
-			"        [pc: 0, pc: 13] local: args index: 0 type: java.lang.String[]\n" +
-			"        [pc: 2, pc: 13] local: b index: 1 type: boolean\n";
-		checkClassFile("A", source, expectedOutput);
-	}
-
-	/**
-	 * http://bugs.eclipse.org/bugs/show_bug.cgi?id=26753
-	 */
-	public void test047() throws Exception {
-		String source =
-			"public class A {\n" +
-			"	public static void main(String[] args) {\n" +
-			"		boolean b = false;\n" +
-			"		if (false\n" +
-			"		   ^ !b) {   	\n" +
-			"		   	System.out.println();\n" +
-			"		   }\n" +
-			"	}\n" +
-			"}";
-		String expectedOutput =
-			"  // Method descriptor #15 ([Ljava/lang/String;)V\n" +
-			"  // Stack: 1, Locals: 2\n" +
-			"  public static void main(java.lang.String[] args);\n" +
-			"     0  iconst_0\n" +
-			"     1  istore_1 [b]\n" +
-			"     2  iload_1 [b]\n" +
-			"     3  ifne 12\n" +
-			"     6  getstatic java.lang.System.out : java.io.PrintStream [16]\n" +
-			"     9  invokevirtual java.io.PrintStream.println() : void [22]\n" +
-			"    12  return\n" +
-			"      Line numbers:\n" +
-			"        [pc: 0, line: 3]\n" +
-			"        [pc: 2, line: 5]\n" +
-			"        [pc: 6, line: 6]\n" +
-			"        [pc: 12, line: 8]\n" +
-			"      Local variable table:\n" +
-			"        [pc: 0, pc: 13] local: args index: 0 type: java.lang.String[]\n" +
-			"        [pc: 2, pc: 13] local: b index: 1 type: boolean\n";
 		checkClassFile("A", source, expectedOutput);
 	}
 

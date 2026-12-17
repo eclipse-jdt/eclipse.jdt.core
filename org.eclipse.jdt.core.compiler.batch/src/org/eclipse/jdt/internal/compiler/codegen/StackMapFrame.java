@@ -18,7 +18,6 @@
 package org.eclipse.jdt.internal.compiler.codegen;
 
 import java.text.MessageFormat;
-import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -49,14 +48,10 @@ public class StackMapFrame {
 
 	public Set<Integer> uninitializedStrictFields = Collections.emptySet();
 
-	/* Should the `next` frame (i.e., frame starting at the next bci after the last instruction of `this` frame)
-	   start out congruent to `this` ? If `this` completes abruptly and there are no forward references to `next`
-	   it should not!
+	/* Should the physically `next` frame (i.e., frame starting at the next bci after the last instruction of `this` frame)
+	   start out congruent to `this` ? Not if `this` completes abruptly and there are any branches to `next`
 	*/
 	public boolean adoptStackShape = true;
-
-	// if the textually preceding stack frame shape is not adopted, we know nothing about this frame's verification types.
-	private static final VerificationTypeInfo [] UNKNOWN_STACK_ITEMS = new VerificationTypeInfo[0];
 
 	public StackMapFrame(int initialLocalSize) {
 		this.locals = new VerificationTypeInfo[initialLocalSize];
@@ -117,6 +112,7 @@ public class StackMapFrame {
 
 		// If control doesn't flow into the new frame from `this` do not inherit the stack shape from `this`
 		result.numberOfStackItems = this.adoptStackShape ? this.numberOfStackItems : 0;
+		result.adoptStackShape = this.adoptStackShape; // GIGO
 
 		if (length != 0) {
 			result.locals = new VerificationTypeInfo[length];
@@ -132,8 +128,6 @@ public class StackMapFrame {
 				final VerificationTypeInfo verificationTypeInfo = this.stackItems[i];
 				result.stackItems[i] = getCachedValue(cache, verificationTypeInfo);
 			}
-		} else if (!this.adoptStackShape) {
-			result.stackItems = UNKNOWN_STACK_ITEMS;
 		}
 
 		if (this.uninitializedStrictFields.size() > 0)
@@ -416,7 +410,7 @@ public class StackMapFrame {
 	}
 
 	public StackMapFrame merge(StackMapFrame frame, Scope scope) {
-		if (frame.pc == -1) {
+		if (frame.pc == -1 || !frame.adoptStackShape) {
 			// branching
 			return this;
 		}
@@ -424,8 +418,8 @@ public class StackMapFrame {
 			for (int i = 0, max = this.numberOfStackItems; i < max; i++) {
 				this.stackItems[i] = this.stackItems[i].merge(frame.stackItems[i], scope);
 			}
-		} else if (this.stackItems == UNKNOWN_STACK_ITEMS) {
-			this.stackItems = Arrays.copyOf(frame.stackItems, this.numberOfStackItems = frame.numberOfStackItems);
+		} else {
+			// TODO: Emit problemReporter().operandStackSizeInappropriate(this);
 		}
 
 		if (!frame.uninitializedStrictFields.isEmpty() && !this.uninitializedStrictFields.equals(frame.uninitializedStrictFields)) {

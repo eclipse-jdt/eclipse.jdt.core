@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2006, 2024 BEA Systems, Inc. and others
+ * Copyright (c) 2006, 2026 BEA Systems, Inc. and others
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -48,6 +48,7 @@ import org.eclipse.jdt.internal.compiler.ast.Javadoc;
 import org.eclipse.jdt.internal.compiler.ast.TypeDeclaration;
 import org.eclipse.jdt.internal.compiler.impl.ReferenceContext;
 import org.eclipse.jdt.internal.compiler.lookup.*;
+import org.eclipse.jdt.internal.compiler.util.Util;
 
 /**
  * Utilities for working with java8 and earlier language elements.
@@ -282,18 +283,38 @@ public class ElementsImpl implements Elements {
 				&& !(value instanceof Boolean)) {
 			throw new IllegalArgumentException("Not a valid wrapper type : " + value.getClass()); //$NON-NLS-1$
 		}
-		if (value instanceof Character) {
+		if (value instanceof Character c) {
 			StringBuilder builder = new StringBuilder();
-			builder.append('\'').append(value).append('\'');
+			builder.append('\'');
+			appendEscapedChar(builder, c, false);
+			builder.append('\'');
 			return String.valueOf(builder);
-		} else if (value instanceof String) {
-			StringBuilder builder = new StringBuilder();
-			builder.append('\"').append(value).append('\"');
-			return String.valueOf(builder);
-		} else if (value instanceof Float) {
+		} else if (value instanceof String string) {
+			StringBuilder builder = new StringBuilder(string.length() + 2);
+			builder.append('"');
+			for (int i = 0; i < string.length(); i++) {
+				appendEscapedChar(builder, string.charAt(i), true);
+			}
+			builder.append('"');
+			return builder.toString();
+		} else if (value instanceof Float f) {
+			if (Float.isNaN(f)) {
+				return "0.0f/0.0f"; //$NON-NLS-1$
+			}
+			if (Float.isInfinite(f)) {
+				return f > 0 ? "1.0f/0.0f" : "-1.0f/0.0f"; //$NON-NLS-1$ //$NON-NLS-2$
+			}
 			StringBuilder builder = new StringBuilder();
 			builder.append(value).append('f');
 			return String.valueOf(builder);
+		} else if (value instanceof Double d) {
+			if (Double.isNaN(d)) {
+				return "0.0/0.0"; //$NON-NLS-1$
+			}
+			if (Double.isInfinite(d)) {
+				return d > 0 ? "1.0/0.0" : "-1.0/0.0"; //$NON-NLS-1$ //$NON-NLS-2$
+			}
+			return String.valueOf(value);
 		} else if (value instanceof Long) {
 			StringBuilder builder = new StringBuilder();
 			builder.append(value).append('L');
@@ -302,10 +323,10 @@ public class ElementsImpl implements Elements {
 			StringBuilder builder = new StringBuilder();
 			builder.append("(short)").append(value); //$NON-NLS-1$
 			return String.valueOf(builder);
-		} else if (value instanceof Byte) {
+		} else if (value instanceof Byte b) {
 			StringBuilder builder = new StringBuilder();
 			builder.append("(byte)0x"); //$NON-NLS-1$
-			int intValue = ((Byte) value).byteValue();
+			int intValue = b;
 			String hexString = Integer.toHexString(intValue & 0xFF);
 			if (hexString.length() < 2) {
 				builder.append('0');
@@ -314,6 +335,19 @@ public class ElementsImpl implements Elements {
 			return String.valueOf(builder);
 		}
 		return String.valueOf(value);
+	}
+
+	private static void appendEscapedChar(StringBuilder builder, char c, boolean stringLiteral) {
+		if (c > '~') {
+			String hex = Integer.toHexString(c);
+			builder.append("\\u"); //$NON-NLS-1$
+			for (int i = hex.length(); i < 4; i++) {
+				builder.append('0');
+			}
+			builder.append(hex);
+		} else {
+			Util.appendEscapedChar(builder, c, stringLiteral);
+		}
 	}
 
 	/* (non-Javadoc)
@@ -370,7 +404,6 @@ public class ElementsImpl implements Elements {
 					referenceContext = sourceMethod;
 				}
 				break;
-			case RECORD_COMPONENT :
 			case ENUM_CONSTANT :
 			case FIELD :
 				VariableElementImpl variableElementImpl = (VariableElementImpl) e;

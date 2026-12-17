@@ -723,13 +723,9 @@ public IModule getModule(char[] name) {
 	if (this.module != null && CharOperation.equals(name, this.module.name())) {
 		return this.module;
 	}
-	if (this.moduleLocations.containsKey(new String(name))) {
-		for (Classpath classpath : this.classpaths) {
-			IModule mod = classpath.getModule(name);
-			if (mod != null) {
-				return mod;
-			}
-		}
+	Classpath classpath = this.moduleLocations.get(String.valueOf(name));
+	if (classpath != null) {
+		return classpath.getModule(name);
 	}
 	return null;
 }

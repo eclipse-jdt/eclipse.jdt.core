@@ -687,7 +687,7 @@ public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext,
 		boolean ok = true;
 		if (this.originalValueIfTrueType != null && this.originalValueIfTrueType.isValidBinding()) {
 			if (this.valueIfTrue.isConstantValueOfTypeAssignableToType(this.originalValueIfTrueType, targetType)
-					|| this.originalValueIfTrueType.isCompatibleWith(targetType)) {
+					|| this.valueIfTrue.isCompatibleResult(this.originalValueIfTrueType, targetType, this.expressionContext, scope)) {
 
 				this.valueIfTrue.computeConversion(scope, targetType, this.originalValueIfTrueType);
 				if (this.originalValueIfTrueType.needsUncheckedConversion(targetType)) {
@@ -710,7 +710,7 @@ public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext,
 		}
 		if (this.originalValueIfFalseType != null && this.originalValueIfFalseType.isValidBinding()) {
 			if (this.valueIfFalse.isConstantValueOfTypeAssignableToType(this.originalValueIfFalseType, targetType)
-					|| this.originalValueIfFalseType.isCompatibleWith(targetType)) {
+					|| this.valueIfFalse.isCompatibleResult(this.originalValueIfFalseType, targetType, this.expressionContext, scope)) {
 
 				this.valueIfFalse.computeConversion(scope, targetType, this.originalValueIfFalseType);
 				if (this.originalValueIfFalseType.needsUncheckedConversion(targetType)) {

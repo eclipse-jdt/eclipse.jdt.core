@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2007, 2011 BEA Systems, Inc.
+ * Copyright (c) 2007, 2026 BEA Systems, Inc.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -112,6 +112,9 @@ public class ElementUtilsProc extends BaseProcessor
 			return false;
 		}
 		if (!examineGetConstantExpression()) {
+			return false;
+		}
+		if (!examineGetConstantExpressionFloatingPoint()) {
 			return false;
 		}
 		reportSuccess();
@@ -1016,4 +1019,47 @@ public class ElementUtilsProc extends BaseProcessor
 		return true;
 	}
 
+	private boolean examineGetConstantExpressionFloatingPoint() {
+		Object[][] expectations = {
+				{ Character.valueOf('\''), "'\\''" },
+				{ Character.valueOf('\\'), "'\\\\'" },
+				{ Character.valueOf('\n'), "'\\n'" },
+				{ Character.valueOf('\t'), "'\\t'" },
+				{ Character.valueOf('\0'), "'\\u0000'" },
+				{ Character.valueOf('"'), "'\"'", "'\\\"'" },
+				{ Character.valueOf('\u00e9'), "'\\u00e9'" },
+				{ Character.valueOf('\u2028'), "'\\u2028'" },
+				{ "q\"uote", "\"q\\\"uote\"" },
+				{ "back\\slash", "\"back\\\\slash\"" },
+				{ "line\nbreak", "\"line\\nbreak\"" },
+				{ "tab\t", "\"tab\\t\"" },
+				{ "nul\0", "\"nul\\u0000\"" },
+				{ "it's", "\"it's\"" },
+				{ "\u00e9", "\"\\u00e9\"" },
+				{ Float.valueOf(Float.NaN), "0.0f/0.0f" },
+				{ Float.valueOf(Float.POSITIVE_INFINITY), "1.0f/0.0f" },
+				{ Float.valueOf(Float.NEGATIVE_INFINITY), "-1.0f/0.0f" },
+				{ Float.valueOf(-0.0f), "-0.0f" },
+				{ Float.valueOf(Float.MIN_VALUE), "1.4E-45f" },
+				{ Float.valueOf(1e10f), "1.0E10f" },
+				{ Double.valueOf(Double.NaN), "0.0/0.0" },
+				{ Double.valueOf(Double.POSITIVE_INFINITY), "1.0/0.0" },
+				{ Double.valueOf(Double.NEGATIVE_INFINITY), "-1.0/0.0" },
+				{ Double.valueOf(-0.0), "-0.0" },
+				{ Double.valueOf(Double.MIN_VALUE), "4.9E-324" },
+				{ Double.valueOf(1e100), "1.0E100" },
+				{ Long.valueOf(Long.MAX_VALUE), "9223372036854775807L" },
+				{ Long.valueOf(Long.MIN_VALUE), "-9223372036854775808L" },
+				{ Long.valueOf(5L), "5L" },
+		};
+		for (Object[] expectation : expectations) {
+			String actual = _elementUtils.getConstantExpression(expectation[0]);
+			if (!expectation[1].equals(actual)) {
+				reportError("examineGetConstantExpressionFloatingPoint: for " + expectation[0] //$NON-NLS-1$
+						+ " expected " + expectation[1] + " but was " + actual); //$NON-NLS-1$ //$NON-NLS-2$
+				return false;
+			}
+		}
+		return true;
+	}
 }

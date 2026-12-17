@@ -575,7 +575,7 @@ public final class AST {
 	 * up to and including Java SE 28(aka JDK 28).
 	 * </p>
 	 *
-	 * @since 3.48
+	 * @since 3.49 BETA_JAVA28
 	 */
 	public static final int JLS28 = 28;
 	/**

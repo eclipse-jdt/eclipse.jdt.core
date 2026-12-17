@@ -272,6 +272,7 @@ public class PublicScanner implements IScanner, ITerminalSymbols {
 			case TokenNamewhile : nextToken = ITerminalSymbols.TokenNamewhile; break;
 			case TokenNameRestrictedIdentifierWhen : nextToken = ITerminalSymbols.TokenNameRestrictedIdentifierWhen; break;
 			case TokenNameUNDERSCORE : nextToken = ITerminalSymbols.TokenNameUNDERSCORE; break;
+			case TokenNamemodule : nextToken = ITerminalSymbols.TokenNamemodule; break;
 			default:
 				throw Scanner.invalidToken(nextTokenEnum);
 		}

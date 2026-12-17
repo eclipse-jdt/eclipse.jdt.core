@@ -110,7 +110,15 @@ public class TypePattern extends Pattern {
 	@Override
 	public boolean isUnconditional(TypeBinding t, Scope scope) {
 		// §14.30.3: A type pattern that declares a pattern variable of a type S is unconditional for a type T
-		// 			 if the erasure of T is a subtype of the erasure of S.
+		// 			 if there is a testing conversion that is unconditionally exact (5.7.2) from |T| to |S|.
+		// §5.7.2 lists:
+		// * an identity conversion
+		// * an exact widening primitive conversion
+		// * a widening reference conversion
+		// * a boxing conversion
+		// * a boxing conversion followed by a widening reference conversion
+		if (t == null || this.resolvedType == null)
+			return false; // e.g. invalid/unresolved switch selector type - errors already reported
 		if (TypeBinding.equalsEquals(t, this.resolvedType))
 			return true;
 		if (!this.resolvedType.isPrimitiveOrBoxedPrimitiveType() || !t.isPrimitiveOrBoxedPrimitiveType())
