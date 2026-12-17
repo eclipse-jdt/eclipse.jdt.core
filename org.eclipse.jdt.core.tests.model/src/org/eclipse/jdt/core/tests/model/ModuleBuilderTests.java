@@ -9132,6 +9132,77 @@ public class ModuleBuilderTests extends ModifyingResourceTests {
 		}
 	}
 
+	// Binary R requires source Y; Y exports y to source Z; Z requires R.
+	// W is in the unnamed module and references q.Q, so R is only loaded during type resolution, i.e. after
+	// CHECK_AND_SET_IMPORTS has completed. Accepting source Y then resolves its module directives immediately,
+	// its qualified export target Z is accepted, and Z's 'requires R' traverses R's partially populated
+	// requires array -> NPE in ModuleBinding.dependencyGraphCollector().
+	public void testBinaryModuleReentrantResolution() throws Exception {
+		String outputDirectory = Util.getOutputDirectory();
+		String jarPath = outputDirectory + File.separator + "R.jar";
+		IJavaProject y = null, z = null, w = null;
+		try {
+			y = setupModuleProject("Y", new String[] {
+				"src/module-info.java",
+				"module Y {\n" +
+				"	exports y to Z;\n" +
+				"}\n",
+				"src/y/YC.java",
+				"package y;\n" +
+				"public class YC {}\n"
+			});
+			getWorkspace().build(IncrementalProjectBuilder.FULL_BUILD, null);
+			String yBin = y.getProject().getLocation().append("bin").toOSString();
+			Util.createJar(new String[] {
+					"module-info.java",
+					"module R {\n" +
+					"	requires Y;\n" +
+					"	exports q;\n" +
+					"}\n",
+					"q/Q.java",
+					"package q;\n" +
+					"public class Q {}\n"
+				}, null, jarPath, new String[] { yBin }, "9");
+
+			z = createJava9Project("Z");
+			addModularLibraryEntry(z, new Path(jarPath), null);
+			addModularProjectEntry(z, y);
+			createFile("Z/src/module-info.java",
+				"module Z {\n" +
+				"	requires R;\n" +
+				"}\n");
+
+			// W has no module-info: unnamed module
+			w = createJava9Project("W");
+			addModularLibraryEntry(w, new Path(jarPath), null);
+			addModularProjectEntry(w, y);
+			addModularProjectEntry(w, z);
+			createFolder("W/src/w");
+			String wPath = "W/src/w/WC.java";
+			String wSource =
+				"package w;\n" +
+				"public class WC {\n" +
+				"	q.Q f;\n" +
+				"}\n";
+			createFile(wPath, wSource);
+			getWorkspace().build(IncrementalProjectBuilder.FULL_BUILD, null);
+
+			this.problemRequestor.initialize(wSource.toCharArray());
+			getCompilationUnit(wPath).getWorkingCopy(this.wcOwner, null);
+			assertProblems("unexpected problems",
+					"----------\n" +
+					"----------\n",
+					this.problemRequestor);
+		} finally {
+			if (w != null) deleteProject(w);
+			if (z != null) deleteProject(z);
+			if (y != null) deleteProject(y);
+			File outputDir = new File(outputDirectory);
+			if (outputDir.exists())
+				Util.flushDirectoryContent(outputDir);
+		}
+	}
+
 	protected void assertNoErrors() throws CoreException {
 		for (IProject p : getWorkspace().getRoot().getProjects()) {
 			int maxSeverity = p.findMaxProblemSeverity(null, true, IResource.DEPTH_INFINITE);
