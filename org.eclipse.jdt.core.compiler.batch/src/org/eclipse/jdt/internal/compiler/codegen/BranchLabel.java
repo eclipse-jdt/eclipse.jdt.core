@@ -165,7 +165,10 @@ protected void trackStackDepth(boolean branch) {
 			}
 			this.targetStackDepth = this.codeStream.stackDepth;
 			this.operandStack = this.codeStream.operandStack.copy();
-
+			if (branch && this.position != POS_NOT_SET) {
+				// backward branch to a label with no forward branches or fall through
+				this.codeStream.gatherBackEdge(this.position, this.operandStack.stack());
+			}
 			if (!this.operandStack.depthEquals(this.targetStackDepth)) {
 				this.codeStream.classFile.referenceBinding.scope.problemReporter().operandStackSizeInappropriate(
 						this.codeStream.classFile.referenceBinding.scope.referenceContext);
@@ -241,6 +244,8 @@ public void initialize(CodeStream stream) {
    	this.position = Label.POS_NOT_SET;
 	this.forwardReferenceCount = 0;
 	this.delegate = null;
+	this.targetStackDepth = -1;
+	this.operandStack = null;
 }
 public boolean isCaseLabel() {
 	return false;

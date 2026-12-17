@@ -695,6 +695,13 @@ public void generateCode(BlockScope currentScope, CodeStream codeStream) {
 			codeStream.recordPositionsFrom(position, this.tryBlock.sourceEnd);
 			//goto is tagged as part of the try block
 		}
+		if (patternAccessorsMayThrow) {
+			// May lose some local variable initializations : affecting the local variable attributes
+			if (this.preTryInitStateIndex != -1) {
+				codeStream.removeNotDefinitelyAssignedVariables(currentScope, this.preTryInitStateIndex);
+				codeStream.addDefinitelyAssignedVariables(currentScope, this.preTryInitStateIndex);
+			}
+		}
 		codeStream.handleRecordAccessorExceptions(this.tryBlock.scope);
 		if (patternAccessorsMayThrow) {
 			for (int i = 0; i < maxCatches; i++) {

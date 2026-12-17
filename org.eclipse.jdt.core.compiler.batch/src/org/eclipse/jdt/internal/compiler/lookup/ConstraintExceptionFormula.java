@@ -117,7 +117,7 @@ public class ConstraintExceptionFormula extends ConstraintFormula {
 	}
 
 	@Override
-	Collection<InferenceVariable> inputVariables(final InferenceContext18 context) {
+	Collection<InferenceVariable> gatherInputVariables(final InferenceContext18 context) {
 		// from 18.5.2.
 		if (this.left instanceof LambdaExpression) {
 			if (this.right instanceof InferenceVariable) {

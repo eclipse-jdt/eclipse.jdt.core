@@ -74,7 +74,7 @@ public class BlockScope extends Scope {
 	// annotation support
 	public boolean insideTypeDeclarationAnnotations = false;
 	public Statement blockStatement;
-	public boolean resolvingGuardExpression = false;
+	public Expression resolvingGuardExpression = null;
 
     private boolean reparentLocals = false;
 
@@ -231,48 +231,6 @@ private void checkAndSetModifiersForVariable(LocalVariableBinding varBinding) {
 	varBinding.modifiers = modifiers;
 }
 
-public void adjustLocalVariablePositions(int delta) {
-	this.offset += delta;
-	if (this.offset > this.maxOffset)
-		this.maxOffset = this.offset;
-
-	for (Scope subScope : this.subscopes) {
-		if (subScope instanceof BlockScope) {
-			((BlockScope) subScope).adjustCurrentAndSubScopeLocalVariablePositions(delta);
-		}
-	}
-
-	Scope scope = this.parent;
-	while (scope instanceof BlockScope) {
-		BlockScope pBlock = (BlockScope) scope;
-		int diff = this.maxOffset - pBlock.maxOffset;
-		pBlock.maxOffset += diff > 0 ? diff : 0;
-		if (scope instanceof MethodScope)
-			break;
-		scope = scope.parent;
-	}
-}
-public void adjustCurrentAndSubScopeLocalVariablePositions(int delta) {
-	this.offset += delta;
-	if (this.offset > this.maxOffset)
-		this.maxOffset = this.offset;
-
-	for (LocalVariableBinding lvb : this.locals) {
-		if (lvb != null && lvb.resolvedPosition != -1) {
-			lvb.resolvedPosition += delta;
-			if (lvb.resolvedPosition > 0xFFFF) { // no more than 65535 words of locals
-				problemReporter().noMoreAvailableSpaceForLocal(
-					lvb,
-					lvb.declaration == null ? (ASTNode)methodScope().referenceContext : lvb.declaration);
-			}
-		}
-	}
-	for (Scope subScope : this.subscopes) {
-		if (subScope instanceof BlockScope) {
-			((BlockScope) subScope).adjustCurrentAndSubScopeLocalVariablePositions(delta);
-		}
-	}
-}
 /* Compute variable positions in scopes given an initial position offset
  * ignoring unused local variables.
  *
@@ -1435,7 +1393,7 @@ public void reportClashingDeclarations(LocalVariableBinding [] left, LocalVariab
 }
 
 @Override
-public boolean resolvingGuardExpression() {
+public Expression resolvingGuardExpression() {
 	return this.resolvingGuardExpression;
 }
 }

@@ -52,6 +52,7 @@ package org.eclipse.jdt.internal.compiler.ast;
 import static org.eclipse.jdt.internal.compiler.ast.ExpressionContext.INVOCATION_CONTEXT;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -803,22 +804,22 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 		return this.scope;
 	}
 
-	private void analyzeShape() { // Simple minded analysis for code assist & potential compatibility.
+	private void analyzeShape(TypeBinding targetType, MethodBinding sam, Scope skope) { // Simple minded analysis for code assist & potential compatibility.
 		class ShapeComputer extends ASTVisitor {
 			@Override
-			public boolean visit(TypeDeclaration type, BlockScope skope) {
+			public boolean visit(TypeDeclaration type, BlockScope ____) {
 				return false;
 			}
 			@Override
-			public boolean visit(TypeDeclaration type, ClassScope skope) {
+			public boolean visit(TypeDeclaration type, ClassScope ____) {
 				return false;
 			}
 			@Override
-			public boolean visit(LambdaExpression type, BlockScope skope) {
+			public boolean visit(LambdaExpression type, BlockScope ____) {
 				return false;
 			}
 		    @Override
-			public boolean visit(ReturnStatement returnStatement, BlockScope skope) {
+			public boolean visit(ReturnStatement returnStatement, BlockScope ____) {
 		    	if (returnStatement.expression != null) {
 		    		LambdaExpression.this.valueCompatible = true;
 		    		LambdaExpression.this.voidCompatible = false;
@@ -835,15 +836,34 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 			// When completion is still in progress, it is not possible to ask if the expression constitutes a statement expression. See https://bugs.eclipse.org/bugs/show_bug.cgi?id=435219
 			this.voidCompatible = this.assistNode ? true : ((Expression) this.body).statementExpression();
 			this.valueCompatible = true; // expression could be of type void - we can't determine that as we are working with unresolved expressions, for potential compatibility it is OK.
-		} else {
-			// For code assist, we need to be a bit tolerant/fuzzy here: the code is being written "just now", if we are too pedantic, selection/completion will break;
-			if (this.assistNode) {
-				this.voidCompatible = true;
-				this.valueCompatible = true;
-			}
-			this.body.traverse(new ShapeComputer(), null);
-			if (!this.returnsValue && !this.returnsVoid)
-				this.valueCompatible = this.body.doesNotCompleteNormally();
+			return;
+		}
+		// For code assist, we need to be a bit tolerant/fuzzy here: the code is being written "just now", if we are too pedantic, selection/completion will break;
+		if (this.assistNode) {
+			this.voidCompatible = true;
+			this.valueCompatible = true;
+			return;
+		}
+		Block block = (Block) this.body;
+		this.voidCompatible = true;   // assume
+		this.valueCompatible = false; // assume
+		int length = block.statements == null ? 0 : block.statements.length;
+		if (length == 0)
+			return; // void compatible, not value compatible
+
+		this.body.traverse(new ShapeComputer(), null);
+		if (this.returnsValue || this.returnsVoid)
+			return; // seen a return statement in body, know everything to know
+
+		if (sam.returnType.id == TypeIds.T_void)
+			return; // void compatibility: known, value compatibility: don't care
+
+		// We are here to ascertain value compatibility: precise determination requires resolution, we postpone that unless absolutely necessary
+		try {
+			this.valueCompatible = this.body.doesNotCompleteNormally();
+		} catch (UnsupportedOperationException uoe) {
+			LambdaExpression resolvedCopy = resolveExpressionExpecting(targetType, skope);
+			this.valueCompatible = resolvedCopy != null ? resolvedCopy.valueCompatible : true;
 		}
 	}
 
@@ -866,7 +886,7 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 		if (sam.parameters.length != this.arguments.length)
 			return false;
 
-		analyzeShape();
+		analyzeShape(targetType, sam, skope);
 		if (sam.returnType.id == TypeIds.T_void) {
 			if (!this.voidCompatible)
 				return false;
@@ -894,7 +914,10 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 
 		LambdaExpression copy = null;
 		try {
-			copy = cachedResolvedCopy(targetType, argumentsTypeElided(), false, skope); // if argument types are elided, we don't care for result expressions against *this* target, any valid target is OK.
+			copy = cachedResolvedCopy(targetType, argumentsTypeElided(),
+						false,// if argument types are elided, we don't care for result expressions against *this* target, any valid target is OK.
+						skope,
+						skope.isInOverloadDisambiguation());
 		} catch (CopyFailureException cfe) {
 			if (this.assistNode)
 				return CompatibilityResult.COMPATIBLE; // can't type check result expressions, just say yes.
@@ -948,7 +971,7 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 		private static final long serialVersionUID = 1L;
 	}
 
-	private LambdaExpression cachedResolvedCopy(TypeBinding targetType, boolean anyTargetOk, boolean requireExceptionAnalysis, Scope outerScope) {
+	private LambdaExpression cachedResolvedCopy(TypeBinding targetType, boolean anyTargetOk, boolean requireExceptionAnalysis, Scope outerScope, boolean inOverloadDisambiguation) {
 		if (this.committed && outerScope instanceof BlockScope) {
 			this.enclosingScope = (BlockScope) outerScope;
 			// trust the result of any previous shape analysis:
@@ -984,7 +1007,8 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 		IErrorHandlingPolicy oldPolicy = this.enclosingScope.problemReporter().switchErrorHandlingPolicy(silentErrorHandlingPolicy);
 		try {
 			if (copy == null) {
-				copy = copy();
+				boolean improperParam = Arrays.stream(sam.parameters).anyMatch(t -> !t.isProperType(true));
+				copy = copy(improperParam || inOverloadDisambiguation);
 				if (copy == null)
 					throw new CopyFailureException();
 				if (InferenceContext18.DEBUG) {
@@ -1028,7 +1052,7 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 	public LambdaExpression resolveExpressionExpecting(TypeBinding targetType, Scope skope) {
 		LambdaExpression copy = null;
 		try {
-			copy = cachedResolvedCopy(targetType, false, true, null /* to be safe we signal: not yet committed */);
+			copy = cachedResolvedCopy(targetType, false, true, null /* to be safe we signal: not yet committed */, skope.isInOverloadDisambiguation());
 		} catch (CopyFailureException cfe) {
 			return null;
 		}
@@ -1081,7 +1105,7 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 
 		LambdaExpression copy;
 		try {
-			copy = cachedResolvedCopy(s, true /* any resolved copy is good */, false, null /*not yet committed*/); // we expect a cached copy - otherwise control won't reach here.
+			copy = cachedResolvedCopy(s, true /* any resolved copy is good */, false, null /*not yet committed*/, skope.isInOverloadDisambiguation()); // we expect a cached copy - otherwise control won't reach here.
 		} catch (CopyFailureException cfe) {
 			if (this.assistNode)
 				return false;
@@ -1124,7 +1148,7 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 	/**
 	 * @return a virgin copy of `this' by reparsing the stashed textual form.
 	 */
-	LambdaExpression copy() {
+	LambdaExpression copy(boolean nonFinalSituation) {
 		final Parser parser = new Parser(this.enclosingScope.problemReporter(), false);
 		char [] source = new char [this.sourceEnd+1];
 		System.arraycopy(this.text, 0, source, this.sourceStart, this.sourceEnd - this.sourceStart + 1);
@@ -1134,7 +1158,7 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 		if (copy != null) { // ==> syntax errors == null
 			if (copy.sourceStart != this.sourceStart || copy.sourceEnd != this.sourceEnd)
 				return null; // something wrong
-			shareInferenceCaches(copy);
+			shareInferenceCaches(copy, nonFinalSituation);
 			copy.assistNode = this.assistNode;
 			copy.enclosingScope = this.enclosingScope;
 			copy.text = this.text; // discard redundant textual copy
@@ -1142,16 +1166,18 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 		return copy;
 	}
 
-	private void shareInferenceCaches(LambdaExpression copy) {
+	private void shareInferenceCaches(LambdaExpression copy, boolean nonFinalSituation) {
 		// A speculative copy can contain nested lambdas. Link each collected lambda to its
 		// original lambda and share the per-target inference cache.
-		// A cache entry is a resolved lambda copy and owns its parameter bindings. Nested
-		// lambdas may use parameters from an enclosing lambda, so collectLambdas() stops
-		// below a lambda with parameters. Caches below that point stay local to the
-		// enclosing copy.
+
+		// Such sharing must be avoided if the nested lambda may depend on
+		// (1) a type that has not yet been finally determined
+		// (2) a local type declared within the current lambda
+		// See collectLambdas() for details of this bounded search.
+
 		// Both traversals start at the root and visit nested lambdas in source order.
-		List<LambdaExpression> sourceLambdas = collectLambdas(this);
-		List<LambdaExpression> copiedLambdas = collectLambdas(copy);
+		List<LambdaExpression> sourceLambdas = collectLambdas(this, nonFinalSituation);
+		List<LambdaExpression> copiedLambdas = collectLambdas(copy, nonFinalSituation);
 		if (sourceLambdas.size() != copiedLambdas.size())
 			throw new CopyFailureException();
 		for (int i = 0; i < sourceLambdas.size(); i++) {
@@ -1168,15 +1194,48 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 		}
 	}
 
-	private static List<LambdaExpression> collectLambdas(LambdaExpression root) {
+	private static List<LambdaExpression> collectLambdas(LambdaExpression root, boolean nonFinalSituation) {
+		// collect all nested lambdas excluding those that potentially depend on types from an outer scope
+		@SuppressWarnings("serial")
+		class TypeDeclFound extends RuntimeException { /* marker only */}
 		List<LambdaExpression> lambdas = new ArrayList<>();
-		root.traverse(new ASTVisitor() {
-			@Override
-			public boolean visit(LambdaExpression lambda, BlockScope skope) {
-				lambdas.add(lambda);
-				return lambda.arguments.length == 0; // nested lambdas may use these parameters
-			}
-		}, root.enclosingScope);
+		try {
+			root.traverse(new ASTVisitor() {
+				@Override
+				public boolean visit(LambdaExpression lambda, BlockScope skope) {
+					lambdas.add(lambda);
+					if (nonFinalSituation && lambda.argumentsTypeElided()) {
+						// Lambda declares implicitly declared arguments whose types are not yet finalized.
+						// Do not collect nested lambdas that could hold a reference to such an argument.
+						return false;
+					}
+					return true;
+				}
+				@Override
+				public boolean visit(LocalDeclaration localDeclaration, BlockScope scope) {
+					if (localDeclaration.isVarTyped(scope)
+							&& localDeclaration.initialization instanceof QualifiedAllocationExpression alloc
+							&& alloc.anonymousType != null) {
+						// var x = new Foo() { }
+						// Here local x would make the anonymous type referencable in code below this point.
+						// Do not collect any lambdas that could hold a reference to the anon type.
+						throw new TypeDeclFound();
+					}
+					return true;
+				}
+				@Override
+				public boolean visit(TypeDeclaration localTypeDeclaration, BlockScope scope) {
+					if ((localTypeDeclaration.bits & ASTNode.IsAnonymousType) == 0) {
+						// local type is named, so it could be referenced in code below this point.
+						// Do not collect any lambdas that could hold a reference to the named local type.
+						throw new TypeDeclFound();
+					}
+					return false; // never descend into any local type
+				}
+			}, root.enclosingScope);
+		} catch (TypeDeclFound found) {
+			// nothing, just abort the traversal
+		}
 		return lambdas;
 	}
 
@@ -1583,9 +1642,37 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 	}
 
 	boolean updateLocalTypes() {
-		if (this.descriptor == null || this.localTypes == null)
+		if (this.descriptor == null)
 			return false;
-		LocalTypeSubstitutor substor = new LocalTypeSubstitutor(this.localTypes, null/*lambda method is never static*/);
+		Map<Integer,LocalTypeBinding> collected = new HashMap<>();
+		if (this.localTypes != null)
+			collected.putAll(this.localTypes);
+		// An inferred local variable type can contain an anonymous type several type arguments deep.
+		TypeBindingVisitor collector = new TypeBindingVisitor() {
+			@Override
+			public boolean visit(ReferenceBinding type) {
+				if (type instanceof LocalTypeBinding localType)
+					collected.put(localType.sourceStart, localType);
+				return false;
+			}
+			@Override
+			public boolean visit(TypeVariableBinding variable) {
+				return false; // skip the bounds of type variables
+			}
+		};
+		Scope skope = this.scope;
+		while (skope instanceof BlockScope bscope) {
+			for (LocalVariableBinding local : bscope.locals) {
+				if (local == null)
+					break;
+				if (local.type != null && (local.type.tagBits & TagBits.ContainsNestedTypeReferences) != 0)
+					TypeBindingVisitor.visit(collector, local.type);
+			}
+			skope = bscope.parent;
+		}
+		if (collected.isEmpty())
+			return false;
+		LocalTypeSubstitutor substor = new LocalTypeSubstitutor(collected, null/*lambda method is never static*/);
 		NullSubstitution subst = new NullSubstitution(this.scope.environment());
 		updateLocalTypesInMethod(this.binding, substor, subst);
 		updateLocalTypesInMethod(this.descriptor, substor, subst);

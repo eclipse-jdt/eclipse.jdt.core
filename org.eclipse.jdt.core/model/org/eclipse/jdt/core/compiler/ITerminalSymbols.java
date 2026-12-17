@@ -221,7 +221,12 @@ public interface ITerminalSymbols {
 	/** @since 3.38 */
 	int TokenNameUNDERSCORE = 416;
 
-	/** @since 3.48 BETA_JAVA28 */
-	int TokenNameRestrictedIdentifiervalue = 417;
+	/**
+	 * @since 3.49
+	 */
+	int TokenNamemodule = 417;
+
+	/** @since 3.49 BETA_JAVA28 */
+	int TokenNameRestrictedIdentifiervalue = 418;
 
 }

@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2020, 2023 IBM Corporation.
+ * Copyright (c) 2020, 2026 IBM Corporation.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -17,6 +17,7 @@ package org.eclipse.jdt.compiler.apt.tests.processors.elements;
 import static org.junit.Assert.fail;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -98,6 +99,8 @@ public class RecordElementProcessor extends BaseElementProcessor {
 		testRecords8();
 		testRecords9();
 		testRecords10();
+		testRecordFieldOrder();
+		testRecordComponentDocComment();
 	}
 
 	public void testPreviewFlagTrue() throws IOException {
@@ -249,6 +252,20 @@ public class RecordElementProcessor extends BaseElementProcessor {
 			}
 		}
 		return null;
+	}
+	public void testRecordFieldOrder() {
+		TypeElement record = find(this.roundEnv.getRootElements(), "Point");
+		assertNotNull("TypeElement for record should not be null", record);
+		List<String> fields = ElementFilter.fieldsIn(record.getEnclosedElements()).stream().map(f -> f.getSimpleName().toString()).collect(Collectors.toList());
+		List<String> componentFields = Arrays.asList("comp_", "comp2_", "comp3_", "comp4_", "comp5_", "comp6_");
+		List<String> staticFields = Arrays.asList("field1", "field2", "field3");
+		assertEquals("Incorrect order of the component fields", componentFields, fields.stream().filter(componentFields::contains).collect(Collectors.toList()));
+		assertEquals("Incorrect order of the static fields", staticFields, fields.stream().filter(staticFields::contains).collect(Collectors.toList()));
+		if (!this.isBinaryMode) {
+			List<String> all = new ArrayList<>(componentFields);
+			all.addAll(staticFields);
+			assertEquals("Incorrect order of the fields", all, fields);
+		}
 	}
 	public void testRecords4a() {
 		Set<? extends Element> elements = roundEnv.getRootElements();
@@ -575,6 +592,22 @@ public class RecordElementProcessor extends BaseElementProcessor {
 		verifyAnnotations(field, new String[]{"@Marker4()"});
 		asType = field.asType();
 		verifyAnnotations(asType, new String[]{});
+	}
+	public void testRecordComponentDocComment() {
+		TypeElement record = find(roundEnv.getRootElements(), "DocumentedRecord");
+		assertNotNull("TypeElement for record should not be null", record);
+		List<? extends RecordComponentElement> components = record.getRecordComponents();
+		assertEquals("incorrect no of record components", 2, components.size());
+		for (RecordComponentElement component : components) {
+			assertNull("doc comment of the record component " + component, _elementUtils.getDocComment(component));
+		}
+		assertNull("doc comment of the accessor of a", _elementUtils.getDocComment(components.get(0).getAccessor()));
+		for (VariableElement field : ElementFilter.fieldsIn(record.getEnclosedElements())) {
+			assertNull("doc comment of the field " + field, _elementUtils.getDocComment(field));
+		}
+		String accessorComment = _elementUtils.getDocComment(components.get(1).getAccessor());
+		assertNotNull("doc comment of the accessor of b", accessorComment);
+		assertEquals("doc comment of the accessor of b", "The accessor of b.", accessorComment.trim());
 	}
 	public void testRecordsConstructors() {
 		Set<? extends Element> elements = roundEnv.getRootElements();

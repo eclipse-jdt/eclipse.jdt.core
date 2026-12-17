@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2021, 2024 IBM Corporation and others.
+ * Copyright (c) 2021, 2026 IBM Corporation and others.
  * All rights reserved. This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License v1.0
  * which accompanies this distribution, and is available at
@@ -9689,8 +9689,6 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/3559
 	// Boolean switch inconsistency between ECJ and javac
 	public void testIssue3559() throws Exception {
-		if (this.complianceLevel > ClassFileConstants.JDK23) // 21-23 testing is good enough
-			return;
 		runNegativeTest(
 			new String[] {
 				"X.java",
@@ -12148,4 +12146,423 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 			"AA");
 	}
 
+	// A permitted subtype that is not accessible at the switch (package private, other package)
+	// can't be named in a case label, so no missing patterns must be suggested.
+	public void testSealedSelectorInaccessiblePermittedSubtype() {
+		assertMissingPatterns(new String[] {
+			"p/S.java",
+			"""
+			package p;
+			public sealed interface S {
+				final class Pub implements S {}
+			}
+			final class Hidden implements S {}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.S;
+			class X {
+				int foo(S s) {
+					return switch (s) {
+						case S.Pub _ -> 1;
+					};
+				}
+			}
+			"""
+		} /* no expected patterns */);
+	}
+
+	// Same hierarchy, but the switch lives in the package of the hidden subtype: it can be named.
+	public void testSealedSelectorPackagePrivatePermittedSubtypeSamePackage() {
+		assertMissingPatterns(new String[] {
+			"p/S.java",
+			"""
+			package p;
+			public sealed interface S {
+				final class Pub implements S {}
+			}
+			final class Hidden implements S {}
+			""",
+			"p/X.java",
+			"""
+			package p;
+			class X {
+				int foo(S s) {
+					return switch (s) {
+						case S.Pub _ -> 1;
+					};
+				}
+			}
+			"""
+		}, "Hidden _");
+	}
+
+	// The inaccessible permitted subtype would be needed in a nested record pattern: "Box(Hidden _)".
+	public void testRecordComponentInaccessiblePermittedSubtype() {
+		assertMissingPatterns(new String[] {
+			"p/S.java",
+			"""
+			package p;
+			public sealed interface S {
+				final class Pub implements S {}
+				record Box(S s) {}
+			}
+			final class Hidden implements S {}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.S;
+			class X {
+				int foo(S.Box b) {
+					return switch (b) {
+						case S.Box(S.Pub _) -> 1;
+					};
+				}
+			}
+			"""
+		} /* no expected patterns */);
+	}
+
+	// The uncovered alternative is accessible, but a trailing component type of the missing
+	// pattern is not: "Pair(B _, Hidden _)" can't be written in package q.
+	public void testRecordTrailingComponentInaccessibleType() {
+		assertMissingPatterns(new String[] {
+			"p/T.java",
+			"""
+			package p;
+			public sealed interface T {
+				final class A implements T {}
+				final class B implements T {}
+				record Pair(T t, Hidden h) {}
+			}
+			final class Hidden {}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.T;
+			class X {
+				int foo(T.Pair pair) {
+					return switch (pair) {
+						case T.Pair(T.A _, Object _) -> 1;
+					};
+				}
+			}
+			"""
+		} /* no expected patterns */);
+	}
+
+	// The inaccessible type is in a *covered* leading column that is copied into the missing
+	// pattern: "Pair(Hidden _, B _)" can't be written in package q.
+	public void testRecordCoveredLeadingComponentInaccessibleType() {
+		assertMissingPatterns(new String[] {
+			"p/T.java",
+			"""
+			package p;
+			public sealed interface T {
+				final class A implements T {}
+				final class B implements T {}
+				record Pair(Hidden h, T t) {}
+			}
+			final class Hidden {}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.T;
+			class X {
+				int foo(T.Pair pair) {
+					return switch (pair) {
+						case T.Pair(Object _, T.A _) -> 1;
+					};
+				}
+			}
+			"""
+		} /* no expected patterns */);
+	}
+
+	// A public permitted subtype that is a member of a package private class has no accessible
+	// qualification path from package q, so "M _" can't be written there.
+	public void testSealedSelectorPublicMemberOfInaccessibleClass() {
+		assertMissingPatterns(new String[] {
+			"p/S.java",
+			"""
+			package p;
+			public sealed interface S permits S.Pub, Holder.M {
+				final class Pub implements S {}
+			}
+			final class Holder {
+				public static final class M implements S {}
+			}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.S;
+			class X {
+				int foo(S s) {
+					return switch (s) {
+						case S.Pub _ -> 1;
+					};
+				}
+			}
+			"""
+		} /* no expected patterns */);
+	}
+
+	// The member type of a package private interface is inherited by the public selector type, so
+	// it can legally be written as "S.M" in package q and is still suggested.
+	public void testSealedSelectorMemberInheritedBySelector() {
+		assertMissingPatterns(new String[] {
+			"p/S.java",
+			"""
+			package p;
+			public sealed interface S extends Base permits S.Pub, Base.M {
+				final class Pub implements S {}
+			}
+			interface Base {
+				final class M implements S {}
+			}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.S;
+			class X {
+				int foo(S s) {
+					return switch (s) {
+						case S.Pub _ -> 1;
+					};
+				}
+			}
+			"""
+		}, "M _");
+	}
+
+	// The member type of a package private class is inherited by the class declaring the switch
+	// (through a public subclass), so it can legally be written by its simple name and is suggested.
+	public void testSealedSelectorMemberInheritedByEnclosingClass() {
+		assertMissingPatterns(new String[] {
+			"p/S.java",
+			"""
+			package p;
+			public sealed interface S permits S.Pub, Holder.M {
+				final class Pub implements S {}
+			}
+			class Holder {
+				public static final class M implements S {}
+			}
+			""",
+			"p/F.java",
+			"""
+			package p;
+			public class F extends Holder {}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.S;
+			class X extends p.F {
+				int foo(S s) {
+					return switch (s) {
+						case S.Pub _ -> 1;
+					};
+				}
+			}
+			"""
+		}, "M _");
+	}
+
+	private String[] sealedAcrossModules(String libModuleInfo) {
+		associateToModule("lib", "lib/module-info.java", "p/S.java", "r/Impl.java");
+		associateToModule("app", "app/module-info.java", "q/X.java");
+		return new String[] {
+			"lib/module-info.java",
+			libModuleInfo,
+			"p/S.java",
+			"""
+			package p;
+			public sealed interface S permits S.Pub, r.Impl {
+				final class Pub implements S {}
+			}
+			""",
+			"r/Impl.java",
+			"""
+			package r;
+			public final class Impl implements p.S {}
+			""",
+			"app/module-info.java",
+			"""
+			module app {
+				requires lib;
+			}
+			""",
+			"q/X.java",
+			"""
+			package q;
+			import p.S;
+			class X {
+				int foo(S s) {
+					return switch (s) {
+						case S.Pub _ -> 1;
+					};
+				}
+			}
+			"""
+		};
+	}
+
+	// A public permitted subtype in a package that is not exported to the switch's module can't be named.
+	public void testSealedSelectorPermittedSubtypeInNonExportedPackage() {
+		assertMissingPatterns(sealedAcrossModules(
+			"""
+			module lib {
+				exports p;
+			}
+			""") /* no expected patterns */);
+	}
+
+	// Control for the above: once the package is exported, the subtype is suggested.
+	public void testSealedSelectorPermittedSubtypeInExportedPackage() {
+		assertMissingPatterns(sealedAcrossModules(
+			"""
+			module lib {
+				exports p;
+				exports r;
+			}
+			"""), "Impl _");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5846
+	// Assigning a pattern binding declared in a guard is rejected as "referenced from a guard"
+	public void testIssue5846() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				public class X {
+				        static String m(Object o, Object p) {
+				                return switch (o) {
+				                        case Integer i when p instanceof Long l && (l = l + 1) > 1 -> "big " + i;
+				                        default -> "other";
+				                };
+				        }
+
+				        public static void main(String[] args) {
+				                System.out.println(m(1, 1L));
+				        }
+				}
+				""",
+			},
+			"big 1");
+	}
+
+    // https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5845
+    // A guard that is always false but isn't a constant expression is rejected as one
+    public void testIssue5845() {
+        runConformTest(
+                new String[] {
+                    "X.java",
+                    """
+					public class X {
+					    static String m(Object o) {
+					        return switch (o) {
+					        case Float f when f == null && false -> "never";
+					        case Float f when foo() || true -> "float";
+					        case Float f -> "float 2";
+					        default -> "other";
+					        };
+					    }
+
+					    static boolean foo() {
+					    	System.out.print("foo ");
+					        return false;
+					    }
+					    public static void main(String[] args) {
+					        System.out.println(m(1.0F));
+					    }
+					}
+                    """
+                },
+                "foo float"); //$NON-NLS-1$
+    }
+    public void testIssue5730() {
+		runNegativeTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+							static void m(Object o, int x) {
+								switch (o) {
+									case String s:
+										while (true) { }
+									case Integer i:
+										break;
+									default:
+										break;
+								}
+							}
+							static void n(Object o, int x) {
+								switch (o) {
+									case String s:
+										while (x == 0 || true) { }
+									case Integer i:
+										break;
+									default:
+										break;
+								}
+							}
+						}
+						""",
+				},
+				"----------\n" +
+				"1. ERROR in X.java (at line 16)\n" +
+				"	case Integer i:\n" +
+				"	^^^^^^^^^^^^^^\n" +
+				"Illegal fall-through to a pattern\n" +
+				"----------\n");
+	}
+	public void testIssue5730_switchInLoop() {
+		runNegativeTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+							interface V { void run(String x); }
+							interface R { Object get(Object x); }
+							static void ex(V v) {}
+							static void ex(R r) {}
+							static void m() {
+								ex(x -> { do { switch (x) { case String s -> throw new RuntimeException(); } } while (false); });
+							}
+						}
+						""",
+				},
+				"----------\n" +
+				"1. ERROR in X.java (at line 7)\n" +
+				"	ex(x -> { do { switch (x) { case String s -> throw new RuntimeException(); } } while (false); });\n" +
+				"	^^\n" +
+				"The method ex(X.V) is ambiguous for the type X\n" +
+				"----------\n");
+	}
+	public void testIssue5730_switchWithDefaultBeforeLoop() {
+		runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+							interface V { void run(String x); }
+							interface R { Object get(Object x); }
+							static void ex(V v) { System.out.println("V"); }
+							static void ex(R r) { System.out.println("R"); }
+							public static void main(String[] args) {
+								ex(x -> { switch (x.hashCode()) { case 1 -> System.out.print(""); default -> {} } while (x.hashCode() > 0) { } });
+							}
+						}
+						""",
+				},
+				"V");
+	}
 }

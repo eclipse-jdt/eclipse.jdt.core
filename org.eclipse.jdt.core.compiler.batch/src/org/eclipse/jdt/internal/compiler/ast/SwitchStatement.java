@@ -99,6 +99,7 @@ public class SwitchStatement extends Expression {
 	public final static int LabeledBlockStatementGroup = ASTNode.Bit5;
 	public final static int BarricadeInjectedDefault = ASTNode.Bit6;
 	public final static int HasNondefaultCase = ASTNode.Bit7;
+	public final static int EnhancedSwitch = ASTNode.Bit8;
 
 	// for switch on strings
 	private static final char[] SecretSelectorVariableName = " selector".toCharArray(); //$NON-NLS-1$
@@ -122,6 +123,7 @@ public class SwitchStatement extends Expression {
 	 * reconstructed (e.g. a selector that is neither sealed nor a record).
 	 */
 	public List<String> missingCasePatterns = new ArrayList<>(0);
+	private boolean hasUnnameableMissingPattern; // a missing pattern names a type inaccessible at the switch
 
 	/*
 	 * The RNode / TNode / PatternNode tree together implement the
@@ -536,6 +538,8 @@ public class SwitchStatement extends Expression {
 
 	private void complainIfNotExhaustiveSwitch(BlockScope upperScope, TypeBinding selectorType, CompilerOptions compilerOptions) {
 
+		boolean isEnhanced = isEnhancedSwitch(upperScope, selectorType);
+
 		// When a case pattern failed applicability/cast checks, the switch is already in error; don't
 		// pile on a redundant missing-default/exhaustiveness diagnostic (matches javac's behavior).
 		if (this.caseElementsHaveErrors) {
@@ -543,7 +547,6 @@ public class SwitchStatement extends Expression {
 			return;
 		}
 
-		boolean isEnhanced = isEnhancedSwitch(upperScope, selectorType);
 		// JLS 14.11.1.1: T is an enum class E and P covers T when P contains all names of E's enum
 		// constants (a default label is then permitted but not required).
 		if (selectorType != null && selectorType.isEnum()) {
@@ -631,6 +634,7 @@ public class SwitchStatement extends Expression {
 	}
 
 	private boolean isEnhancedSwitch(BlockScope upperScope, TypeBinding expressionType) {
+
 		if (expressionType == null || this instanceof SwitchExpression)
 			return false;
 		if (JavaFeature.PATTERN_MATCHING_IN_SWITCH.isSupported(upperScope.compilerOptions())) {
@@ -643,6 +647,7 @@ public class SwitchStatement extends Expression {
 						 nonTraditionalSelector = false;
 			}
 			if (nonTraditionalSelector || this.containsPatterns || this.containsNull) {
+				this.switchBits |= EnhancedSwitch;
 				return true;
 			}
 		}
@@ -673,18 +678,20 @@ public class SwitchStatement extends Expression {
 		 */
 		final PatternNode leaf;
 		final boolean missing;
+		final boolean unnameable; // some type in the pattern is not accessible at the switch
 
-		private Alternative(List<String> parts, String display, PatternNode leaf, boolean missing) {
+		private Alternative(List<String> parts, String display, PatternNode leaf, boolean missing, boolean unnameable) {
 			this.parts = parts;
 			this.display = display;
 			this.leaf = leaf;
 			this.missing = missing;
+			this.unnameable = unnameable;
 		}
-		static Alternative of(List<String> parts, PatternNode leaf, boolean missing) {
-			return new Alternative(parts, null, leaf, missing);
+		static Alternative of(List<String> parts, PatternNode leaf, boolean missing, boolean unnameable) {
+			return new Alternative(parts, null, leaf, missing, unnameable);
 		}
-		static Alternative of(String display, PatternNode leaf, boolean missing) {
-			return new Alternative(null, display, leaf, missing);
+		static Alternative of(String display, PatternNode leaf, boolean missing, boolean unnameable) {
+			return new Alternative(null, display, leaf, missing, unnameable);
 		}
 		@Override
 		public String toString() {
@@ -694,6 +701,8 @@ public class SwitchStatement extends Expression {
 
 	private void findMissingCasePatterns(BlockScope skope, CompilerOptions compilerOptions, RNode head,
 			List<TNode> tNodeList2) {
+		if (this.hasUnnameableMissingPattern)
+			return; // nothing will be suggested anyway
 		MissingPatternCollector collector = new MissingPatternCollector(head);
 		head.traverse(collector); // begins the recursion at the head RNode
 		addMissingCasePatterns(collector.missingPatterns);
@@ -706,6 +715,10 @@ public class SwitchStatement extends Expression {
 	 * is unspecified. A TreeSet also removes duplicates and yields a stable order.
 	 */
 	private void addMissingCasePatterns(Collection<String> patterns) {
+		if (this.hasUnnameableMissingPattern) {
+			this.missingCasePatterns.clear(); // some missing pattern can't be named here: suggest nothing
+			return;
+		}
 		if (patterns.isEmpty())
 			return;
 		Set<String> all = new TreeSet<>(this.missingCasePatterns);
@@ -722,6 +735,45 @@ public class SwitchStatement extends Expression {
 	/** A type pattern binding the unnamed variable, e.g. {@code "R1 _"}. */
 	static String typePatternString(TypeBinding type) {
 		return simpleTypeName(type) + " _"; //$NON-NLS-1$
+	}
+
+	/**
+	 * Whether {@code type} can be written in a case pattern of this switch (JLS 6.6, 7.7). Its package
+	 * must be readable from the current module (exported to it), the type itself must be accessible
+	 * and there must be a legal way to name it: a top level type by its (qualified) name, a member
+	 * type by its simple name when that is in scope (e.g. inherited by an enclosing class), or
+	 * qualified by an accessible type that has it as a (possibly inherited) member - its enclosing
+	 * type or the selector type.
+	 */
+	private boolean isNameable(TypeBinding type) {
+		return isNameable(type, true);
+	}
+
+	/** @param trySelector whether the selector type may serve as qualifier (only at the top level, avoids cycles) */
+	private boolean isNameable(TypeBinding type, boolean trySelector) {
+		if (!(type.leafComponentType().erasure() instanceof ReferenceBinding ref) || ref.isTypeVariable())
+			return true; // base types; type variables are named by their own name
+		if (ref.fPackage != null && !this.scope.module().canAccess(ref.fPackage))
+			return false; // e.g. a public type in a package that is not exported to this module
+		if (!ref.canBeSeenBy(this.scope))
+			return false;
+		if (!ref.isMemberType())
+			return true;
+		TypeBinding bySimpleName = this.scope.getType(ref.sourceName);
+		if (bySimpleName != null && bySimpleName.isValidBinding() && TypeBinding.equalsEquals(bySimpleName.erasure(), ref))
+			return true;
+		if (isNameableMemberOf(ref, ref.enclosingType()))
+			return true;
+		TypeBinding selectorType = this.expression.resolvedType;
+		return trySelector && selectorType != null && isNameableMemberOf(ref, selectorType.erasure());
+	}
+
+	/** Whether {@code member} can be named as {@code Q.member} with {@code Q} a nameable {@code qualifier}. */
+	private boolean isNameableMemberOf(ReferenceBinding member, TypeBinding qualifier) {
+		if (!(qualifier instanceof ReferenceBinding q) || TypeBinding.equalsEquals(q, member) || !isNameable(q, false))
+			return false;
+		ReferenceBinding found = this.scope.getMemberType(member.sourceName, q);
+		return found != null && found.isValidBinding() && TypeBinding.equalsEquals(found.erasure(), member);
 	}
 
 	class MissingPatternCollector extends NodeVisitor {
@@ -752,8 +804,13 @@ public class SwitchStatement extends Expression {
 		private List<String> missingPatternStrings(RNode r, Set<TypeBinding> recordsOnPath) {
 			List<String> strings = new ArrayList<>();
 			for (Alternative alt : enumerateRecord(r, recordsOnPath)) {
-				if (alt.missing)
+				if (alt.missing) {
+					if (alt.unnameable) {
+						SwitchStatement.this.hasUnnameableMissingPattern = true;
+						return new ArrayList<>(0); // nothing will be suggested anyway
+					}
 					strings.add(alt.display);
+				}
 			}
 			return strings;
 		}
@@ -773,9 +830,10 @@ public class SwitchStatement extends Expression {
 				return result; // guard against (mutually) recursive record types.
 			try {
 				String name = simpleName(recordType);
+				boolean recordUnnameable = !isNameable(recordType);
 				for (Alternative alt : enumerateColumns(recordType, r.firstComponent, 0, null, recordsOnPath)) {
 					String display = name + "(" + String.join(", ", alt.parts) + ")"; //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
-					result.add(Alternative.of(display, alt.leaf, alt.missing));
+					result.add(Alternative.of(display, alt.leaf, alt.missing, recordUnnameable || alt.unnameable));
 				}
 			} finally {
 				recordsOnPath.remove(recordType.erasure());
@@ -798,37 +856,42 @@ public class SwitchStatement extends Expression {
 			RecordComponentBinding[] comps = rec.components();
 			if (comps == null || idx >= comps.length) {
 				// All components consumed: hand the last leaf back to the caller to continue from.
-				result.add(Alternative.of(new ArrayList<>(), incomingLeaf, false));
+				result.add(Alternative.of(new ArrayList<>(), incomingLeaf, false, false));
 				return result;
 			}
 			if (columnNode == null) {
 				// No coverage information for the remaining columns => everything from here is missing.
-				result.add(Alternative.of(totalsFrom(comps, idx), null, true));
+				result.add(Alternative.of(totalsFrom(comps, idx), null, true, anyUnnameable(comps, idx)));
 				return result;
 			}
 			for (TypeBinding u : universe(comps[idx].type)) {
 				String uName = typePattern(u);
+				boolean uUnnameable = !isNameable(u);
 				PatternNode child = findCovering(columnNode, u);
 				if (child == null) {
 					// 'u' is not covered at this column at all; remaining columns can be anything.
-					result.add(Alternative.of(prepend(uName, totalsFrom(comps, idx + 1)), null, true));
+					result.add(Alternative.of(prepend(uName, totalsFrom(comps, idx + 1)), null, true,
+							uUnnameable || anyUnnameable(comps, idx + 1)));
 				} else if (child.nested != null && !child.unconditional) {
 					// Matched by a nested record pattern: the slot is covered only for those nested
 					// combinations that are themselves covered, and the enclosing record's next column
 					// is threaded onto the nested leaves.
 					for (Alternative inner : enumerateRecord(child.nested, recordsOnPath)) {
 						if (inner.missing) {
-							result.add(Alternative.of(prepend(inner.display, totalsFrom(comps, idx + 1)), null, true));
+							result.add(Alternative.of(prepend(inner.display, totalsFrom(comps, idx + 1)), null, true,
+									inner.unnameable || anyUnnameable(comps, idx + 1)));
 							continue;
 						}
 						TNode nextColumn = inner.leaf != null ? inner.leaf.next : null;
 						for (Alternative rest : enumerateColumns(rec, nextColumn, idx + 1, inner.leaf, recordsOnPath))
-							result.add(Alternative.of(prepend(inner.display, rest.parts), rest.leaf, rest.missing));
+							result.add(Alternative.of(prepend(inner.display, rest.parts), rest.leaf, rest.missing,
+									inner.unnameable || rest.unnameable));
 					}
 				} else {
 					// A total (type) pattern covers this slot's value; continue with the remaining columns.
 					for (Alternative rest : enumerateColumns(rec, child.next, idx + 1, child, recordsOnPath))
-						result.add(Alternative.of(prepend(uName, rest.parts), rest.leaf, rest.missing));
+						result.add(Alternative.of(prepend(uName, rest.parts), rest.leaf, rest.missing,
+								uUnnameable || rest.unnameable));
 				}
 			}
 			return result;
@@ -847,6 +910,15 @@ public class SwitchStatement extends Expression {
 			for (int i = from; i < comps.length; i++)
 				totals.add(typePattern(comps[i].type));
 			return totals;
+		}
+
+		/** Whether any of the component types {@code [from..k]} is not accessible at the switch. */
+		private boolean anyUnnameable(RecordComponentBinding[] comps, int from) {
+			for (int i = from; i < comps.length; i++) {
+				if (!isNameable(comps[i].type))
+					return true;
+			}
+			return false;
 		}
 
 		/** The simple (unqualified) name of a type, e.g. {@code "Root"} rather than {@code "X.Root"}. */
@@ -1002,8 +1074,12 @@ public class SwitchStatement extends Expression {
 			Set<ReferenceBinding> detailedRecords) {
 		List<String> patterns = new ArrayList<>();
 		for (ReferenceBinding uncovered : uncoveredTypes) {
+			if (this.hasUnnameableMissingPattern)
+				break; // nothing will be suggested anyway
 			if (detailedRecords.contains(uncovered))
 				continue; // already reported in its more precise, nested form.
+			if (!isNameable(uncovered))
+				this.hasUnnameableMissingPattern = true; // e.g. package private in another package
 			patterns.add(typePatternString(uncovered));
 		}
 		addMissingCasePatterns(patterns);
@@ -1591,14 +1667,22 @@ public class SwitchStatement extends Expression {
 
 	@Override
 	public boolean doesNotCompleteNormally() {
+
+		// Part 1 - Structural: can operate on resolved/unresolved `this`
 		if (this.statements == null || this.statements.length == 0)
 			return false;
-		if (!isExhaustive() && this.defaultCase == null) // selector not covered by cases - will escape.
-			return false;
+
 		for (Statement statement : this.statements) {
 			if (statement.breaksOut(null))
 				return false;
 		}
+
+		// Part 2 Requires resolution.
+		if (this.scope == null)
+			throw new UnsupportedOperationException("Operation not supported on unresolved AST node"); //$NON-NLS-1$
+
+		if ((this.switchBits & EnhancedSwitch) == 0 && this.defaultCase == null) // selector not covered by cases - will escape.
+			return false;
 		return this.statements[this.statements.length - 1].doesNotCompleteNormally();
 	}
 
