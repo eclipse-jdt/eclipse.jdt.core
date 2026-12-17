@@ -1206,4 +1206,34 @@ public class SwitchPatternTest22 extends AbstractBatchCompilerTest {
 			},
 			"654321\n123456");
 	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5888
+	// NPE in TypePattern.isUnconditional() when switch selector type cannot be resolved
+	// and a case label has multiple (either-or) patterns
+	public void testUnresolvedSelectorTypeWithMultiPattern() {
+		runNegativeTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+							interface Action {}
+							interface ActionWithSetupAndResult extends Action {}
+							interface Wait {}
+							public String getColor(IItemModel model) {
+								return switch (model) {
+									case ActionWithSetupAndResult _, Action _ -> "action";
+									case Wait _ -> "wait";
+									default -> throw new IllegalArgumentException("Missing case: " + model.getClass().getName());
+								};
+							}
+						}
+						"""
+				},
+				"----------\n" +
+				"1. ERROR in X.java (at line 5)\n" +
+				"	public String getColor(IItemModel model) {\n" +
+				"	                       ^^^^^^^^^^\n" +
+				"IItemModel cannot be resolved to a type\n" +
+				"----------\n");
+	}
 }

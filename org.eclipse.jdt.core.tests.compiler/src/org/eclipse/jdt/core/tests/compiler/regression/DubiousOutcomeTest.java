@@ -15,6 +15,7 @@ package org.eclipse.jdt.core.tests.compiler.regression;
 
 import junit.framework.Test;
 import org.eclipse.jdt.core.tests.compiler.regression.AbstractRegressionTest.JavacTestOptions.DubiousOutcome;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 
 /**
  * <b>README:</b> this class captures the actual outcome of examples where we doubt if the outcome is correct,
@@ -43,38 +44,6 @@ public class DubiousOutcomeTest extends AbstractRegressionTest {
 	}
 	public static Test suite() {
 		return buildMinimalComplianceTestSuite(testClass(), F_1_8);
-	}
-
-	public void testGH1591() {
-		// javac accepts
-		Runner runner = new Runner();
-		runner.testFiles = new String[] {
-				"Outer.java",
-				"""
-				import java.io.Serializable;
-				import java.util.List;
-				import java.util.function.Supplier;
-
-				public class Outer {
-					public void test() {
-						Supplier<? extends List<? extends Serializable>> supplier = () -> null;
-						error(supplier.get(), "");
-					}
-
-					public <T, V extends Serializable> void error(List<V> v2, T t) {}
-
-					}
-				"""
-			};
-		runner.expectedCompilerLog =
-			"----------\n" +
-			"1. ERROR in Outer.java (at line 8)\n" +
-			"	error(supplier.get(), \"\");\n" +
-			"	^^^^^\n" +
-			"The method error(List<V>, T) in the type Outer is not applicable for the arguments (capture#1-of ? extends List<? extends Serializable>, String)\n" +
-			"----------\n";
-		runner.javacTestOptions = DubiousOutcome.EclipseErrorsJavacNone;
-		runner.runNegativeTest();
 	}
 
 	public void testHohwille_20160104() {
@@ -333,5 +302,51 @@ public class DubiousOutcomeTest extends AbstractRegressionTest {
 			"""
 		},
 		"CCE");
+	}
+	public void testJDK8384096() {
+		if (this.complianceLevel < ClassFileConstants.JDK16)
+			return; // uses instanceof pattern
+		runConformTest(new String[] {
+			"InnerOwnerUnsoundSmall.java",
+			"""
+			 interface A<X> {}
+
+			  public class InnerOwnerUnsoundSmall {
+			      static class O<T> {
+			          T t;
+
+			          O(T t) {
+			              this.t = t;
+			          }
+
+			          class N<U> implements A<U> {
+			              T get() {
+			                  return t;
+			              }
+			          }
+
+			          T test(A<T> a) {
+			              if (a instanceof N<?> n) {
+			                  return n.get();
+			              }
+			              return null;
+			          }
+			      }
+
+			      public static void main(String[] args) {
+			          O<String> os = new O<>("not an Integer");
+			          O<Integer> oi = new O<>(1);
+
+			          A<Integer> a = os.new N<Integer>();
+			          try {
+			              Integer i = oi.test(a);
+			          } catch (ClassCastException dubious) {
+			              System.out.print("dubious");
+			          }
+			      }
+			  }
+			"""
+			},
+			"dubious");
 	}
 }

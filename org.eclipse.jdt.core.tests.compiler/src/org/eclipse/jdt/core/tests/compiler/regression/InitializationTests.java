@@ -981,6 +981,60 @@ public void testIssue5593_assignQualified() {
 		----------
 		""");
 }
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4130
+// ECJ incorrectly accepts code with potentially uninitialized variable
+public void testIssue4130() {
+	runNegativeTest(new String[] {
+			"X.java",
+			"""
+			public class X {
+			    public static void main(String[] strArr) {
+			        while (true) {
+			            if (true)
+			                break;
+			            try {
+			                java.lang.reflect.Method cloneMethod;
+			                try {
+			                    cloneMethod = Object.class.getMethod("clone");
+			                } catch (NoSuchMethodException e) {
+			                }
+			                Object obj = new Object();
+			                try {
+			                    Object clonedObj = (Object) cloneMethod.invoke(obj);
+			                } catch (Exception e) {
+			                }
+			            } catch (ArithmeticException a_e) {
+			            }
+
+			        }
+			    }
+			}
+			"""
+		},
+		"----------\n" +
+		"1. WARNING in X.java (at line 6)\n" +
+		"	try {\n" +
+		"                java.lang.reflect.Method cloneMethod;\n" +
+		"                try {\n" +
+		"                    cloneMethod = Object.class.getMethod(\"clone\");\n" +
+		"                } catch (NoSuchMethodException e) {\n" +
+		"                }\n" +
+		"                Object obj = new Object();\n" +
+		"                try {\n" +
+		"                    Object clonedObj = (Object) cloneMethod.invoke(obj);\n" +
+		"                } catch (Exception e) {\n" +
+		"                }\n" +
+		"            } catch (ArithmeticException a_e) {\n" +
+		"            }\n" +
+		"	^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
+		"Dead code\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 14)\n" +
+		"	Object clonedObj = (Object) cloneMethod.invoke(obj);\n" +
+		"	                            ^^^^^^^^^^^\n" +
+		"The local variable cloneMethod may not have been initialized\n" +
+		"----------\n");
+}
 public static Class testClass() {
 	return InitializationTests.class;
 }

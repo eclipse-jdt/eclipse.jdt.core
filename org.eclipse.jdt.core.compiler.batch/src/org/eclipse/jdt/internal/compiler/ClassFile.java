@@ -47,6 +47,7 @@ import org.eclipse.jdt.internal.compiler.ast.*;
 import org.eclipse.jdt.internal.compiler.ast.CaseStatement.LabelExpression;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.codegen.*;
+import org.eclipse.jdt.internal.compiler.codegen.OperandStack.Operand;
 import org.eclipse.jdt.internal.compiler.codegen.StackMapFrameCodeStream.ExceptionMarker;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.impl.Constant;
@@ -6292,7 +6293,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 			} else {
 				// array of object types
 				char[] typeName = CharOperation.subarray(typeConstantPoolName, dimensions + 1, typeConstantPoolName.length - 1);
-				TypeBinding type = (TypeBinding) scope.getTypeOrPackage(CharOperation.splitOn('/', typeName));
+				TypeBinding type = getTypeFromConstantPoolName(scope, typeName);
 				if (!type.isValidBinding()) {
 					ProblemReferenceBinding problemReferenceBinding = (ProblemReferenceBinding) type;
 					if ((problemReferenceBinding.problemId() & ProblemReasons.InternalNameProvided) != 0
@@ -6313,7 +6314,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 			}
 		} else {
 			char[] typeName = checkcast ? typeConstantPoolName : CharOperation.subarray(typeConstantPoolName, 1, typeConstantPoolName.length - 1);
-			TypeBinding type = (TypeBinding) scope.getTypeOrPackage(CharOperation.splitOn('/', typeName));
+			TypeBinding type = getTypeFromConstantPoolName(scope, typeName);
 			if (!type.isValidBinding()) {
 				ProblemReferenceBinding problemReferenceBinding = (ProblemReferenceBinding) type;
 				if ((problemReferenceBinding.problemId() & ProblemReasons.InternalNameProvided) != 0
@@ -6334,6 +6335,15 @@ public class ClassFile implements TypeConstants, TypeIds {
 		}
 	}
 
+    private TypeBinding getTypeFromConstantPoolName(Scope scope, char[] typeConstantPoolName) {
+        char[][] compoundName = CharOperation.splitOn('/', typeConstantPoolName);
+        TypeBinding type = scope.environment().getType(compoundName, scope.module());
+        if (type != null && type.isValidBinding())
+			return type;
+        // Callers expect a ProblemReferenceBinding, so conjure up one by ...
+        return (TypeBinding) scope.getTypeOrPackage(compoundName); // ... calling this
+    }
+
 	private TypeBinding getNewTypeBinding(char[] typeConstantPoolName, Scope scope) {
 		char[] typeName = typeConstantPoolName;
 		if (this.innerClassesBindings != null && isLikelyLocalTypeName(typeName)) {
@@ -6344,7 +6354,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 					return binding;
 			}
 		}
-		TypeBinding type = (TypeBinding) scope.getTypeOrPackage(CharOperation.splitOn('/', typeName));
+		TypeBinding type = getTypeFromConstantPoolName(scope, typeName);
 		if (!type.isValidBinding()) {
 			ProblemReferenceBinding problemReferenceBinding = (ProblemReferenceBinding) type;
 			if ((problemReferenceBinding.problemId() & ProblemReasons.InternalNameProvided) != 0
@@ -6403,8 +6413,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 			} else {
 				// array of object types
 				char[] elementTypeClassName = CharOperation.subarray(typeConstantPoolName, dimensions + 1, typeConstantPoolName.length - 1);
-				TypeBinding type = (TypeBinding) scope.getTypeOrPackage(
-					CharOperation.splitOn('/', elementTypeClassName));
+				TypeBinding type = getTypeFromConstantPoolName(scope, elementTypeClassName);
 				if (!type.isValidBinding()) {
 					ProblemReferenceBinding problemReferenceBinding = (ProblemReferenceBinding) type;
 					if ((problemReferenceBinding.problemId() & ProblemReasons.InternalNameProvided) != 0
@@ -6424,8 +6433,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 				return scope.createArrayType(type, dimensions);
 			}
 		} else {
-			TypeBinding type = (TypeBinding) scope.getTypeOrPackage(
-				CharOperation.splitOn('/', typeConstantPoolName));
+			TypeBinding type = getTypeFromConstantPoolName(scope, typeConstantPoolName);
 			if (!type.isValidBinding()) {
 				ProblemReferenceBinding problemReferenceBinding = (ProblemReferenceBinding) type;
 				if ((problemReferenceBinding.problemId() & ProblemReasons.InternalNameProvided) != 0
@@ -6463,6 +6471,8 @@ public class ClassFile implements TypeConstants, TypeIds {
 		int index;
 		int[] constantPoolOffsets = this.constantPool.offsets;
 		byte[] poolContents = this.constantPool.poolContent;
+
+		Map<Integer, Stack<Operand>> backwardBranches = this.codeStream.getBackwardBranches();
 
 		// set initial values for frame positions
 		int indexInFramePositions = 0;
@@ -6521,6 +6531,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 				if (currentFrame == null) {
 					currentFrame = createNewFrame(currentPC, frame, isClinit, methodBinding);
 					add(frames, currentFrame, scope);
+					frame = currentFrame.duplicate();
 				} else {
 					frame = currentFrame.merge(frame.duplicate(), scope).duplicate();
 				}
@@ -7089,8 +7100,10 @@ public class ClassFile implements TypeConstants, TypeIds {
 					jumpPC = currentPC + i2At(bytecodes, 1, pc);
 					addRealJumpTarget(realJumpTarget, jumpPC, frames, createNewFrame(jumpPC, frame, isClinit, methodBinding), scope);
 					pc += 3;
-					addRealJumpTarget(realJumpTarget, pc - codeOffset);
-					frame.adoptStackShape = false;
+					int nextPC = pc - codeOffset;
+					addRealJumpTarget(realJumpTarget, nextPC);
+					if (frames.get(Integer.valueOf(nextPC)) != null || (backwardBranches != null && backwardBranches.get(nextPC) != null))
+						frame.adoptStackShape = false;
 					break;
 				case Opcodes.OPC_tableswitch:
 					frame.numberOfStackItems--;
@@ -7499,8 +7512,10 @@ public class ClassFile implements TypeConstants, TypeIds {
 					jumpPC =  currentPC + i4At(bytecodes, 1, pc);
 					addRealJumpTarget(realJumpTarget, jumpPC, frames, createNewFrame(jumpPC, frame, isClinit, methodBinding), scope);
 					pc += 5;
-					addRealJumpTarget(realJumpTarget, pc - codeOffset); // handle infinite loop
-					frame.adoptStackShape = false;
+					nextPC = pc - codeOffset;
+					addRealJumpTarget(realJumpTarget, nextPC); // handle infinite loop
+					if (frames.get(Integer.valueOf(nextPC)) != null || (backwardBranches != null && backwardBranches.get(nextPC) != null))
+						frame.adoptStackShape = false;
 					break;
 				default: // should not occur
 					if (this.codeStream.methodDeclaration != null) {
@@ -7540,6 +7555,22 @@ public class ClassFile implements TypeConstants, TypeIds {
 	private StackMapFrame createNewFrame(int currentPC, StackMapFrame frame, boolean isClinit, MethodBinding methodBinding) {
 		StackMapFrame newFrame = frame.duplicate();
 		newFrame.pc = currentPC;
+		if (!frame.adoptStackShape) {
+			Map<Integer, Stack<Operand>> backwardBranches = this.codeStream.getBackwardBranches();
+			if (backwardBranches != null) {
+				Stack<Operand> stack = backwardBranches.get(currentPC);
+				if (stack != null) {
+					for (Operand operand : stack) {
+						VerificationTypeInfo verificationTypeInfo = new VerificationTypeInfo(operand.getVerificationTag(), operand.type);
+						if (verificationTypeInfo.tag == VerificationTypeInfo.ITEM_UNINITIALIZED) {
+							verificationTypeInfo.offset = operand.getOffset();
+						}
+						newFrame.addStackItem(verificationTypeInfo);
+					}
+					newFrame.adoptStackShape = true;
+				}
+			}
+		}
 		// initialize locals
 		initializeLocals(isClinit ? true : methodBinding.isStatic(), currentPC, newFrame);
 		return newFrame;

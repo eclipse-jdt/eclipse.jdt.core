@@ -13,6 +13,8 @@
 package org.eclipse.jdt.core.tests.compiler.regression;
 
 import java.io.File;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -25,8 +27,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import junit.framework.Test;
 import org.eclipse.jdt.core.JavaCore;
-import org.eclipse.jdt.core.tests.compiler.regression.BatchCompilerTest.SubstringMatcher;
 import org.eclipse.jdt.core.tests.util.Util;
+import org.eclipse.jdt.internal.compiler.batch.Main;
 
 public class BatchCompilerTest_17 extends AbstractBatchCompilerTest {
 
@@ -115,40 +117,31 @@ public class BatchCompilerTest_17 extends AbstractBatchCompilerTest {
 		return results;
 	}
 
+	/*
+	 * Note: we intentionally do NOT use runTest(...) here, because it (re-)writes the
+	 * sources into the shared OUTPUT_DIR and uses shared out/err log files, which causes
+	 * races between the compiler threads (one thread truncates X.java while another one
+	 * reads it). Sources are written once before the threads start, each thread only reads
+	 * them, writes class files into its own output folder and collects output in memory.
+	 */
 	private String compile(String[] sources, CountDownLatch startLatch) throws Exception {
 		String folder = "BatchCompilerTest_17_" + Thread.currentThread().getName();
 		File outputFolder = new File(OUTPUT_DIR, folder);
 		Files.createDirectories(outputFolder.toPath());
-		StringBuilder output = new StringBuilder();
-		StringBuilder error = new StringBuilder();
+		String commandLine = "\"" + OUTPUT_DIR +  File.separator + sources[0] + "\""
+				+ " -g -nowarn -target 11 -source 11 --release 11"
+				+ " -encoding UTF-8"
+				+ " -d \"" + outputFolder + "\"";
+		StringWriter output = new StringWriter();
+		StringWriter error = new StringWriter();
 		startLatch.await();
-		runTest(
-				true,
-				sources,
-		        "\"" + OUTPUT_DIR +  File.separator + sources[0] + "\""
-		        + " -g -nowarn -target 11 -source 11 --release 11"
-		        + " -encoding UTF-8"
-		        + " -d \"" + outputFolder + "\"",
-		        new SubstringMatcher("") {
-		    		@Override
-		    		boolean match(String out) {
-		    			output.append(out);
-		    			return super.match(out);
-		    		}
-		    	},
-		        new Matcher() {
-		    		@Override
-		    		String expected() {
-		    			return org.eclipse.jdt.internal.compiler.util.Util.EMPTY_STRING;
-		    		}
-		    		@Override
-		    		boolean match(String err) {
-		    			error.append(err);
-		    			return err != null && err.length() == 0;
-		    		}
-		    	},
-		        false);
-
+		boolean compileOK;
+		try (PrintWriter out = new PrintWriter(output); PrintWriter err = new PrintWriter(error)) {
+			Main batchCompiler = new Main(out, err, false/*systemExit*/, null/*options*/, null/*progress*/);
+			compileOK = batchCompiler.compile(Main.tokenize(commandLine));
+		}
+		assertTrue("Unexpected problems: " + error, compileOK);
+		assertEquals("Unexpected error output", "", error.toString());
 		return "StdErr: " + error + " StdOut: " + output;
 	}
 

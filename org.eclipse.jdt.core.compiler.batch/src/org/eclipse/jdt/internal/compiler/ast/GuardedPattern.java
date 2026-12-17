@@ -18,12 +18,11 @@ import org.eclipse.jdt.internal.compiler.codegen.BranchLabel;
 import org.eclipse.jdt.internal.compiler.codegen.CodeStream;
 import org.eclipse.jdt.internal.compiler.flow.FlowContext;
 import org.eclipse.jdt.internal.compiler.flow.FlowInfo;
-import org.eclipse.jdt.internal.compiler.impl.Constant;
+import org.eclipse.jdt.internal.compiler.impl.BooleanConstant;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.LocalVariableBinding;
 import org.eclipse.jdt.internal.compiler.lookup.Scope;
 import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
-import org.eclipse.jdt.internal.compiler.lookup.TypeIds;
 
 public class GuardedPattern extends Pattern {
 
@@ -62,8 +61,7 @@ public class GuardedPattern extends Pattern {
 
 	@Override
 	public boolean isUnguarded() {
-		Constant cst = this.condition.optimizedBooleanConstant();
-		return cst != null && cst != Constant.NotAConstant && cst.booleanValue() == true;
+		return this.condition.constant instanceof BooleanConstant bcst && bcst.booleanValue() == true;
 	}
 
 	@Override
@@ -104,15 +102,13 @@ public class GuardedPattern extends Pattern {
 		this.resolvedType = this.primaryPattern.resolveType(scope);
 
 		try {
-			scope.resolvingGuardExpression = true; // as guards cannot nest in the same scope, no save & restore called for
+			scope.resolvingGuardExpression = this.condition; // as guards cannot nest in the same scope, no save & restore called for
 			this.condition.resolveTypeExpectingWithBindings(this.primaryPattern.bindingsWhenTrue(), scope, TypeBinding.BOOLEAN);
 		} finally {
-			scope.resolvingGuardExpression = false;
+			scope.resolvingGuardExpression = null;
 		}
-		Constant cst = this.condition.optimizedBooleanConstant();
-		if (cst.typeID() == TypeIds.T_boolean && cst.booleanValue() == false) {
+		if (this.condition.constant instanceof BooleanConstant bcst && bcst.booleanValue() == false)
 			scope.problemReporter().falseLiteralInGuard(this.condition);
-		}
 
 		if (!isUnguarded())
 			this.primaryPattern.setIsGuarded();
