@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2014, 2025 IBM Corporation and others.
+ * Copyright (c) 2014, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -274,4 +274,160 @@ public class ImportRewrite25Test extends AbstractJavaModelTests {
 		compilationUnit.getBuffer().setContents(document.get());
 	}
 
+	// A leading /// comment separated from the type by another comment (ex JBang header)
+	// is a file header: the import must go after it and the following comment, not on line 1.
+	public void testAddImportAfterDetachedMarkdownHeader_since_25() throws Exception {
+		String contents = """
+			///usr/bin/env true; exec jbang "$0" "$@"
+			//DEPS info.picocli:picocli:4.7.7
+
+			class hello {
+			    public static void main(String... args) {
+			        System.out.println("hi");
+			    }
+			}
+			""";
+		String expected = """
+			///usr/bin/env true; exec jbang "$0" "$@"
+			//DEPS info.picocli:picocli:4.7.7
+
+			import static java.lang.System.out;
+
+			class hello {
+			    public static void main(String... args) {
+			        System.out.println("hi");
+			    }
+			}
+			""";
+		assertEqualStringIgnoreDelim(addStaticImportOfSystemOut(contents), expected);
+	}
+
+
+	// A leading /// comment separated from the type by a blank line is also a file header.
+	public void testAddImportAfterMarkdownHeaderSeparatedByBlankLine_since_25() throws Exception {
+		String contents = """
+			/// File header
+
+			class X {
+			}
+			""";
+		String expected = """
+			/// File header
+
+
+			import static java.lang.System.out;
+
+			class X {
+			}
+			""";
+		assertEqualStringIgnoreDelim(addStaticImportOfSystemOut(contents), expected);
+	}
+
+	// The header rule must also work when the type has modifiers.
+	public void testAddImportAfterDetachedMarkdownHeaderWithModifiers_since_25() throws Exception {
+		String contents = """
+			///usr/bin/env true; exec jbang "$0" "$@"
+			//DEPS info.picocli:picocli:4.7.7
+
+			public final class X {
+			}
+			""";
+		String expected = """
+			///usr/bin/env true; exec jbang "$0" "$@"
+			//DEPS info.picocli:picocli:4.7.7
+
+			import static java.lang.System.out;
+
+			public final class X {
+			}
+			""";
+		assertEqualStringIgnoreDelim(addStaticImportOfSystemOut(contents), expected);
+	}
+
+	// A /// comment directly on the type is its Javadoc, the import must stay above it.
+	public void testAddImportBeforeAttachedMarkdownJavadoc_since_25() throws Exception {
+		String contents = """
+			/// Documentation of X
+			class X {
+			}
+			""";
+		String expected = """
+			import static java.lang.System.out;
+
+			/// Documentation of X
+			class X {
+			}
+			""";
+		assertEqualStringIgnoreDelim(addStaticImportOfSystemOut(contents), expected);
+	}
+
+	// Traditional /** */ Javadoc keeps the old behaviour, even when separated by a blank line.
+	public void testAddImportBeforeTraditionalJavadoc_since_25() throws Exception {
+		String contents = """
+			/** Documentation of X */
+
+			class X {
+			}
+			""";
+		String expected = """
+			import static java.lang.System.out;
+
+			/** Documentation of X */
+
+			class X {
+			}
+			""";
+		assertEqualStringIgnoreDelim(addStaticImportOfSystemOut(contents), expected);
+	}
+
+	private String addStaticImportOfSystemOut(String contents) throws Exception {
+		createFile("/" + PROJECT + "/src/X.java", contents);
+		ICompilationUnit cu = getCompilationUnit("/" + PROJECT + "/src/X.java");
+		ImportRewrite rewrite = newImportsRewrite(cu, new String[0], 99, 99, true);
+		rewrite.addStaticImport("java.lang.System", "out", true);
+		apply(rewrite);
+		return cu.getSource();
+	}
+
+	// In a compact source file the leading /// comment is attached to the first member, not to the implicit class.
+	public void testAddImportAfterDetachedMarkdownHeaderInCompactSourceFile_since_25() throws Exception {
+		String contents = """
+			/// header
+			//blah
+
+			void main() {
+			    System.out.println("here");
+			}
+			""";
+		String expected = """
+			/// header
+			//blah
+
+			import static java.lang.System.out;
+
+			void main() {
+			    System.out.println("here");
+			}
+			""";
+		assertEqualStringIgnoreDelim(addStaticImportOfSystemOut(contents), expected);
+	}
+
+	// A /// comment directly on the first method of a compact source file is its Javadoc, the import must stay above it.
+	public void testAddImportBeforeAttachedMarkdownJavadocInCompactSourceFile_since_25() throws Exception {
+		String contents = """
+			/// Documentation of main
+			void main() {
+			    System.out.println("here");
+			}
+			""";
+		String expected = """
+			import static java.lang.System.out;
+
+			/// Documentation of main
+			void main() {
+			    System.out.println("here");
+			}
+			""";
+		assertEqualStringIgnoreDelim(addStaticImportOfSystemOut(contents), expected);
+	}
 }
