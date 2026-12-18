@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2017 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -1253,5 +1253,57 @@ public void testMoveWorkingCopy2() throws CoreException {
 	} finally {
 		if (copy != null) copy.discardWorkingCopy();
 	}
+}
+
+public void testMoveCompactSourceFileToNamedPackage() throws CoreException {
+    try {
+        createJavaProject("P25", new String[] {"src"},
+                new String[] {"JCL25_LIB"}, "bin", "25");
+
+        createFolder("/P25/src/p1");
+
+        createFile(
+				"/P25/src/p1/A.java",
+				"""
+				void main() {
+					System.out.println("Hello");
+				}
+				"""
+		);
+
+        ICompilationUnit cuSource = getCompilationUnit("/P25/src/p1/A.java");
+		String originalContent = cuSource.getSource();
+
+        createFolder("/P25/src/p2");
+        IPackageFragment pkgDest = getPackage("/P25/src/p2");
+
+        getJavaModel().move(
+                new IJavaElement[] {cuSource},
+                new IJavaElement[] {pkgDest},
+                null,
+                null,
+                false,
+                null
+        );
+
+        ICompilationUnit movedCU = pkgDest.getCompilationUnit("A.java");
+
+        assertTrue("Moved file should exist", movedCU.exists());
+
+        assertEquals(
+                "Compact source file should not have a package declaration",
+                0,
+                movedCU.getPackageDeclarations().length
+        );
+
+        assertEquals(
+				"Compact source content should be preserved",
+				originalContent,
+				movedCU.getSource()
+		);
+
+    } finally {
+        deleteProject("P25");
+    }
 }
 }
