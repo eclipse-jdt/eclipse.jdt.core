@@ -1254,4 +1254,52 @@ public void testMoveWorkingCopy2() throws CoreException {
 		if (copy != null) copy.discardWorkingCopy();
 	}
 }
+
+public void testMoveCompactSourceFileToNamedPackage() throws CoreException {
+    try {
+        createJavaProject("P25", new String[] {"src"},
+                new String[] {"JCL25_LIB"}, "bin", "25");
+
+        createFolder("/P25/src/p1");
+
+        createFile(
+                "/P25/src/p1/A.java",
+                "void main() {\n" +
+                "    System.out.println(\"Hello\");\n" +
+                "}\n"
+        );
+
+        ICompilationUnit cuSource = getCompilationUnit("/P25/src/p1/A.java");
+
+        createFolder("/P25/src/p2");
+        IPackageFragment pkgDest = getPackage("/P25/src/p2");
+
+        getJavaModel().move(
+                new IJavaElement[] {cuSource},
+                new IJavaElement[] {pkgDest},
+                null,
+                null,
+                false,
+                null
+        );
+
+        ICompilationUnit movedCU = pkgDest.getCompilationUnit("A.java");
+
+        assertTrue("Moved file should exist", movedCU.exists());
+
+        assertEquals(
+                "Compact source file should not have a package declaration",
+                0,
+                movedCU.getPackageDeclarations().length
+        );
+
+        assertTrue(
+                "Compact source content should be preserved",
+                movedCU.getSource().contains("void main()")
+        );
+
+    } finally {
+        deleteProject("P25");
+    }
+}
 }
