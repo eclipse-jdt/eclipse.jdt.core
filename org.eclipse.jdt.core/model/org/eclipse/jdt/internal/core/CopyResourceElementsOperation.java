@@ -688,6 +688,14 @@ public class CopyResourceElementsOperation extends MultiOperation implements Suf
 		return map;
 	}
 	private void updatePackageStatement(CompilationUnit astCU, String[] pkgName, ASTRewrite rewriter, ICompilationUnit cu, TextEdit additionalEdits) throws JavaModelException {
+		
+		if (pkgName.length > 0) {
+			IType[] types = cu.getTypes();
+			if (types.length > 0 && types[0].isImplicitlyDeclared()) {
+				return;
+			}
+		}
+		
 		boolean defaultPackage = pkgName.length == 0;
 		AST ast = astCU.getAST();
 		if (defaultPackage) {
