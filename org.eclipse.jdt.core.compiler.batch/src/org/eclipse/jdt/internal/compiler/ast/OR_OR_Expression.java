@@ -128,7 +128,8 @@ public class OR_OR_Expression extends BinaryExpression {
 			if (this.mergedInitStateIndex != -1) {
 				codeStream.removeNotDefinitelyAssignedVariables(currentScope, this.mergedInitStateIndex);
 			}
-			codeStream.generateImplicitConversion(this.implicitConversion);
+			if (valueRequired)
+				codeStream.generateImplicitConversion(this.implicitConversion);
 			codeStream.recordPositionsFrom(pc, this.sourceStart);
 			return;
 		}

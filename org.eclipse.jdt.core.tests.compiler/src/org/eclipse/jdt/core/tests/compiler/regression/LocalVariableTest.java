@@ -1171,6 +1171,42 @@ public void testStaticInitializerInLocalClassAccessingOuterLocalVariable() {
 		"----------\n");
 }
 
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5928
+// EmptyStackException for an unused Object local initialized with f() || true
+public void testIssue5928() {
+	if (this.complianceLevel < ClassFileConstants.JDK14)
+		return;
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+	this.runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				public class X {
+					static boolean f() {
+						System.out.println("f");
+						return false;
+					}
+
+					public static void main(String[] args) {
+						Object o = f() || true;
+						Object o2 = switch (args.length) { default -> true; };
+						Object o3 = f() && true;
+						System.out.println("done");
+					}
+				}
+				""",
+			},
+			"f\n" +
+			"f\n" +
+			"done",
+			null,
+			true,
+			null,
+			options,
+			null);
+}
+
 public static Class testClass() {
 	return LocalVariableTest.class;
 }
