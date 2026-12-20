@@ -2881,6 +2881,37 @@ public void testGH1591() {
 		"""
 	});
 }
+public void testStandaloneDiamond() {
+	Runner runner = new Runner();
+	runner.testFiles = new String[] {
+		"Test.java",
+		"""
+		class I<T> {
+			T t() { return null; }
+		}
+		class J<T> {
+			J(T t) {}
+		}
+		public class Test {
+			void test(I<?> i) {
+				var t = new J<>(i.t());
+				J<Object> j = t;
+			}
+		}
+		"""};
+	runner.expectedCompilerLog =
+		"""
+		----------
+		1. ERROR in Test.java (at line 10)
+			J<Object> j = t;
+			              ^
+		Type mismatch: cannot convert from J<capture#2-of ?> to J<Object>
+		----------
+		""";
+	// see https://mail.openjdk.org/archives/list/compiler-dev@openjdk.org/thread/GUUK6OCUCWG6P6GDFMM4ZSA6UYTYOPCQ/
+	runner.javacTestOptions = JavacHasABug.JavacBug8016207;
+	runner.runNegativeTest();
+}
 public static Class<GenericsRegressionTest_9> testClass() {
 	return GenericsRegressionTest_9.class;
 }
