@@ -89,7 +89,8 @@ public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext, Fl
 public void generateCode(BlockScope currentScope, CodeStream codeStream) {
 
 	if ((this.bits & ASTNode.IsReachable) == 0)
-		return;
+		if (this.switchExpression == null || this.switchExpression.yieldsValue()) // ECJ infrastructure expects a value in stack post any expression evaluation
+			return;
 
 	if (this.switchExpression != null)
 		this.switchExpression.refillOperandStackIfNeeded(codeStream, this);

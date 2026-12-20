@@ -9660,4 +9660,332 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				},
 				"other");
 	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5929
+	// EmptyStackException for a switch expression whose only arm yields after if (true) throw
+	public void testIssue5929() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static String m(int i) {
+							return switch (i) {
+								default -> {
+									if (true) {
+										throw new RuntimeException();
+									}
+									yield "x";
+								}
+							};
+						}
+
+						public static void main(String[] args) {
+							try {
+								m(0);
+							} catch (RuntimeException e) {
+								System.out.println("thrown");
+							}
+						}
+					}
+					"""
+				},
+				"thrown");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5929
+	// EmptyStackException for a switch expression whose only arm yields after if (true) throw
+	public void testIssue5929_constant_if() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static String m(int i) {
+							return switch (i) {
+								default -> {
+									if (27067 >= 101.75) {
+										throw new RuntimeException();
+									}
+									yield "x";
+								}
+							};
+						}
+
+						public static void main(String[] args) {
+							try {
+								m(0);
+							} catch (RuntimeException e) {
+								System.out.println("thrown");
+							}
+						}
+					}
+					"""
+				},
+				"thrown");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5929
+	// EmptyStackException for a switch expression whose only arm yields after if (true) throw
+	public void testIssue5929_extra_case_after() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static String m(int i) {
+							return switch (i) {
+								default -> {
+									if (true) {
+										throw new RuntimeException();
+									}
+									yield "x";
+								}
+								case 5 -> "five";
+							};
+						}
+
+						public static void main(String[] args) {
+							try {
+								m(0);
+							} catch (RuntimeException e) {
+								System.out.println("thrown");
+							}
+						}
+					}
+					"""
+				},
+				"thrown");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5929
+	// EmptyStackException for a switch expression whose only arm yields after if (true) throw
+	public void testIssue5929_extra_case_before() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static String m(int i) {
+							return switch (i) {
+								case 5 -> "five";
+								default -> {
+									if (true) {
+										throw new RuntimeException();
+									}
+									yield "x";
+								}
+							};
+						}
+
+						public static void main(String[] args) {
+							try {
+								m(0);
+							} catch (RuntimeException e) {
+								System.out.println("thrown");
+							}
+						}
+					}
+					"""
+				},
+				"thrown");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5929
+	// EmptyStackException for a switch expression whose only arm yields after if (true) throw
+	public void testIssue5929_while() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					import java.util.concurrent.CompletableFuture;
+					import java.util.concurrent.ExecutionException;
+					import java.util.concurrent.TimeUnit;
+					import java.util.concurrent.TimeoutException;
+
+					public class X {
+						static boolean f() {
+							return false;
+						}
+
+						static String m(int i) {
+							return switch (i) {
+							default -> {
+								while (f() | true) {
+								}
+								yield "x";
+							}
+							};
+						}
+
+						public static void main(String[] args) {
+							CompletableFuture<String> future = CompletableFuture.supplyAsync(() -> m(0));
+
+							try {
+								future.get(1, TimeUnit.SECONDS);
+							} catch (TimeoutException e) {
+								future.cancel(true);
+								System.out.println("timed out");
+							} catch (InterruptedException e) {
+								Thread.currentThread().interrupt();
+								System.out.println("interrupted");
+							} catch (ExecutionException e) {
+								if (e.getCause() instanceof RuntimeException) {
+									System.out.println("thrown");
+								} else {
+									System.out.println("failed");
+								}
+							}
+
+							System.out.println("Done");
+						}
+					}
+					"""
+				},
+				"timed out\n" +
+				"Done");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5929
+	// EmptyStackException for a switch expression whose only arm yields after if (true) throw
+	public void testIssue5929_for() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					import java.util.concurrent.CompletableFuture;
+					import java.util.concurrent.ExecutionException;
+					import java.util.concurrent.TimeUnit;
+					import java.util.concurrent.TimeoutException;
+
+					public class X {
+						static boolean f() {
+							return false;
+						}
+
+						static String m(int i) {
+							return switch (i) {
+							default -> {
+								for (;f() | true;) {
+								}
+								yield "x";
+							}
+							};
+						}
+
+						public static void main(String[] args) {
+							CompletableFuture<String> future = CompletableFuture.supplyAsync(() -> m(0));
+
+							try {
+								future.get(1, TimeUnit.SECONDS);
+							} catch (TimeoutException e) {
+								future.cancel(true);
+								System.out.println("timed out");
+							} catch (InterruptedException e) {
+								Thread.currentThread().interrupt();
+								System.out.println("interrupted");
+							} catch (ExecutionException e) {
+								if (e.getCause() instanceof RuntimeException) {
+									System.out.println("thrown");
+								} else {
+									System.out.println("failed");
+								}
+							}
+
+							System.out.println("Done");
+						}
+					}
+					"""
+				},
+				"timed out\n" +
+				"Done");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5929
+	// EmptyStackException for a switch expression whose only arm yields after if (true) throw
+	public void testIssue5929_do() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					import java.util.concurrent.CompletableFuture;
+					import java.util.concurrent.ExecutionException;
+					import java.util.concurrent.TimeUnit;
+					import java.util.concurrent.TimeoutException;
+
+					public class X {
+						static boolean f() {
+							return false;
+						}
+
+						static String m(int i) {
+							return switch (i) {
+							default -> {
+								do {
+								    // ...
+								} while (f() | true);
+								yield "x";
+							}
+							};
+						}
+
+						public static void main(String[] args) {
+							CompletableFuture<String> future = CompletableFuture.supplyAsync(() -> m(0));
+
+							try {
+								future.get(1, TimeUnit.SECONDS);
+							} catch (TimeoutException e) {
+								future.cancel(true);
+								System.out.println("timed out");
+							} catch (InterruptedException e) {
+								Thread.currentThread().interrupt();
+								System.out.println("interrupted");
+							} catch (ExecutionException e) {
+								if (e.getCause() instanceof RuntimeException) {
+									System.out.println("thrown");
+								} else {
+									System.out.println("failed");
+								}
+							}
+
+							System.out.println("Done");
+						}
+					}
+					"""
+				},
+				"timed out\n" +
+				"Done");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5929
+	// EmptyStackException for a switch expression whose only arm yields after if (true) throw
+	public void testIssue5929_expression_evaluation() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static int  m(int i) {
+							return 10 + switch (i) {
+								default -> {
+									if (true) {
+										throw new RuntimeException();
+									}
+									yield 42;
+								}
+							} + 10;
+						}
+
+						public static void main(String[] args) {
+							try {
+								m(10);
+							} catch (RuntimeException e) {
+								System.out.println("thrown");
+							}
+						}
+					}
+					"""
+				},
+				"thrown");
+	}
 }
