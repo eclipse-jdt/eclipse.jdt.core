@@ -61,10 +61,6 @@ public class WhileStatement extends Statement {
 		boolean isConditionTrue = cst != Constant.NotAConstant && cst.booleanValue() == true;
 		boolean isConditionFalse = cst != Constant.NotAConstant && cst.booleanValue() == false;
 
-		cst = this.condition.optimizedBooleanConstant();
-		boolean isConditionOptimizedTrue = cst != Constant.NotAConstant && cst.booleanValue() == true;
-		boolean isConditionOptimizedFalse = cst != Constant.NotAConstant && cst.booleanValue() == false;
-
 		this.preCondInitStateIndex = currentScope.methodScope().recordInitializationStates(flowInfo);
 		LoopingFlowContext condLoopContext;
 		FlowInfo condInfo =	flowInfo.nullInfoLessUnconditionalCopy();
@@ -92,9 +88,6 @@ public class WhileStatement extends Statement {
 				return FlowInfo.DEAD_END;
 			} else {
 				FlowInfo mergedInfo = flowInfo.copy().addInitializationsFrom(condInfo.initsWhenFalse());
-				if (isConditionOptimizedTrue){
-					mergedInfo.setReachMode(FlowInfo.UNREACHABLE_OR_DEAD);
-				}
 				this.mergedInitStateIndex =
 					currentScope.methodScope().recordInitializationStates(mergedInfo);
 				return mergedInfo;
@@ -116,9 +109,6 @@ public class WhileStatement extends Statement {
 				actionInfo = FlowInfo.DEAD_END;
 			} else {
 				actionInfo = condInfo.initsWhenTrue().copy();
-				if (isConditionOptimizedFalse){
-					actionInfo.setReachMode(FlowInfo.UNREACHABLE_OR_DEAD);
-				}
 			}
 
 			// for computing local var attributes
@@ -175,9 +165,9 @@ public class WhileStatement extends Statement {
 					FlowInfo.UNREACHABLE) != 0 ?
 					loopingContext.initsOnBreak :
 					flowInfo.addInitializationsFrom(loopingContext.initsOnBreak), // recover upstream null info
-				isConditionOptimizedTrue,
+				isConditionTrue,
 				exitBranch,
-				isConditionOptimizedFalse,
+				isConditionFalse,
 				!isConditionTrue /*while(true); unreachable(); */);
 		this.mergedInitStateIndex = currentScope.methodScope().recordInitializationStates(mergedInfo);
 		this.condition.updateFlowOnBooleanResult(mergedInfo, false);

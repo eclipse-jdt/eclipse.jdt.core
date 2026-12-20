@@ -2384,6 +2384,186 @@ public void test050() throws Exception {
 		assertEquals("Wrong contents", expectedOutput, result);
 	}
 }
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5926
+// Follow-up to #5840: VerifyError for while (f() | true) since #5856, and (c ? false : false & g()) still calls g()
+public void testIssue5926_while_1() throws Exception {
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+				static boolean f() {
+					System.out.println("f");
+					return false;
+				}
+
+				static String m() {
+					while (f() | true) {
+						return "loop";
+					}
+					return "after";
+				}
+
+				public static void main(String[] args) {
+					System.out.println(m());
+				}
+			}
+			""",
+		},
+		"f\n" +
+		"loop");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5926
+// Follow-up to #5840: VerifyError for while (f() | true) since #5856, and (c ? false : false & g()) still calls g()
+public void testIssue5926_while_2() throws Exception {
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+				static boolean f() {
+					System.out.println("f");
+					return false;
+				}
+
+				static String m() {
+					while (true | f()) {
+						return "loop";
+					}
+					return "after";
+				}
+
+				public static void main(String[] args) {
+					System.out.println(m());
+				}
+			}
+			""",
+		},
+		"f\n" +
+		"loop");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5926
+// Follow-up to #5840: VerifyError for while (f() | true) since #5856, and (c ? false : false & g()) still calls g()
+public void testIssue5926_while_3() throws Exception {
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+				static boolean f() {
+					System.out.println("f");
+					return false;
+				}
+
+				static String m() {
+					while (!false | f()) {
+						return "loop";
+					}
+					return "after";
+				}
+
+				public static void main(String[] args) {
+					System.out.println(m());
+				}
+			}
+			""",
+		},
+		"f\n" +
+		"loop");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5926
+// Follow-up to #5840: VerifyError for while (f() | true) since #5856, and (c ? false : false & g()) still calls g()
+public void testIssue5926_while_4() throws Exception {
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+				static boolean f() {
+					System.out.println("f");
+					return false;
+				}
+
+				static String m() {
+					while (!(f() & false)) {
+						return "loop";
+					}
+					return "after";
+				}
+
+				public static void main(String[] args) {
+					System.out.println(m());
+				}
+			}
+			""",
+		},
+		"f\n" +
+		"loop");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5926
+// Follow-up to #5840: VerifyError for while (f() | true) since #5856, and (c ? false : false & g()) still calls g()
+public void testIssue5926_for() throws Exception {
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+				static boolean f() {
+					System.out.println("f");
+					return false;
+				}
+
+				static String m() {
+					for (; f() | true; ) {
+						return "loop";
+					}
+					return "after";
+				}
+
+				public static void main(String[] args) {
+					System.out.println(m());
+				}
+			}
+			""",
+		},
+		"f\n" +
+		"loop");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5926
+// Follow-up to #5840: VerifyError for while (f() | true) since #5856, and (c ? false : false & g()) still calls g()
+public void testIssue5926_do() throws Exception {
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+				static boolean f() {
+					System.out.println("f");
+					return false;
+				}
+
+				static String m() {
+					do {
+						if (true)
+							return "loop";
+					} while (f() | true);
+					return "after";
+				}
+
+				public static void main(String[] args) {
+					System.out.println(m());
+				}
+			}
+			""",
+		},
+		"loop");
+}
+
 public static Class testClass() {
 	return BooleanTest.class;
 }

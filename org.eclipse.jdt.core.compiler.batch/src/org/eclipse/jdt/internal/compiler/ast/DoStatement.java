@@ -69,9 +69,7 @@ public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext, Fl
 
 	Constant cst = this.condition.constant;
 	boolean isConditionTrue = cst != Constant.NotAConstant && cst.booleanValue() == true;
-	cst = this.condition.optimizedBooleanConstant();
-	boolean isConditionOptimizedTrue = cst != Constant.NotAConstant && cst.booleanValue() == true;
-	boolean isConditionOptimizedFalse = cst != Constant.NotAConstant && cst.booleanValue() == false;
+	boolean isConditionFalse = cst != Constant.NotAConstant && cst.booleanValue() == false;
 
 	int previousMode = flowInfo.reachMode();
 
@@ -120,7 +118,7 @@ public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext, Fl
 	   cf, while and for loops.
 	*/
 	this.preConditionInitStateIndex = currentScope.methodScope().recordInitializationStates(actionInfo.mergedWith(loopingContext.initsOnContinue));
-	if (!isConditionOptimizedFalse && this.continueLabel != null) {
+	if (!isConditionFalse && this.continueLabel != null) {
 		loopingContext.complainOnDeferredFinalChecks(currentScope, condInfo);
 		condLoopContext.complainOnDeferredFinalChecks(currentScope, condInfo);
 		loopingContext.complainOnDeferredNullChecks(currentScope,
@@ -150,7 +148,7 @@ public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext, Fl
 								? loopingContext.initsOnBreak
 								: flowInfo.unconditionalCopy().addInitializationsFrom(loopingContext.initsOnBreak),
 								// recover upstream null info
-						isConditionOptimizedTrue,
+						isConditionTrue,
 						(condInfo.tagBits & FlowInfo.UNREACHABLE) == 0
 								? flowInfo.copy().addInitializationsFrom(condInfo.initsWhenFalse()) // https://bugs.eclipse.org/bugs/show_bug.cgi?id=380927
 								: condInfo,
