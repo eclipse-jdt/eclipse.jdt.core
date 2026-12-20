@@ -6300,7 +6300,7 @@ public class ClassFile implements TypeConstants, TypeIds {
         char[][] compoundName = CharOperation.splitOn('/', typeConstantPoolName);
         TypeBinding type = scope.environment().getType(compoundName, scope.module());
         if (type != null && type.isValidBinding())
-			return type;
+			return scope.environment().convertToRawType(type, false); // like getTypeOrPackage, so a generic type matches its raw use
         // Callers expect a ProblemReferenceBinding, so conjure up one by ...
         return (TypeBinding) scope.getTypeOrPackage(compoundName); // ... calling this
     }

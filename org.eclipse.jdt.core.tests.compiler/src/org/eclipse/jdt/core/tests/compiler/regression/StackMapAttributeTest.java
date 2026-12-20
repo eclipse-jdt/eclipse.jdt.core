@@ -5690,4 +5690,34 @@ public class StackMapAttributeTest extends AbstractRegressionTest {
 			"true true\n" +
 			"OK");
 	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5946
+	// VerifyError for a conditional expression with a generic type since #5860
+	public void testIssue5946() {
+		this.runConformTest(
+			new String[] {
+				"p/Main.java",
+				"""
+				package p;
+				class Strategy<S, D> {
+				    void fill() {}
+				}
+				public class Main {
+				    <S, D> Strategy<S, D> create() {
+				        return new Strategy<>();
+				    }
+				    <T, M> void bind(Strategy<? super T, ? extends M> given) {
+				        Strategy<? super T, ? extends M> strategy = given != null ? given : create();
+				        strategy.fill();
+				    }
+				    public static void main(String[] args) {
+				        new Main().bind(null);
+				        new Main().bind(new Strategy<String, Integer>());
+				        System.out.println("OK");
+				    }
+				}
+				""",
+			},
+			"OK");
+	}
 }
