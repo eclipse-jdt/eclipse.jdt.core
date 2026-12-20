@@ -671,4 +671,69 @@ public class ConditionalExpressionTest extends AbstractRegressionTest {
 				},
 				"Optional[2.0]");
 	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5946
+	// VerifyError for a conditional expression with a generic type since #5860
+	public void testIssue5946() {
+		this.runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						class Strategy<S, D> {
+							void fill() {
+							}
+						}
+
+						public class X {
+							<S, D> Strategy<S, D> create() {
+								return new Strategy<>();
+							}
+
+							<T, M> void bind(Strategy<? super T, ? extends M> given) {
+								Strategy<? super T, ? extends M> strategy = given != null ? given : create();
+								strategy.fill();
+							}
+
+							public static void main(String[] args) {
+								new X().bind(null);
+								System.out.println("OK");
+							}
+						}
+						"""
+				},
+				"OK");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5946
+	// VerifyError for a conditional expression with a generic type since #5860
+	public void testIssue5946_2() {
+		this.runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X<TX> {
+
+							class Strategy<S, D> {
+								void fill() {
+								}
+							}
+
+							<S, D> Strategy<S, D> create() {
+								return new Strategy<>();
+							}
+
+							<T, M> void bind(Strategy<? super T, ? extends M> given) {
+								Strategy<? super T, ? extends M> strategy = given != null ? given : create();
+								strategy.fill();
+							}
+
+							public static void main(String[] args) {
+								new X<>().bind(null);
+								System.out.println("OK");
+							}
+						}
+						"""
+				},
+				"OK");
+	}
 }
