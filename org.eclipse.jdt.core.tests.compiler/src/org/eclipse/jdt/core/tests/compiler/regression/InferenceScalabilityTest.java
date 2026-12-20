@@ -331,17 +331,12 @@ public class InferenceScalabilityTest extends AbstractRegressionTest {
 			}
 			""";
 
-		java.util.Map<String, String> options = getCompilerOptions();
-		options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_27);
-		options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_27);
-		options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_27);
-
 		final long budgetNanos = java.util.concurrent.TimeUnit.SECONDS.toNanos(7);
 		final long start = System.nanoTime();
 		long elapsedNanos;
 		String measurement;
 		try {
-			runConformTest(new String[] { "X.java", source }, options);
+			runConformTest(new String[] { "X.java", source });
 		} finally {
 			elapsedNanos = System.nanoTime() - start;
 			measurement = "issue JDK8221301: 400 nested Pair.of(\"a\", \"b\") invocations, elapsed="
@@ -477,17 +472,12 @@ public class InferenceScalabilityTest extends AbstractRegressionTest {
 			}
 			""";
 
-		java.util.Map<String, String> options = getCompilerOptions();
-		options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_27);
-		options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_27);
-		options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_27);
-
 		final long budgetNanos = java.util.concurrent.TimeUnit.SECONDS.toNanos(7);
 		final long start = System.nanoTime();
 		long elapsedNanos;
 		String measurement;
 		try {
-			runConformTest(new String[] { "X.java", source }, options);
+			runConformTest(new String[] { "X.java", source });
 		} finally {
 			elapsedNanos = System.nanoTime() - start;
 			measurement = "issue JDK8221301: 100 nested new Point<>() invocations, elapsed="
