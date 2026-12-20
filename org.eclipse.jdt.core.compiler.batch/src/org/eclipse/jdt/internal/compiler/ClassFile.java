@@ -7359,8 +7359,10 @@ public class ClassFile implements TypeConstants, TypeIds {
 				case Opcodes.OPC_athrow:
 					frame.numberOfStackItems--;
 					pc++;
-					addRealJumpTarget(realJumpTarget, pc - codeOffset);
-					frame.adoptStackShape = false;
+					nextPC = pc - codeOffset;
+					addRealJumpTarget(realJumpTarget, nextPC);
+					if (frames.get(Integer.valueOf(nextPC)) != null || (backwardBranches != null && backwardBranches.get(nextPC) != null))
+						frame.adoptStackShape = false;
 					break;
 				case Opcodes.OPC_checkcast:
 					index = u2At(bytecodes, 1, pc);

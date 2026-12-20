@@ -113,6 +113,7 @@ public class SwitchStatement extends Expression {
 	public final static int BarricadeInjectedDefault = ASTNode.Bit6;
 	public final static int HasNondefaultCase = ASTNode.Bit7;
 	public final static int EnhancedSwitch = ASTNode.Bit8;
+	public final static int YieldsValue = ASTNode.Bit9;
 
 	// for switch on strings
 	private static final char[] SecretSelectorVariableName = " selector".toCharArray(); //$NON-NLS-1$

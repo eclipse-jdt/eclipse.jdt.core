@@ -393,6 +393,9 @@ public class SwitchExpression extends SwitchStatement implements IPolyExpression
 	public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext, FlowInfo flowInfo) {
 		flowInfo = super.analyseCode(currentScope, flowContext, flowInfo);
 
+		if ((flowInfo.tagBits & FlowInfo.UNREACHABLE_OR_DEAD) == 0)
+			this.switchBits |= YieldsValue;
+
 		if (currentScope.compilerOptions().enableSyntacticNullAnalysisForFields)
 			flowContext.expireNullCheckedFieldInfo(); // wipe information that was meant only for this result expression:
 
@@ -474,5 +477,9 @@ public class SwitchExpression extends SwitchStatement implements IPolyExpression
 
 	public Set<Expression> resultExpressions() {
 		return this.results.rExpressions;
+	}
+
+	boolean yieldsValue() {
+		return (this.switchBits & YieldsValue) != 0;
 	}
 }
