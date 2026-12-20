@@ -500,4 +500,55 @@ public class InferenceScalabilityTest extends AbstractRegressionTest {
 		assertTrue("Type inference exceeded the 7-second budget: " + measurement,
 				elapsedNanos <= budgetNanos);
 	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5921
+	// passing the result of a non-generic method whose return type is one of many mutually
+	// F-bounded type variables to a generic method must not walk every path of the bound graph
+	public void testIssue5921_mutuallyFBoundedReturnType() {
+		if (RUN_JAVAC || RUN_JAVAC_OPT_IN)
+			return;
+
+		final int n = 13; // ~84s without the fix (exponential in n), well under a second with it
+		StringBuilder params = new StringBuilder();
+		StringBuilder args = new StringBuilder();
+		for (int i = 0; i < n; i++) {
+			params.append(i == 0 ? "" : ", ").append('T').append(i);
+			args.append(i == 0 ? "" : ", ").append('C').append(i);
+		}
+		StringBuilder source = new StringBuilder();
+		source.append("public class X {\n");
+		for (int i = 0; i < n; i++) {
+			source.append("	interface I").append(i).append('<').append(params).append("> {}\n");
+			source.append("	static class C").append(i).append(" implements I").append(i).append('<').append(args).append("> {}\n");
+		}
+		source.append("	interface Service<");
+		for (int i = 0; i < n; i++)
+			source.append(i == 0 ? "" : ", ").append('T').append(i).append(" extends I").append(i).append('<').append(params).append('>');
+		source.append("> {\n");
+		source.append("		T").append(n - 1).append(" findOne();\n");
+		source.append("	}\n");
+		source.append("	static <E> void check(E e) {}\n");
+		source.append("	void test(Service<").append(args).append("> service) {\n");
+		source.append("		check(service.findOne());\n");
+		source.append("	}\n");
+		source.append("}\n");
+
+		final long budgetNanos = TimeUnit.SECONDS.toNanos(15);
+		final long start = System.nanoTime();
+		long elapsedNanos;
+		String measurement;
+		try {
+			runConformTest(new String[] { "X.java", source.toString() });
+		} finally {
+			elapsedNanos = System.nanoTime() - start;
+			measurement = "issue 5921: non-generic method returning one of " + n + " mutually F-bounded type variables, elapsed="
+					+ TimeUnit.NANOSECONDS.toMillis(elapsedNanos)
+					+ "ms, budget="
+					+ TimeUnit.NANOSECONDS.toMillis(budgetNanos)
+					+ "ms, withinBudget=" + (elapsedNanos <= budgetNanos);
+			System.out.println(testClass().getSimpleName() + ": " + measurement);
+		}
+		assertTrue("Type inference exceeded the " + TimeUnit.NANOSECONDS.toSeconds(budgetNanos)
+			+ "-second budget: " + measurement, elapsedNanos <= budgetNanos);
+	}
 }
