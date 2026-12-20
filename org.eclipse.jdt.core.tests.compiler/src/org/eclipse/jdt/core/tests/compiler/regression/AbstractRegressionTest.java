@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2025 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -621,6 +621,10 @@ static class JavacCompiler {
 			switch(rawVersion) {
 				case "27-ea", "27-beta", "27":
 					return 0000;
+				case "27.0.1":
+					return 0100;
+				case "27.0.1.1":
+					return 0110;
 			}
 		}
 		throw new RuntimeException("unknown raw javac version: " + rawVersion);
