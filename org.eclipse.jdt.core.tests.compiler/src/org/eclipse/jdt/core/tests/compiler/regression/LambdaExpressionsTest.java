@@ -9158,6 +9158,33 @@ public void testLambdaInTernary_06() {
 			);
 }
 
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5713
+// ECJ vs Javac different - Supplier<String> & Serializable intersection type
+public void testIssue5713() {
+	this.runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.io.*;
+				import java.util.function.Supplier;
+
+				public class X implements Serializable {
+					public static void main(String[] args) throws Exception {
+						ByteArrayOutputStream b = new ByteArrayOutputStream();
+						new ObjectOutputStream(b).writeObject(new X().get());
+						new ObjectInputStream(new ByteArrayInputStream(b.toByteArray())).readObject();
+						System.out.println("OK");
+					}
+
+					Object get() {
+						return (Supplier<String> & Serializable) super::toString;
+					}
+				}
+				""",
+			},
+			"OK");
+}
+
 public void testGH5726() {
 	this.runConformTest(
 			new String[] {
