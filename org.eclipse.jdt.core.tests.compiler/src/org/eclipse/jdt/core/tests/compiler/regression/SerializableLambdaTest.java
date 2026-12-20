@@ -2694,6 +2694,106 @@ public class SerializableLambdaTest extends AbstractRegressionTest {
 		// javac does not support as many serializable lambdas in a class
 		this.runConformTest(true /* skipJavac */, null, new String[] { "X.java", source.toString() }, String.valueOf(2L * count + (long) count * (count - 1) / 2));
 	}
+	public void testGH5726() {
+		this.runConformTest(
+			new String[] {
+				"impl/X.java",
+				"""
+				package impl;
+				import java.io.*;
+				import java.util.function.Function;
+				interface I { default String m(String s) { return "I" + s; } }
+				public class X extends lib.Sup implements I, Serializable {
+					static class Y extends X {}
+					interface F extends Function<String, String>, Serializable {}
+					static void print(F f) throws Exception {
+						ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+						try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
+							out.writeObject(f);
+						}
+						try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+							System.out.print(((F) in.readObject()).apply("."));
+						}
+					}
+					static class N {
+						void g(Y y, boolean b) throws Exception {
+							try {
+								if (b) return;
+								print(y::f);
+							} finally {
+								print(y::f);
+							}
+						}
+					}
+					void g() throws Exception {
+						print(super::f);
+						print(I.super::m);
+					}
+					public static void main(String[] args) throws Exception {
+						new N().g(new Y(), false);
+						new N().g(new Y(), true);
+						new X().g();
+					}
+				}
+				""",
+				"lib/Sup.java",
+				"""
+				package lib;
+				public abstract class Sup {
+					protected String f(String s) { return "f" + s; }
+				}
+				""",
+			},
+			"f.f.f.f.I.");
+	}
+	public void testGH5713() {
+		this.runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.io.*;
+				import java.util.function.Supplier;
+
+				public class X implements Serializable {
+					public static void main(String[] args) throws Exception {
+						ByteArrayOutputStream b = new ByteArrayOutputStream();
+						new ObjectOutputStream(b).writeObject(new X().get());
+						new ObjectInputStream(new ByteArrayInputStream(b.toByteArray())).readObject();
+						System.out.println("OK");
+					}
+					Object get() { return (Supplier<String> & Serializable) super::toString; }
+				}
+				""",
+			},
+			"OK");
+	}
+	public void testGH5726_interfaceSuper() {
+		this.runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.io.*;
+				import java.util.function.Function;
+				interface I { default String m(String s) { return "I" + s; } }
+				interface J extends I {
+					interface F extends Function<String, String>, Serializable {}
+					default F get() { return I.super::m; }
+				}
+				public class X implements J, Serializable {
+					public static void main(String[] args) throws Exception {
+						ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+						try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
+							out.writeObject(new X().get());
+						}
+						try (ObjectInputStream in = new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+							System.out.println(((J.F) in.readObject()).apply("."));
+						}
+					}
+				}
+				""",
+			},
+			"I.");
+	}
 	// ---
 
 	private void checkExpected(String expected, String actual) {
