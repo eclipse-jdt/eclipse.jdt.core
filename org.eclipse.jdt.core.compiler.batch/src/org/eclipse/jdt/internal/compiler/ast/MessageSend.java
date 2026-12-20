@@ -1253,7 +1253,10 @@ public boolean isPolyExpression(MethodBinding resolutionCandidate) {
 		if (resolutionCandidate.returnType != null && resolutionCandidate.returnType.id != TypeIds.T_void) {
 			// resolution may have prematurely instantiated the generic method, we need the original, though:
 			MethodBinding candidateOriginal = resolutionCandidate.original();
-			return candidateOriginal.returnType.mentionsAny(candidateOriginal.typeVariables(), -1);
+			TypeVariableBinding[] typeVariables = candidateOriginal.typeVariables();
+			if (typeVariables == null || typeVariables.length == 0)
+				return false;
+			return candidateOriginal.returnType.mentionsAny(typeVariables, -1);
 		}
 	}
 
