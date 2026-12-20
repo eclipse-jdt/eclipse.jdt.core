@@ -1406,4 +1406,8 @@ public boolean isPotentiallyCompatibleWith(TypeBinding targetType, Scope scope) 
 protected Constant optimizedNullComparisonConstant() {
 	return Constant.NotAConstant;
 }
+
+public boolean isIsomorphicWith(Expression expression) {
+	return false;
+}
 }
