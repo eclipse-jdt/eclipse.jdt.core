@@ -29,6 +29,7 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.lookup;
 
+import java.util.Arrays;
 import org.eclipse.jdt.internal.compiler.ast.ASTNode;
 import org.eclipse.jdt.internal.compiler.ast.Expression;
 import org.eclipse.jdt.internal.compiler.ast.Invocation;
@@ -53,6 +54,31 @@ public class ParameterizedGenericMethodBinding extends ParameterizedMethodBindin
 	public boolean inferredWithUncheckedConversion;
 	public TypeBinding targetType; // used to distinguish different PGMB created for different target types (needed because inference contexts are remembered per PGMB)
 
+	/**
+	 * Given a variable arity generic method and its invocation arguments, filter out those variable
+	 * arity arguments that have no influence over the outcome of the inference (on account of being
+	 * "isomorphic" with earlier variable arity arguments)
+	 *
+	 * They are isomorphic in the sense that they will induce the same constraints that would already have
+	 * been induced by earlier arguments. So these are not "material" for the solution to the inference.
+	 *
+	 * Note: We apply this pruning only in the case of poly-type arguments. Furthermore this is a targeted fix for
+	 * specific code patterns that recur in the field. This is not meant to be a general purpose solution. Conceivably
+	 * we would widen the note over time to address more and more "patterns"
+	 */
+	private static TypeBinding [] materialArguments(MethodBinding method, TypeBinding[] arguments) {
+		int parametersLength = method.parameters.length;
+		int argumentsLength = arguments.length;
+		if (!method.isVarargs() || argumentsLength <= parametersLength)
+			return arguments;
+
+		boolean isomorphic = true;
+		TypeBinding varArgType = arguments[parametersLength - 1];
+		for (int i = parametersLength; isomorphic && i < argumentsLength; i++)
+			isomorphic = varArgType.isIsomorphicWith(arguments[i]);
+
+		return isomorphic ? Arrays.copyOf(arguments, parametersLength + 1 /* retain variable arity nature */) : arguments;
+	}
 	/**
 	 * Perform inference of generic method type parameters and/or expected type
 	 * <p>
@@ -190,6 +216,11 @@ public class ParameterizedGenericMethodBinding extends ParameterizedMethodBindin
 			if (result == null && originalMethod.isVarargs()) {
 				// check for variable-arity applicability
 				infCtx18 = invocationSite.freshInferenceContext(scope); // start over
+				if (!scope.compilerOptions().isAnnotationBasedNullAnalysisEnabled) {
+					arguments = materialArguments(originalMethod, arguments);
+					if (arguments.length > 0 &&  arguments.length != infCtx18.invocationArguments.length)
+						infCtx18.invocationArguments = Arrays.copyOf(infCtx18.invocationArguments, arguments.length);
+				}
 				infCtx18.inferenceKind = InferenceContext18.CHECK_VARARG;
 				infCtx18.inferInvocationApplicability(originalMethod, arguments, isDiamond);
 				if (InferenceContext18.DEBUG) {

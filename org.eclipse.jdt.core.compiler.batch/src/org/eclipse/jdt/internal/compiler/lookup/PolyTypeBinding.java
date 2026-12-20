@@ -43,6 +43,13 @@ public class PolyTypeBinding extends TypeBinding {
 	}
 
 	@Override
+	public boolean isIsomorphicWith(TypeBinding that) {
+		if (that instanceof PolyTypeBinding thatPoly)
+			return this.expression.isIsomorphicWith(thatPoly.expression);
+		return false;
+	}
+
+	@Override
 	public boolean isPotentiallyCompatibleWith(TypeBinding targetType, Scope scope) {
 		return this.expression.isPotentiallyCompatibleWith(targetType, scope);
 	}
