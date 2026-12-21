@@ -579,6 +579,21 @@ public final class AST {
 	 */
 	public static final int JLS28 = 28;
 	/**
+	 * Constant for indicating the AST API that handles JLS29.
+	 * <p>
+	 * This API is capable of handling all constructs in the
+	 * Java language as described in the Java Language
+	 * Specification, Java SE 29 Edition (JLS29).
+	 * JLS29 is a superset of all earlier versions of the
+	 * Java language, and the JLS29 API can be used to manipulate
+	 * programs written in all versions of the Java language
+	 * up to and including Java SE 29(aka JDK 29).
+	 * </p>
+	 *
+	 * @since 3.48
+	 */
+	public static final int JLS29 = 29;
+	/**
 	 * Internal synonym for {@link #JLS15}. Use to alleviate
 	 * deprecation warnings once JLS15 is deprecated
 	 */
@@ -648,12 +663,17 @@ public final class AST {
 	 * deprecation warnings once JLS28 is deprecated
 	 */
 	static final int JLS28_INTERNAL = JLS28;
+	/**
+	 * Internal synonym for {@link #JLS29}. Use to alleviate
+	 * deprecation warnings once JLS29 is deprecated
+	 */
+	static final int JLS29_INTERNAL = JLS29;
 
 	/**
 	 * Internal property for latest supported JLS level
 	 * This provides the latest JLS level.
 	 */
-	private static final int JLS_INTERNAL_Latest = JLS28;
+	private static final int JLS_INTERNAL_Latest = JLS29;
 
 	/**
 	 * @since 3.26
@@ -663,7 +683,7 @@ public final class AST {
 	@Deprecated
 	public static final int JLS_Latest = JLS_INTERNAL_Latest;
 
-	private static final List<Integer> ALL_VERSIONS = List.of(JLS2, JLS3, JLS4, JLS8, JLS9, JLS10, JLS11, JLS12, JLS13, JLS14, JLS15, JLS16, JLS17, JLS18, JLS19, JLS20, JLS21, JLS22, JLS23, JLS24, JLS25, JLS26, JLS27, JLS28);
+	private static final List<Integer> ALL_VERSIONS = List.of(JLS2, JLS3, JLS4, JLS8, JLS9, JLS10, JLS11, JLS12, JLS13, JLS14, JLS15, JLS16, JLS17, JLS18, JLS19, JLS20, JLS21, JLS22, JLS23, JLS24, JLS25, JLS26, JLS27, JLS28, JLS29);
 	private static final List<Integer> UNSUPPORTED_VERSIONS = List.of(JLS2, JLS3, JLS4);
 	private static final List<Integer> SUPPORTED_VERSIONS;
 	static {
@@ -1375,6 +1395,7 @@ public final class AST {
         t.put(JavaCore.VERSION_26, ClassFileConstants.JDK26);
         t.put(JavaCore.VERSION_27, ClassFileConstants.JDK27);
         t.put(JavaCore.VERSION_28, ClassFileConstants.JDK28);
+        t.put(JavaCore.VERSION_29, ClassFileConstants.JDK29);
         return Collections.unmodifiableMap(t);
 	}
 	private static Map<String, Integer> getApiLevelMapTable() {
@@ -1407,6 +1428,7 @@ public final class AST {
         t.put(JavaCore.VERSION_26, JLS26_INTERNAL);
         t.put(JavaCore.VERSION_27, JLS27_INTERNAL);
         t.put(JavaCore.VERSION_28, JLS28_INTERNAL);
+        t.put(JavaCore.VERSION_29, JLS29_INTERNAL);
         return Collections.unmodifiableMap(t);
 	}
 	/**

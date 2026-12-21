@@ -110,6 +110,7 @@ public static TestSuite getTestSuite(boolean addComplianceDiagnoseTest) {
 	testAdditionsList.add(new TestsAddition(AbstractCompilerTest.F_26, ClassFileConstants.JDK26, (list) -> {addJava23Tests(list);}));
 	testAdditionsList.add(new TestsAddition(AbstractCompilerTest.F_27, ClassFileConstants.JDK27, (list) -> {addJava23Tests(list);}));
 	testAdditionsList.add(new TestsAddition(AbstractCompilerTest.F_28, ClassFileConstants.JDK28, (list) -> {addJava23Tests(list);}));
+	testAdditionsList.add(new TestsAddition(AbstractCompilerTest.F_29, ClassFileConstants.JDK29, (list) -> {addJava23Tests(list);}));
 
 	for (TestsAddition testVersionMap : testAdditionsList) {
 		if ((possibleComplianceLevels & testVersionMap.complianceTestLevel) != 0) {

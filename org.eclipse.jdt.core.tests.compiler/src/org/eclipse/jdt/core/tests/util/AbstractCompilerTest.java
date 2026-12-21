@@ -60,7 +60,8 @@ public class AbstractCompilerTest extends TestCase {
 	public static final int F_26  = 0x800000;
 	public static final int F_27  = 0x1000000;
 	public static final int F_28  = 0x2000000;
-	public static final int NUM_VERSIONS = 21;
+	public static final int F_29  = 0x4000000;
+	public static final int NUM_VERSIONS = 22;
 
 	/** Should be adopted if {@link CompilerOptions#getFirstSupportedJdkLevel()} changes */
 	public static final int FIRST_SUPPORTED_JAVA_VERSION = F_1_8;
@@ -99,6 +100,7 @@ public class AbstractCompilerTest extends TestCase {
 	protected static boolean isJRE26Plus = false;
 	protected static boolean isJRE27Plus = false;
 	protected static boolean isJRE28Plus = false;
+	protected static boolean isJRE29Plus = false;
 
 	protected static boolean reflectNestedClassUseDollar;
 
@@ -126,6 +128,7 @@ public class AbstractCompilerTest extends TestCase {
 		new int[] {F_26, ClassFileConstants.MAJOR_VERSION_26},
 		new int[] {F_27, ClassFileConstants.MAJOR_VERSION_27},
 		new int[] {F_28, ClassFileConstants.MAJOR_VERSION_28},
+		new int[] {F_29, ClassFileConstants.MAJOR_VERSION_29},
 	};
 
 	/**
@@ -374,7 +377,8 @@ public class AbstractCompilerTest extends TestCase {
 				specVersion = CompilerOptions.getLatestVersion();
 			}
 
-			isJRE28Plus = CompilerOptions.VERSION_28.equals(specVersion);
+			isJRE29Plus = CompilerOptions.VERSION_29.equals(specVersion);
+			isJRE28Plus = isJRE29Plus || CompilerOptions.VERSION_28.equals(specVersion);
 			isJRE27Plus = isJRE28Plus || CompilerOptions.VERSION_27.equals(specVersion);
 			isJRE26Plus = isJRE27Plus || CompilerOptions.VERSION_26.equals(specVersion);
 			isJRE25Plus = isJRE26Plus || CompilerOptions.VERSION_25.equals(specVersion);
@@ -437,7 +441,8 @@ public class AbstractCompilerTest extends TestCase {
 						System.out.println(CompilerOptions.VERSION_25 + ", ");
 						System.out.println(CompilerOptions.VERSION_26 + ", ");
 						System.out.println(CompilerOptions.VERSION_27 + ", ");
-						System.out.println(CompilerOptions.VERSION_28);
+						System.out.println(CompilerOptions.VERSION_28 + ", ");
+						System.out.println(CompilerOptions.VERSION_29);
 					}
 				}
 				if (possibleComplianceLevels == 0) {

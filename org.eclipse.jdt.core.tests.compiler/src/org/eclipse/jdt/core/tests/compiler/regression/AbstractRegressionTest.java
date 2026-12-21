@@ -360,6 +360,8 @@ static class JavacCompiler {
 			return JavaCore.VERSION_27;
 		} else if(rawVersion.startsWith("28")) {
 			return JavaCore.VERSION_28;
+		} else if(rawVersion.startsWith("29")) {
+			return JavaCore.VERSION_29;
 		} else {
 			throw new RuntimeException("unknown javac version: " + rawVersion);
 		}
@@ -633,6 +635,12 @@ static class JavacCompiler {
 		if (version == JavaCore.VERSION_28) {
 			switch(rawVersion) {
 				case "28-ea", "28-beta", "28":
+					return 0000;
+			}
+		}
+		if (version == JavaCore.VERSION_29) {
+			switch(rawVersion) {
+				case "29-ea", "29-beta", "29":
 					return 0000;
 			}
 		}
@@ -1247,7 +1255,7 @@ protected static class JavacTestOptions {
 			JavacBug8343286 = // https://bugs.openjdk.org/browse/JDK-8343286
 					new JavacHasABug(MismatchType.EclipseWarningsJavacNone, ClassFileConstants.JDK24, 0000),
 			JavacBug8394667 = // https://bugs.openjdk.org/browse/JDK-8394667
-					new JavacHasABug("--enable-preview -source 28", MismatchType.StandardOutputMismatch);
+					new JavacHasABug("--enable-preview -source 29", MismatchType.StandardOutputMismatch);
 
 		// bugs that have been fixed but that we've not identified
 		public static JavacHasABug
@@ -1296,7 +1304,7 @@ protected static class JavacTestOptions {
 						new JavacHasABug(MismatchType.EclipseErrorsJavacNone);
 		public static JavacHasABug
 				JavacAllowsStaticLocalValueClass = // https://mail.openjdk.org/archives/list/compiler-dev@openjdk.org/thread/5KCTJMBW5VQMQ4BTAEK5YJ5ACHARUPDE/
-						new JavacHasABug("--enable-preview -source 28", MismatchType.EclipseErrorsJavacWarnings);
+						new JavacHasABug("--enable-preview -source 29", MismatchType.EclipseErrorsJavacWarnings);
 	}
 	public static class JavacBug8179483 extends JavacHasABug {
 		String extraJavacOptions;
