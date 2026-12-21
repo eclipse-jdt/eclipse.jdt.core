@@ -590,7 +590,7 @@ public final class AST {
 	 * up to and including Java SE 29(aka JDK 29).
 	 * </p>
 	 *
-	 * @since 3.48
+	 * @since 3.49 BETA_JAVA29
 	 */
 	public static final int JLS29 = 29;
 	/**

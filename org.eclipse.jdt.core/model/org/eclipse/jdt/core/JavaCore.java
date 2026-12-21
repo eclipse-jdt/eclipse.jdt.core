@@ -3336,7 +3336,7 @@ public final class JavaCore extends Plugin {
 	public static final String VERSION_28 = "28"; //$NON-NLS-1$
 	/**
 	 * Configurable option value: {@value}.
-	 * @since 3.48
+	 * @since 3.49 BETA_JAVA29
 	 * @category OptionValue
 	 */
 	public static final String VERSION_29 = "29"; //$NON-NLS-1$
