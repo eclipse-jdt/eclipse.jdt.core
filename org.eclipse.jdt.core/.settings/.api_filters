@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <component id="org.eclipse.jdt.core" version="2">
     <resource path="META-INF/MANIFEST.MF">
+        <filter comment="BETA_JAVA29 update - will be addressed later" id="924844039">
+            <message_arguments>
+                <message_argument value="3.48.50"/>
+                <message_argument value="3.48.0"/>
+            </message_arguments>
+        </filter>
         <filter comment="Java 28" id="931135546">
             <message_arguments>
                 <message_argument value="3.48.50"/>
@@ -14,6 +20,13 @@
                 <message_argument value="org.eclipse.jdt.core.dom.AST"/>
                 <message_argument value="JLS_Latest"/>
                 <message_argument value="26"/>
+            </message_arguments>
+        </filter>
+        <filter comment="BETA_JAVA29 changes - this will be addressed later" id="388194388">
+            <message_arguments>
+                <message_argument value="org.eclipse.jdt.core.dom.AST"/>
+                <message_argument value="JLS_Latest"/>
+                <message_argument value="27"/>
             </message_arguments>
         </filter>
     </resource>
