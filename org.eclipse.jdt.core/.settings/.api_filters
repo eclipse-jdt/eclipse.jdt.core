@@ -9,7 +9,11 @@
         </filter>
     </resource>
     <resource path="dom/org/eclipse/jdt/core/dom/AST.java" type="org.eclipse.jdt.core.dom.AST">
+<<<<<<< Upstream, based on branch 'BETA_JAVA29' of git@github.com:eclipse-jdt/eclipse.jdt.core.git
         <filter id="388194388">
+=======
+        <filter comment="BETA_JAVA29 changes - this will be addressed later" id="388194388">
+>>>>>>> bf1db70 fixing api and NegativeTypeAnnotationTest failures.
             <message_arguments>
                 <message_argument value="org.eclipse.jdt.core.dom.AST"/>
                 <message_argument value="JLS_Latest"/>

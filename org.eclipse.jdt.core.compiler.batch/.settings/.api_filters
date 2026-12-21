@@ -1,9 +1,15 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <component id="org.eclipse.jdt.core.compiler.batch" version="2">
     <resource path="META-INF/MANIFEST.MF">
+<<<<<<< Upstream, based on branch 'BETA_JAVA29' of git@github.com:eclipse-jdt/eclipse.jdt.core.git
         <filter comment="Java 28 " id="931135546">
             <message_arguments>
                 <message_argument value="3.47.150"/>
+=======
+        <filter comment="BETA_JAVA29 test framework updates - will be addressed later" id="924844039">
+            <message_arguments>
+                <message_argument value="3.47.50"/>
+>>>>>>> bf1db70 fixing api and NegativeTypeAnnotationTest failures.
                 <message_argument value="3.47.0"/>
             </message_arguments>
         </filter>
