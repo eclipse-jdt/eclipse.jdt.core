@@ -155,6 +155,15 @@ public class RecordElementsTests extends TestCase {
 		JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
 		internalTestWithPreview(compiler, MODULE_PROC, "16", "testRecordComponentDocComment", null, "records", false);
 	}
+	public void testPackageOfRecordComponentAndTypeParameter() throws IOException {
+		JavaCompiler compiler = BatchTestUtils.getEclipseCompiler();
+		internalTestWithPreview(compiler, MODULE_PROC, "16", "testPackageOfRecordComponentAndTypeParameter", null, "records", false);
+	}
+	public void testPackageOfRecordComponentAndTypeParameterJavac() throws IOException {
+		JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
+		internalTestWithPreview(compiler, MODULE_PROC, "16", "testPackageOfRecordComponentAndTypeParameter", null, "records", false);
+	}
+	
 	public void testRecordsConstructorsJavac() throws IOException {
 		if (!canRunJava21()) {
 			return;

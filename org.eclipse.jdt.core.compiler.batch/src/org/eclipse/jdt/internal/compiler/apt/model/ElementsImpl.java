@@ -623,19 +623,22 @@ public class ElementsImpl implements Elements {
 				return (PackageElement) this._env.getFactory().newElement(methodBinding.declaringClass.fPackage);
 			case ENUM_CONSTANT :
 			case FIELD :
-			case RECORD_COMPONENT :
 				VariableElementImpl variableElementImpl = (VariableElementImpl) type;
 				FieldBinding fieldBinding = (FieldBinding) variableElementImpl._binding;
 				return (PackageElement) this._env.getFactory().newElement(fieldBinding.declaringClass.fPackage);
+			case RECORD_COMPONENT :
+				RecordComponentBinding recordComponentBinding = (RecordComponentBinding) ((VariableElementImpl) type)._binding;
+				return (PackageElement) this._env.getFactory().newElement(recordComponentBinding.declaringRecord.fPackage);
 			case PARAMETER :
 				variableElementImpl = (VariableElementImpl) type;
 				LocalVariableBinding localVariableBinding = (LocalVariableBinding) variableElementImpl._binding;
 				return (PackageElement) this._env.getFactory().newElement(localVariableBinding.declaringScope.classScope().referenceContext.binding.fPackage);
+			case TYPE_PARAMETER :
+				return getPackageOf(type.getEnclosingElement());
 			case EXCEPTION_PARAMETER :
 			case INSTANCE_INIT :
 			case OTHER :
 			case STATIC_INIT :
-			case TYPE_PARAMETER :
 			case LOCAL_VARIABLE :
 				return null;
 		default:
