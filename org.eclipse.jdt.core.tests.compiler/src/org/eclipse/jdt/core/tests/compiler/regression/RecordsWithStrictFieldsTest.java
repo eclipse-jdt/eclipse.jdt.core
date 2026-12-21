@@ -42,21 +42,21 @@ public class RecordsWithStrictFieldsTest extends AbstractRegressionTestCommon {
 	}
 
 	public static Test suite() {
-		return buildMinimalComplianceTestSuite(testClass(), F_28);
+		return buildMinimalComplianceTestSuite(testClass(), F_29);
 	}
 
 	public RecordsWithStrictFieldsTest(String testName) {
 		super(testName);
 	}
 
-	private static final JavacTestOptions JAVAC_OPTIONS = new JavacTestOptions("--enable-preview -source 28");
+	private static final JavacTestOptions JAVAC_OPTIONS = new JavacTestOptions("--enable-preview -source 29");
 	private static final String[] VMARGS = new String[] {"--enable-preview"};
 
 	protected Map<String, String> getCompilerOptions(boolean preview) {
 		Map<String, String> defaultOptions = super.getCompilerOptions();
-		defaultOptions.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_28);
-		defaultOptions.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_28);
-		defaultOptions.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_28);
+		defaultOptions.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_29);
+		defaultOptions.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_29);
+		defaultOptions.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_29);
 		defaultOptions.put(CompilerOptions.OPTION_EnablePreviews, preview ? CompilerOptions.ENABLED : CompilerOptions.DISABLED);
 		defaultOptions.put(CompilerOptions.OPTION_ReportPreviewFeatures, CompilerOptions.WARNING);
 		defaultOptions.put(CompilerOptions.OPTION_Store_Annotations, CompilerOptions.ENABLED);
@@ -2363,7 +2363,7 @@ public class RecordsWithStrictFieldsTest extends AbstractRegressionTestCommon {
 			"false\n" +
 			"Name: x (int) is loosely initialized\n" +
 			"Name: y (int) is loosely initialized",
-			getCompilerOptions(false), new String[] {}, new JavacTestOptions("-source 28"));
+			getCompilerOptions(false), new String[] {}, new JavacTestOptions("-source 29"));
 	}
 
 	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5324
@@ -2408,9 +2408,9 @@ public class RecordsWithStrictFieldsTest extends AbstractRegressionTestCommon {
 	// Implement strict/safe construction rules for record classes
 	public void testIssue5324_2() {
 		Map<String, String> options = getCompilerOptions(false);
-		options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_28);
-		options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_28);
-		options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_28);
+		options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_29);
+		options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_29);
+		options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_29);
 		options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 
 		runConformTest(
@@ -2624,9 +2624,9 @@ public class RecordsWithStrictFieldsTest extends AbstractRegressionTestCommon {
 	// [28] Instantiation of local class inside compact constructor is broken
 	public void testIssue5532_without_preview() {
 		Map<String, String> options = getCompilerOptions(false);
-		options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_28);
-		options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_28);
-		options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_28);
+		options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_29);
+		options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_29);
+		options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_29);
 		options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 
 		runConformTest(
@@ -2663,9 +2663,9 @@ public class RecordsWithStrictFieldsTest extends AbstractRegressionTestCommon {
 	// [28] Instantiation of local class inside compact constructor is broken
 	public void testIssue5532_2_without_preview() {
 		Map<String, String> options = getCompilerOptions(false);
-		options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_28);
-		options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_28);
-		options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_28);
+		options.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_29);
+		options.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_29);
+		options.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_29);
 		options.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.DISABLED);
 
 		runConformTest(
