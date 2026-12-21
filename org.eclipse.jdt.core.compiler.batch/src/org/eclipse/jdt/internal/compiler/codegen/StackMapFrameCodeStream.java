@@ -81,6 +81,7 @@ public class StackMapFrameCodeStream extends CodeStream {
 	public int stateIndexesCounter;
 	private HashMap framePositions;
 	public Set exceptionMarkers;
+	public static final ExceptionMarker [] NO_EXCEPTION_MARKERS = new ExceptionMarker[0];
 	public ArrayList stackDepthMarkers;
 	public ArrayList stackMarkers;
 
@@ -173,7 +174,7 @@ public class StackMapFrameCodeStream extends CodeStream {
 	public ExceptionMarker[] getExceptionMarkers() {
 		Set exceptionMarkerSet = this.exceptionMarkers;
 		if (this.exceptionMarkers == null)
-			return null;
+			return NO_EXCEPTION_MARKERS;
 		int size = exceptionMarkerSet.size();
 		ExceptionMarker[] markers = new ExceptionMarker[size];
 		int n = 0;

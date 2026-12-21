@@ -24,6 +24,7 @@ import junit.framework.Test;
 import org.eclipse.jdt.core.ToolFactory;
 import org.eclipse.jdt.core.tests.util.Util;
 import org.eclipse.jdt.core.util.ClassFileBytesDisassembler;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 
 @SuppressWarnings({ "unchecked", "rawtypes" })
@@ -4692,6 +4693,44 @@ public void testIssue4126() {
 			""",
 		},
 		"Done");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5927
+// VerifyError for a String switch expression with a catch that continues since #5878
+public void testIssue5927() {
+	if (this.complianceLevel < ClassFileConstants.JDK14)
+		return;
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+				static boolean m(String s) {
+					return switch (s) {
+						case "a" -> false;
+						case "b" -> {
+							while (true) {
+								try {
+									break;
+								} catch (IllegalArgumentException e) {
+									continue;
+								} catch (RuntimeException e) {
+								}
+								break;
+							}
+							yield false;
+						}
+						default -> false;
+					};
+				}
+
+				public static void main(String[] args) {
+					System.out.println(m(""));
+				}
+			}
+			""",
+		},
+		"false");
 }
 
 public static Class testClass() {

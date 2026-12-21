@@ -14,6 +14,7 @@
 package org.eclipse.jdt.internal.compiler.codegen;
 
 import java.text.MessageFormat;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import org.eclipse.jdt.internal.compiler.lookup.Scope;
@@ -36,17 +37,16 @@ public class StackMapFrame {
 	public VerificationTypeInfo[] locals;
 	public VerificationTypeInfo[] stackItems;
 	private int numberOfDifferentLocals = -1;
-	public int tagBits;
 
-	/* Should the physically `next` frame (i.e., frame starting at the next bci after the last instruction of `this` frame)
-	   start out congruent to `this` ? Not if `this` completes abruptly and there are any branches to `next`
-	*/
-	public boolean adoptStackShape = true;
+	public static final VerificationTypeInfo [] UNKNOWN_STACK_ITEMS = new VerificationTypeInfo[0];
+	public static final VerificationTypeInfo [] EMPTY_STACK = new VerificationTypeInfo[0];
 
 	public StackMapFrame(int initialLocalSize) {
 		this.locals = new VerificationTypeInfo[initialLocalSize];
 		this.numberOfLocals = -1;
 		this.numberOfDifferentLocals = -1;
+		this.stackItems = EMPTY_STACK;
+		this.numberOfStackItems = 0;
 	}
 
 	public int getFrameType(StackMapFrame prevFrame) {
@@ -96,13 +96,8 @@ public class StackMapFrame {
 		Map<VerificationTypeInfo, VerificationTypeInfo> cache = new HashMap<>();
 		int length = this.locals.length;
 		StackMapFrame result = new StackMapFrame(length);
-		result.numberOfLocals = -1;
-		result.numberOfDifferentLocals = -1;
 		result.pc = this.pc;
-
-		// If control doesn't flow into the new frame from `this` do not inherit the stack shape from `this`
-		result.numberOfStackItems = this.adoptStackShape ? this.numberOfStackItems : 0;
-		result.adoptStackShape = this.adoptStackShape; // GIGO
+		result.numberOfStackItems = this.numberOfStackItems;
 
 		if (length != 0) {
 			result.locals = new VerificationTypeInfo[length];
@@ -111,13 +106,15 @@ public class StackMapFrame {
 				result.locals[i] = getCachedValue(cache, verificationTypeInfo);
 			}
 		}
-		length = result.numberOfStackItems;
+		length = this.numberOfStackItems;
 		if (length != 0) {
 			result.stackItems = new VerificationTypeInfo[length];
 			for (int i = 0; i < length; i++) {
 				final VerificationTypeInfo verificationTypeInfo = this.stackItems[i];
 				result.stackItems[i] = getCachedValue(cache, verificationTypeInfo);
 			}
+		} else if (this.stackItems == UNKNOWN_STACK_ITEMS) {
+			result.stackItems = UNKNOWN_STACK_ITEMS;
 		}
 		return result;
 	}
@@ -334,6 +331,8 @@ public class StackMapFrame {
 		StringBuilder buffer = new StringBuilder();
 		buffer.append('[');
 		if (infos != null) {
+			if (infos == UNKNOWN_STACK_ITEMS)
+				buffer.append("UNKNOWN_STACK_ITEMS"); //$NON-NLS-1$
 			for (int i = 0; i < length; i++) {
 				if (i != 0)
 					buffer.append(',');
@@ -396,16 +395,20 @@ public class StackMapFrame {
 	}
 
 	public StackMapFrame merge(StackMapFrame frame, Scope scope) {
-		if (frame.pc == -1 || !frame.adoptStackShape) {
+		if (frame.pc == -1) {
 			// branching
 			return this;
 		}
-		if (this.numberOfStackItems == frame.numberOfStackItems) {
+		if (this.stackItems == UNKNOWN_STACK_ITEMS && frame.stackItems != UNKNOWN_STACK_ITEMS) {
+			this.stackItems = Arrays.copyOf(frame.stackItems, this.numberOfStackItems = frame.numberOfStackItems);
+		} else if (this.stackItems != UNKNOWN_STACK_ITEMS && frame.stackItems == UNKNOWN_STACK_ITEMS) {
+			frame.stackItems = Arrays.copyOf(this.stackItems, frame.numberOfStackItems = this.numberOfStackItems);
+		} else if (this.numberOfStackItems == frame.numberOfStackItems) {
 			for (int i = 0, max = this.numberOfStackItems; i < max; i++) {
 				this.stackItems[i] = this.stackItems[i].merge(frame.stackItems[i], scope);
 			}
 		} else {
-			// TODO: Emit problemReporter().operandStackSizeInappropriate(this);
+			// complain of incongruent frames.
 		}
 		return this;
 	}
