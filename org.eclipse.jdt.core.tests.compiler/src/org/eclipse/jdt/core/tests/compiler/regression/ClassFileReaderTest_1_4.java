@@ -13,7 +13,11 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.tests.compiler.regression;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
 import junit.framework.Test;
+import org.eclipse.jdt.core.ToolFactory;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.core.util.ClassFileBytesDisassembler;
 import org.eclipse.jdt.internal.compiler.env.IBinaryMethod;
@@ -2581,6 +2585,44 @@ public class ClassFileReaderTest_1_4 extends AbstractRegressionTest {
 				assertEquals("Wrong argument name", "s", new String(argNames[0]));
 				assertEquals("Wrong argument name", "d", new String(argNames[1]));
 			}
+		}
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5957
+	public void testMultianewarrayDimensionsPrimitive() throws Exception {
+		checkMultianewarrayDimensions("int");
+	}
+
+	public void testMultianewarrayDimensionsReference() throws Exception {
+		checkMultianewarrayDimensions("java.lang.String");
+	}
+
+	private void checkMultianewarrayDimensions(String componentType) throws Exception {
+		runConformTest(new String[] {
+			"X.java",
+			"public class X {\n" +
+			"  static " + componentType + "[][][] partial() {\n" +
+			"    return new " + componentType + "[1][2][];\n" +
+			"  }\n" +
+			"  static " + componentType + "[][][] full() {\n" +
+			"    return new " + componentType + "[1][2][3];\n" +
+			"  }\n" +
+			"}\n"
+		});
+		byte[] bytes = Files.readAllBytes(Path.of(OUTPUT_DIR, "X.class"));
+		ClassFileBytesDisassembler disassembler = ToolFactory.createDefaultClassFileBytesDisassembler();
+		for (int mode : new int[] { ClassFileBytesDisassembler.DETAILED,
+				ClassFileBytesDisassembler.SYSTEM, ClassFileBytesDisassembler.DETAILED | ClassFileBytesDisassembler.COMPACT }) {
+			String typeName = (mode & ClassFileBytesDisassembler.COMPACT) == 0 ? componentType
+					: componentType.substring(componentType.lastIndexOf('.') + 1);
+			List<String> instructions = disassembler.disassemble(bytes, "\n", mode).lines()
+					.filter(line -> line.contains("multianewarray "))
+					.map(String::trim)
+					.map(line -> line.replaceAll("\\[\\d+\\]", "[index]"))
+					.toList();
+			assertEquals("Wrong dimensions in mode " + mode,
+					List.of("2  multianewarray " + typeName + "[][][] [index] 2",
+							"3  multianewarray " + typeName + "[][][] [index] 3"), instructions);
 		}
 	}
 
