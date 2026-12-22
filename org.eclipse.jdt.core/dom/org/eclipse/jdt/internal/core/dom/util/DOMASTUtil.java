@@ -102,7 +102,7 @@ public class DOMASTUtil {
 			case Modifier.NON_SEALED:
 				return ast.apiLevel() >= AST.JLS17;
 			case Modifier.VALUE:
-				return ast.isPreviewEnabled() && ast.apiLevel() >= AST.JLS28;
+				return ast.isPreviewEnabled() && ast.apiLevel() >= AST.JLS29;
 		}
 		return false;
 	}
@@ -130,7 +130,7 @@ public class DOMASTUtil {
 			case Modifier.NON_SEALED:
 				return apiLevel >= AST.JLS17;
 			case Modifier.VALUE:
-				return apiLevel >= AST.JLS28;
+				return apiLevel >= AST.JLS29;
 		}
 		return false;
 	}
@@ -156,7 +156,7 @@ public class DOMASTUtil {
 			case Modifier.NON_SEALED:
 				return apiLevel >= AST.JLS17;
 			case Modifier.VALUE:
-				return apiLevel >= AST.JLS28;
+				return apiLevel >= AST.JLS29;
 		}
 		return false;
 	}
@@ -218,7 +218,7 @@ public class DOMASTUtil {
 			JavaCore.VERSION_1_7, JavaCore.VERSION_1_7, JavaCore.VERSION_1_7, JavaCore.VERSION_1_8, JavaCore.VERSION_9, JavaCore.VERSION_10,
 			JavaCore.VERSION_11, JavaCore.VERSION_12, JavaCore.VERSION_13, JavaCore.VERSION_14, JavaCore.VERSION_15, JavaCore.VERSION_16, JavaCore.VERSION_17, JavaCore.VERSION_18,
 			JavaCore.VERSION_19, JavaCore.VERSION_20, JavaCore.VERSION_21, JavaCore.VERSION_22, JavaCore.VERSION_23, JavaCore.VERSION_24,
-			JavaCore.VERSION_25, JavaCore.VERSION_26, JavaCore.VERSION_27, JavaCore.VERSION_28};
+			JavaCore.VERSION_25, JavaCore.VERSION_26, JavaCore.VERSION_27, JavaCore.VERSION_28, JavaCore.VERSION_29};
 
 	/**
 	 * Calculates the JavaCore Option value string corresponding to the input ast level.

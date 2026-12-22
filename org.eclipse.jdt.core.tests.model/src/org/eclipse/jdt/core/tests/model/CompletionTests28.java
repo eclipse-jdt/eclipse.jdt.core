@@ -34,7 +34,7 @@ public class CompletionTests28 extends AbstractJavaModelCompletionTests {
 	}
 
 	public static Test suite() {
-		return buildModelTestSuite(AbstractCompilerTest.F_28, CompletionTests28.class);
+		return buildModelTestSuite(AbstractCompilerTest.F_29, CompletionTests28.class);
 	}
 
 	@Override
@@ -42,14 +42,14 @@ public class CompletionTests28 extends AbstractJavaModelCompletionTests {
 		super.setUpSuite();
 
 		// Creates the project rather than copying workspace/Completion28.
-		this.completion28Project = createJava9Project("Completion28", "28");
+		this.completion28Project = createJava9Project("Completion28", "29");
 
 		this.completion28Project.setOption(
-				JavaCore.COMPILER_SOURCE, "28");
+				JavaCore.COMPILER_SOURCE, "29");
 		this.completion28Project.setOption(
-				JavaCore.COMPILER_COMPLIANCE, "28");
+				JavaCore.COMPILER_COMPLIANCE, "29");
 		this.completion28Project.setOption(
-				JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, "28");
+				JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, "29");
 		this.completion28Project.setOption(
 				JavaCore.COMPILER_PB_ENABLE_PREVIEW_FEATURES, JavaCore.ENABLED);
 		this.completion28Project.setOption(

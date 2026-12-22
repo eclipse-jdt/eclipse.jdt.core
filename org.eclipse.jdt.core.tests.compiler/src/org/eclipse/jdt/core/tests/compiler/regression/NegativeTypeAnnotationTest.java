@@ -4112,7 +4112,7 @@ public class NegativeTypeAnnotationTest extends AbstractRegressionTest {
 			"2. WARNING in X.java (at line 3)\n" +   // this is a new bogus error due to terrible syntax repair, but I see no value in fixing it, pun intended.
 			"	@interface NonNull { int[].class value() default 0;}\n" +
 			"	                                 ^^^^^\n" +
-			"'value' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 28\n" +
+			"'value' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 29\n" +
 			"----------\n");
 	}
 	public void testGenericConstructor() {

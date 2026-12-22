@@ -1663,14 +1663,14 @@ public void testBug478_originalReproducer_structuralWalk() throws Exception {
 }
 
 public void testEarlyFieldReadResolvesToDeclaredField() throws Exception {
-	setUpJCLClasspathVariables("28", false);
+	setUpJCLClasspathVariables("29", false);
 	try {
 		IJavaProject project = createJavaProject(
 				"P5433DOM", new String[] {"src"},
-				new String[] {"CONVERTER_JCL_28_LIB"}, "bin", "28");
-		project.setOption(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_28);
-		project.setOption(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_28);
-		project.setOption(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, JavaCore.VERSION_28);
+				new String[] {"CONVERTER_JCL_29_LIB"}, "bin", "29");
+		project.setOption(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_29);
+		project.setOption(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_29);
+		project.setOption(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, JavaCore.VERSION_29);
 		project.setOption(JavaCore.COMPILER_PB_ENABLE_PREVIEW_FEATURES, JavaCore.ENABLED);
 		project.setOption(JavaCore.COMPILER_PB_REPORT_PREVIEW_FEATURES, JavaCore.IGNORE);
 
@@ -1736,13 +1736,13 @@ private int earlyRefProjectCounter = 0;
 
 private IProblem[] parseWithBindings28(boolean preview, String source) throws Exception {
 	String projectName = "P5433Early" + (this.earlyRefProjectCounter++);
-	setUpJCLClasspathVariables("28", false);
+	setUpJCLClasspathVariables("29", false);
 	try {
 		IJavaProject project = createJavaProject(projectName, new String[] {"src"},
-				new String[] {"CONVERTER_JCL_28_LIB"}, "bin", "28");
-		project.setOption(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_28);
-		project.setOption(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_28);
-		project.setOption(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, JavaCore.VERSION_28);
+				new String[] {"CONVERTER_JCL_29_LIB"}, "bin", "29");
+		project.setOption(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_29);
+		project.setOption(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_29);
+		project.setOption(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, JavaCore.VERSION_29);
 		project.setOption(JavaCore.COMPILER_PB_ENABLE_PREVIEW_FEATURES,
 				preview ? JavaCore.ENABLED : JavaCore.DISABLED);
 		project.setOption(JavaCore.COMPILER_PB_REPORT_PREVIEW_FEATURES, JavaCore.IGNORE);
