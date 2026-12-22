@@ -3109,6 +3109,9 @@ private String optionStringToVersion(String currentArg) {
 		case "28": //$NON-NLS-1$
 		case "28.0": //$NON-NLS-1$
 			return CompilerOptions.VERSION_28;
+		case "29": //$NON-NLS-1$
+		case "29.0": //$NON-NLS-1$
+			return CompilerOptions.VERSION_29;
 		default:
 			return null;
 	}
