@@ -4608,22 +4608,13 @@ public void invalidMethod(MessageSend messageSend, MethodBinding method, Scope s
 			problemMethod = (ProblemMethodBinding) method;
 			shownMethod = problemMethod.closestMatch;
 			if (problemMethod.returnType == shownMethod.returnType) { //$IDENTITY-COMPARISON$
-				if (messageSend.expressionContext == ExpressionContext.VANILLA_CONTEXT || !messageSend.isPolyExpression()) {
-					TypeVariableBinding[] typeVariables = method.shallowOriginal().typeVariables;
-					String typeArguments = typesAsString(typeVariables, false);
-					this.handle(IProblem.CannotInferInvocationType,
-							new String[] { typeArguments, String.valueOf(shownMethod.original().readableName()) },
-							new String[] { typeArguments, String.valueOf(shownMethod.original().shortReadableName()) },
-							messageSend.sourceStart,
-							messageSend.sourceEnd);
-				} else {
-					// FIXME(stephan): turn into an exception once we are sure about this
-					this.handle(IProblem.GenericInferenceError,
-						new String[] { "Unknown error at invocation of "+String.valueOf(shownMethod.readableName())}, //$NON-NLS-1$
-						new String[] { "Unknown error at invocation of "+String.valueOf(shownMethod.shortReadableName())}, //$NON-NLS-1$
+				TypeVariableBinding[] typeVariables = method.shallowOriginal().typeVariables;
+				String typeArguments = typesAsString(typeVariables, false);
+				this.handle(IProblem.CannotInferInvocationType,
+						new String[] { typeArguments, String.valueOf(shownMethod.original().readableName()) },
+						new String[] { typeArguments, String.valueOf(shownMethod.original().shortReadableName()) },
 						messageSend.sourceStart,
 						messageSend.sourceEnd);
-				}
 				return;
 			}
 			TypeBinding shownMethodReturnType = shownMethod.returnType.capture(scope, messageSend.sourceStart, messageSend.sourceEnd);
