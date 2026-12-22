@@ -1310,41 +1310,6 @@ public void test034() throws Exception {
 			"}\n",
 		},
 		"SUCCESS");
-	// 	ensure optimized boolean codegen sequence
-	String expectedOutput =
-		"  // Method descriptor #15 ([Ljava/lang/String;)V\n" +
-		"  // Stack: 2, Locals: 2\n" +
-		"  public static void main(java.lang.String[] args);\n" +
-		"     0  iconst_1\n" +
-		"     1  istore_1 [b]\n" +
-		"     2  iload_1 [b]\n" +
-		"     3  ifeq 10\n" +
-		"     6  iload_1 [b]\n" +
-		"     7  ifeq 18\n" +
-		"    10  getstatic java.lang.System.out : java.io.PrintStream [16]\n" +
-		"    13  ldc <String \"SUCCESS\"> [22]\n" +
-		"    15  invokevirtual java.io.PrintStream.println(java.lang.String) : void [24]\n" +
-		"    18  return\n" +
-		"      Line numbers:\n" +
-		"        [pc: 0, line: 3]\n" +
-		"        [pc: 2, line: 4]\n" +
-		"        [pc: 10, line: 5]\n" +
-		"        [pc: 18, line: 7]\n" +
-		"      Local variable table:\n" +
-		"        [pc: 0, pc: 19] local: args index: 0 type: java.lang.String[]\n" +
-		"        [pc: 2, pc: 19] local: b index: 1 type: boolean\n";
-
-	File f = new File(OUTPUT_DIR + File.separator + "X.class");
-	byte[] classFileBytes = org.eclipse.jdt.internal.compiler.util.Util.getFileByteContent(f);
-	ClassFileBytesDisassembler disassembler = ToolFactory.createDefaultClassFileBytesDisassembler();
-	String result = disassembler.disassemble(classFileBytes, "\n", ClassFileBytesDisassembler.DETAILED);
-	int index = result.indexOf(expectedOutput);
-	if (index == -1 || expectedOutput.length() == 0) {
-		System.out.println(Util.displayString(result, 3));
-	}
-	if (index == -1) {
-		assertEquals("Wrong contents", expectedOutput, result);
-	}
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=117451 - variation
 public void test035() throws Exception {

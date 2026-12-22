@@ -179,6 +179,15 @@ public void remove(char[] key) {
 		if (CharOperation.equals(this.keyTable[index], key)) {
 			this.valueTable[index] = 0;
 			this.keyTable[index] = null;
+			// re-insert the following entries of the probe cluster so they remain reachable
+			while (this.keyTable[index = (index + 1) % length] != null) {
+				char[] movedKey = this.keyTable[index];
+				int movedValue = this.valueTable[index];
+				this.keyTable[index] = null;
+				this.valueTable[index] = 0;
+				this.elementSize--; // put() increments it again
+				put(movedKey, movedValue);
+			}
 			return;
 		}
 		if (++index == length) { // faster than modulo

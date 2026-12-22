@@ -241,6 +241,7 @@ public class VerificationTypeInfo {
 						this.tag = VerificationTypeInfo.ITEM_OBJECT;
 				}
 			} else {
+				// TODO: Emit warning here
 				this.binding = scope.getJavaLangObject();
 				this.tag = VerificationTypeInfo.ITEM_OBJECT;
 			}

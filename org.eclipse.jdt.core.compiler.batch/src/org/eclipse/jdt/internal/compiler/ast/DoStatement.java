@@ -25,6 +25,7 @@ import org.eclipse.jdt.internal.compiler.flow.FlowContext;
 import org.eclipse.jdt.internal.compiler.flow.FlowInfo;
 import org.eclipse.jdt.internal.compiler.flow.LoopingFlowContext;
 import org.eclipse.jdt.internal.compiler.flow.UnconditionalFlowInfo;
+import org.eclipse.jdt.internal.compiler.impl.BooleanConstant;
 import org.eclipse.jdt.internal.compiler.impl.Constant;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.LocalVariableBinding;
@@ -257,15 +258,13 @@ public void traverse(ASTVisitor visitor, BlockScope scope) {
 
 @Override
 public boolean doesNotCompleteNormally() {
-	Constant cst = this.condition.constant;
-	boolean isConditionTrue = cst == null || cst != Constant.NotAConstant && cst.booleanValue() == true;
-	cst = this.condition.optimizedBooleanConstant();
-	boolean isConditionOptimizedTrue = cst == null ? true : cst != Constant.NotAConstant && cst.booleanValue() == true;
-
-	if (isConditionTrue || isConditionOptimizedTrue)
-		return this.action == null || !this.action.breaksOut(null);
-	if (this.action == null || this.action.breaksOut(null))
+	if (this.action != null && this.action.breaksOut(null))
 		return false;
+	Constant cst = this.condition.constant;
+	if (cst == null)
+		throw new UnsupportedOperationException("Operation not supported on unresolved AST node"); //$NON-NLS-1$
+	if (cst instanceof BooleanConstant && cst.booleanValue() == true)
+		return true;
 	return this.action.doesNotCompleteNormally() && !this.action.completesByContinue();
 }
 

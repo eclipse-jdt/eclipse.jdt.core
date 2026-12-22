@@ -8671,4 +8671,993 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				"NoopB");
 	}
 
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5848
+	// ECJ crashes when a cast switch expression is assigned to an unused local
+	public void testIssue5848() {
+		Map<String, String> compilerOptions = getCompilerOptions();
+		compilerOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.DISABLED);
+		runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+						    static int k = 3;
+
+						    static int g() {
+						        int x = (int) (switch (k) { case 0 -> 1L; default -> 2L; });
+						        return 7;
+						    }
+
+						    public static void main(String[] args) {
+						        System.out.println(g());
+						    }
+						}
+						"""
+				},
+				"7",
+				compilerOptions
+				);
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5832
+	// Internal compiler error for an unused local initialized with a cast switch expression
+	public void testIssue5832() {
+		Map<String, String> compilerOptions = getCompilerOptions();
+		compilerOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.DISABLED);
+		runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+
+						        static long narrow(int i) {
+						                int unused = (int) switch (i) { default -> 1.5; };
+						                Object o = (Object) switch (i) { default -> 1.5; };
+						                byte b = (byte) switch (i) { default -> 1; };
+						                return (long) switch (i) { default -> i; };
+						        }
+
+						        public static void main(String[] args) {
+						                narrow(1);
+						                System.out.println("ok");
+						        }
+						}
+						"""
+				},
+				"ok",
+				compilerOptions
+				);
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5832
+	// Internal compiler error for an unused local initialized with a cast switch expression
+	public void testIssue5832_2() {
+		Map<String, String> compilerOptions = getCompilerOptions();
+		compilerOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.DISABLED);
+		runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+						        static void widen(int i) {
+						                long unused = (long) switch (i) { default -> i; };
+						        }
+
+						        public static void main(String[] args) {
+						                widen(1);
+						                System.out.println("ok");
+						        }
+						}
+						"""
+				},
+				"ok",
+				compilerOptions
+				);
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5832
+	// Internal compiler error for an unused local initialized with a cast switch expression
+	public void testIssue5832_3() { // test compound assignment scenario
+		Map<String, String> compilerOptions = getCompilerOptions();
+		compilerOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.DISABLED);
+		runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+						        static void m(int i) {
+						                long e = 0;
+						                e += switch (i) {
+						                        default -> 1;
+						                };
+						                e += switch (i) {
+						                        default -> 1L;
+						                };
+						                double v = 1;
+						                v *= switch (i) {
+												default -> 1F;
+				                		};
+										int j = switch (i) { default -> 1; };
+				                		j += switch (i) { default -> 1; };
+						        }
+
+						        public static void main(String[] args) {
+						                m(1);
+						                System.out.println("ok");
+						        }
+						}
+						"""
+				},
+				"ok",
+				compilerOptions
+				);
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5832
+	// Internal compiler error for an unused local initialized with a cast switch expression
+	public void testIssue5832_4() { // test compound assignment scenario
+		Map<String, String> compilerOptions = getCompilerOptions();
+		compilerOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.DISABLED);
+		runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+						        static long m(int i) {
+						                long total = 0;
+						                total += switch (i) {
+						                        default -> {
+						                                long e = 0;
+						                                e += switch (i) {
+						                                        default -> 1;
+						                                };
+						                                yield 1;
+						                        }
+						                };
+						                int unused = (int) switch (i) { default -> 1L; };
+						                return total;
+						        }
+
+						        public static void main(String[] args) {
+						                System.out.println(m(1));
+						        }
+						}
+						"""
+				},
+				"1",
+				compilerOptions
+				);
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5832
+	// Internal compiler error for an unused local initialized with a cast switch expression
+	public void testIssue5832_5() { // test compound assignment scenario
+		Map<String, String> compilerOptions = getCompilerOptions();
+		compilerOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.DISABLED);
+		runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+						        public static void main(String[] args) {
+						                int i = args.length;
+						                System.out.println(switch (i) {
+						                        case 0 -> {
+						                                double v = 1;
+						                                v *= switch (i) {
+						                                        default -> 1F;
+						                                };
+						                                yield 0;
+						                        }
+						                        default -> 1;
+						                });
+						                System.out.println("ok");
+						        }
+						}
+						"""
+				},
+				"0\n" +
+				"ok",
+				compilerOptions
+				);
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5849
+	// ECJ emits false operand stack warning after code-generation restart
+	public void testIssue5849() {
+		Map<String, String> compilerOptions = getCompilerOptions();
+		compilerOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.DISABLED);
+		String [] source = new String[] {
+				"X.java",
+				"""
+				public class X {
+					static int k = 3;
+
+					static int g() {
+						int x = 1;
+						x += switch (k) { case 0 -> 1; default -> 2; };
+						int n = 0;
+						do { n++; } while (--x > 0);
+						return n;
+					}
+
+					public static void main(String[] a) {
+						System.out.println(g());
+					}
+				}
+				"""
+		};
+		runWarningTest(source, "", compilerOptions);
+		runConformTest(source, "3", compilerOptions);
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5838
+	// Wrong result: an unused local in a switch expression's try overwrites the spilled operand
+	public void testIssue5838() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static String m(int i, String p) {
+							return p + switch (i) {
+							default -> {
+								try {
+									String t = "r";
+									t += 1;
+								} finally {
+								}
+								yield 1;
+							}
+							};
+						}
+
+						public static void main(String[] args) {
+							System.out.println(m(0, "p"));
+						}
+					}
+					"""
+				},
+				"p1");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5838
+	// Wrong result: an unused local in a switch expression's try overwrites the spilled operand
+	public void testIssue5838_2() {
+		Map<String, String> compilerOptions = getCompilerOptions();
+		compilerOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.DISABLED);
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static String m(int i, String p) {
+							return p + switch (i) {
+							default -> {
+								try {
+									String t = "r";
+									t += 1;
+								} finally {
+								}
+								yield 1;
+							}
+							};
+						}
+
+						public static void main(String[] args) {
+							System.out.println(m(0, "p"));
+						}
+					}
+					"""
+				},
+				"p1",
+				compilerOptions);
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5795
+	// [ECJ] VerifyError when assigning outer, uninitialized variable inside a try-catch block after a record pattern
+	public void testIssue5795() {
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+
+					  sealed interface Shape {
+					  }
+
+					  record Circle(String radius) implements Shape {
+					  }
+
+					  record Square(String side) implements Shape {
+					  }
+
+					  static String describe(Shape shape) {
+					    String result;
+
+					    try {
+					      result = switch (shape) {
+					        case Circle(String radius) -> "circle " + radius;
+					        case Square(String side) -> "square " + side;
+					      };
+					    } catch (Throwable t) {
+					      result = "error";
+					    }
+
+					    return result;
+					  }
+
+					  public static void main(String[] args) {
+					    System.out.println(describe(new Circle("1.0")));
+					  }
+
+					}
+					"""
+				},
+				"circle 1.0");
+	}
+
+	private static final String ISSUE_5795_TYPES =
+			"""
+			  sealed interface Shape {}
+			  record Circle(String radius) implements Shape {}
+			  record Square(String side) implements Shape {}
+			  public static void main(String[] args) {
+			    System.out.println(describe(new Circle("1.0")));
+			    System.out.println(describe(new Square("2.0")));
+			  }
+			""";
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5795
+	public void testIssue5795_twr() {
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
+		runConformTest(
+				new String[] {
+					"X.java",
+					"public class X {\n" + ISSUE_5795_TYPES +
+					"""
+					  static String describe(Shape shape) {
+					    String result;
+					    try (AutoCloseable r = () -> System.out.print("closed ")) {
+					      result = switch (shape) {
+					        case Circle(String radius) -> "circle " + radius;
+					        case Square(String side) -> "square " + side;
+					      };
+					    } catch (Throwable t) {
+					      result = "error";
+					    }
+					    return result;
+					  }
+					}
+					"""
+				},
+				"closed circle 1.0\n" +
+				"closed square 2.0");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5795
+	public void testIssue5795_finallyInline() {
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
+		runConformTest(
+				new String[] {
+					"X.java",
+					"public class X {\n" + ISSUE_5795_TYPES +
+					"""
+					  static String describe(Shape shape) {
+					    String result;
+					    try {
+					      result = switch (shape) {
+					        case Circle(String radius) -> "circle " + radius;
+					        case Square(String side) -> "square " + side;
+					      };
+					    } catch (Throwable t) {
+					      result = "error";
+					    } finally {
+					      System.out.print("finally ");
+					    }
+					    return result;
+					  }
+					}
+					"""
+				},
+				"finally circle 1.0\n" +
+				"finally square 2.0");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5795
+	public void testIssue5795_finallyDoesNotComplete() {
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
+		runConformTest(
+				new String[] {
+					"X.java",
+					"public class X {\n" + ISSUE_5795_TYPES +
+					"""
+					  @SuppressWarnings("finally")
+					  static String describe(Shape shape) {
+					    String result;
+					    try {
+					      result = switch (shape) {
+					        case Circle(String radius) -> "circle " + radius;
+					        case Square(String side) -> "square " + side;
+					      };
+					    } catch (Throwable t) {
+					      result = "error";
+					    } finally {
+					      return "finally";
+					    }
+					  }
+					}
+					"""
+				},
+				"finally\n" +
+				"finally");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5795
+	public void testIssue5795_assignedBeforeTry() {
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
+		runConformTest(
+				new String[] {
+					"X.java",
+					"public class X {\n" + ISSUE_5795_TYPES +
+					"""
+					  static String describe(Shape shape) {
+					    String result = "init";
+					    try {
+					      result = switch (shape) {
+					        case Circle(String radius) -> "circle " + radius;
+					        case Square(String side) -> "square " + side;
+					      };
+					    } catch (Throwable t) {
+					      result += " error";
+					    }
+					    return result;
+					  }
+					}
+					"""
+				},
+				"circle 1.0\n" +
+				"square 2.0");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5795
+	public void testIssue5795_switchStatement() {
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
+		runConformTest(
+				new String[] {
+					"X.java",
+					"public class X {\n" + ISSUE_5795_TYPES +
+					"""
+					  static String describe(Shape shape) {
+					    String result;
+					    try {
+					      switch (shape) {
+					        case Circle(String radius) -> result = "circle " + radius;
+					        case Square(String side) -> result = "square " + side;
+					      }
+					    } catch (Throwable t) {
+					      result = "error";
+					    }
+					    return result;
+					  }
+					}
+					"""
+				},
+				"circle 1.0\n" +
+				"square 2.0");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5795
+	public void testIssue5795_instanceof() {
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
+		runConformTest(
+				new String[] {
+					"X.java",
+					"public class X {\n" + ISSUE_5795_TYPES +
+					"""
+					  static String describe(Shape shape) {
+					    String result;
+					    try {
+					      if (shape instanceof Circle(String radius))
+					        result = "circle " + radius;
+					      else if (shape instanceof Square(String side))
+					        result = "square " + side;
+					      else
+					        result = "other";
+					    } catch (Throwable t) {
+					      result = "error";
+					    }
+					    return result;
+					  }
+					}
+					"""
+				},
+				"circle 1.0\n" +
+				"square 2.0");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5795
+	public void testIssue5795_catchDoesNotCatchMatchException() {
+		if (this.complianceLevel < ClassFileConstants.JDK21)
+			return;
+		runConformTest(
+				new String[] {
+					"X.java",
+					"public class X {\n" + ISSUE_5795_TYPES +
+					"""
+					  static String describe(Shape shape) {
+					    String result;
+					    try {
+					      result = switch (shape) {
+					        case Circle(String radius) -> "circle " + radius;
+					        case Square(String side) -> "square " + side;
+					      };
+					    } catch (IllegalStateException e) {
+					      result = "error";
+					    }
+					    return result;
+					  }
+					}
+					"""
+				},
+				"circle 1.0\n" +
+				"square 2.0");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5842
+	// VerifyError for a compound assignment to an unused local from a switch expression with try-with-resources
+	public void testIssue5842() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					import java.util.Scanner;
+
+					public class X {
+						static void test(int i) {
+							int a = 0;
+							a /= switch (i) {
+							case 70 -> {
+								try (Scanner s = new Scanner("x")) {
+								}
+								yield 0;
+							}
+							default -> --a;
+							};
+							int c = 0;
+							c = c++ < 0 ? 0 : 1;
+						}
+
+						public static void main(String[] args) {
+							test(0);
+							System.out.println("ok");
+						}
+					}
+					"""
+				},
+				"ok");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5843
+	// VerifyError for a String switch expression with a loop around a conditional in an arm
+	public void testIssue5843() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static int m(String s, boolean b, int i) {
+							return switch (s) {
+							case "y" -> 1;
+							case "a" -> {
+								while (b) {
+									boolean c = b ? false : Math.abs(i) > 0;
+								}
+								yield 2;
+							}
+							default -> 3;
+							};
+						}
+
+						public static void main(String[] args) {
+							System.out.println(m("y", false, 0));
+							System.out.println(m("a", false, 0));
+							System.out.println(m("x", false, 0));
+						}
+					}
+					"""
+				},
+				"1\n" +
+				"2\n" +
+				"3");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5843
+	// VerifyError for a String switch expression with a loop around a conditional in an arm
+	public void testIssue5843_operandOnStack() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static int m(int x, boolean b) {
+							return x + switch (x) {
+							case 1 -> {
+								while (b) {
+									b = !b;
+								}
+								yield 2;
+							}
+							default -> 3;
+							};
+						}
+						public static void main(String[] args) {
+							System.out.println(m(1, true));
+							System.out.println(m(5, false));
+						}
+					}
+					"""
+				},
+				"3\n" +
+				"8");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5843
+	// uninitialized object on the operand stack across a loop inside a switch expression arm
+	public void testIssue5843_uninitializedOnStack() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static class Foo {
+							final int a, b;
+							Foo(int a, int b) {
+								this.a = a;
+								this.b = b;
+							}
+						}
+						static Foo m(int x, boolean b) {
+							if (b) x = x;
+							return new Foo(x, switch (x) {
+							case 1 -> {
+								while (b) {
+									b = !b;
+								}
+								yield 2;
+							}
+							default -> 3;
+							});
+						}
+						public static void main(String[] args) {
+							Foo f1 = m(1, true);
+							Foo f2 = m(5, false);
+							System.out.println(f1.a + " " + f1.b);
+							System.out.println(f2.a + " " + f2.b);
+						}
+					}
+					"""
+				},
+				"1 2\n" +
+				"5 3");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5790
+	// [regression] VerifyError "Inconsistent stackmap frames" for switch expression with multi-pattern case label passed as a non-first method argument
+	public void testIssue5790() {
+		if (this.complianceLevel <= ClassFileConstants.JDK21)
+			return;
+		runConformTest(new String[] {
+				"X.java",
+				"""
+				public class X {
+				    static void take(Object a, Object b) {}
+				    public static void main(String[] args) {
+				        Object o = 1;
+				        take("x", switch (o) {
+				            case Integer _, Long _ -> null;
+				            default -> null;
+				        });
+				        System.out.println("OK");
+				    }
+				}
+				"""
+		},
+		"OK");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5790
+	// VerifyError "Inconsistent stackmap frames" for switch expression with multi-pattern case label passed as a non-first method argument
+	public void testIssue5790_2() {
+		if (this.complianceLevel <= ClassFileConstants.JDK21)
+			return;
+		runConformTest(new String[] {
+				"X.java",
+				"""
+				public class X {
+
+					static int take(int x, int y) {
+						return y;
+					}
+				    public static void main(String[] args) {
+				    	System.out.println(f(new R("Hello")));
+				    	System.out.println(f(new R(42)));
+				    	System.out.println(f(new R(3.14)));
+				    	System.out.println(f(new R(null)));
+				    }
+
+				    record R(Object o) {}
+
+				    static int f(Object obj) {
+				    	return take(42,
+					         switch (obj) {
+					            case R(String _), R(Integer _) -> 1;   // typeSwitch selects this case for any R
+					            case R(Object _)               -> 2;
+					            default                        -> 3;
+					        });
+				    }
+				}
+				"""
+		},
+		"1\n" +
+		"1\n" +
+		"2\n" +
+		"2");
+	}
+
+	// uninitialized tag must not survive <init> when the dup'd slots were split by an operand stack snapshot
+	public void testIssue5843_dupAliasingAcrossSnapshot() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static class Foo {
+							final int a;
+							Foo(int a, int b) {
+								this.a = a + b;
+							}
+							int m(int c) {
+								return this.a + c;
+							}
+						}
+						static int test(int x, int y, boolean b) {
+							return new Foo(x, switch (x) {
+								case 1 -> 10;
+								default -> 20;
+							}).m(switch (y) {
+								case 1 -> {
+									while (b) {
+										b = !b;
+									}
+									yield 100;
+								}
+								default -> 200;
+							});
+						}
+						public static void main(String[] args) {
+							System.out.println(test(1, 1, true));
+							System.out.println(test(2, 1, false));
+							System.out.println(test(1, 5, false));
+							System.out.println(test(2, 5, true));
+						}
+					}
+					"""
+				},
+				"111\n" +
+				"122\n" +
+				"211\n" +
+				"222");
+	}
+
+	public void testIssue5843_dupAliasingAcrossSnapshot_2() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static class Foo {
+							final int a;
+							Foo(int a) {
+								this.a = a;
+							}
+						}
+						static int take(Foo f, int c) {
+							return f.a + c;
+						}
+						static int test(int x, boolean b) {
+							return take(new Foo(switch (x) {
+								case 1 -> 1;
+								default -> 2;
+							}), switch (x) {
+								case 1 -> {
+									while (b) {
+										b = !b;
+									}
+									yield 10;
+								}
+								default -> 20;
+							});
+						}
+						public static void main(String[] args) {
+							System.out.println(test(1, true));
+							System.out.println(test(2, false));
+						}
+					}
+					"""
+				},
+				"11\n" +
+				"22");
+	}
+
+	public void testIssue5843_explicit_constructor_call() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+					    X(int i) { System.out.println(i); }
+					    X(int x, boolean b) {
+					        this(switch (x) {
+					            case 1 -> { while (b) { b = !b; } yield 2; }
+					            default -> 3;
+					        });
+					    }
+					    public static void main(String[] args) {
+					        new X(1, true);
+					        new X(5, false);
+					    }
+					}
+					"""
+				},
+				"2\n" +
+				"3");
+	}
+
+	public void testIssue5843_constructor() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+					   int v;
+					   X(int x, boolean b) {
+					       super();
+					       this.v = x;
+					       take(this, switch (x) {
+					           case 1 -> { while (b) { b = !b; } yield 2; }
+					           default -> 3;
+					       });
+					   }
+					   static void take(X x, int i) { System.out.println(x.v + i); }
+					   public static void main(String[] args) {
+					       new X(1, true);
+					       new X(5, false);
+					   }
+					}
+					"""
+				},
+				"3\n" +
+				"8");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5844
+	// VerifyError for a switch expression with a loop and a try in a finally block's condition
+	public void testIssue5844() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static int m(boolean b, int i) {
+							double[] a = { 0.0 };
+							try {
+								if (b) {
+									return 0;
+								}
+							} finally {
+								if (b | switch (i) {
+								case 1 -> {
+									for (int k = 0; k < 1; k++) {
+										try {
+										} finally {
+										}
+									}
+									yield false;
+								}
+								default -> b;
+								}) {
+									a[0] += 1.0;
+								}
+							}
+							return 1;
+						}
+
+						public static void main(String[] args) {
+							System.out.println(m(true, 0));
+						}
+					}
+					"""
+				},
+				"0");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5844
+	// VerifyError for a switch expression with a loop and a try in a finally block's condition
+	public void testIssue5844_2() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static void m(boolean b, int i, int[][] a) {
+							try {
+								if (b) {
+									return;
+								}
+							} finally {
+								if (b | switch (i) {
+								case 1 -> {
+									for (int[] x : a) {
+										try {
+										} finally {
+										}
+									}
+									yield false;
+								}
+								default -> b;
+								}) {
+									a[0][0] += 1;
+								}
+							}
+						}
+
+						public static void main(String[] args) {
+							int[][] a = { { 0 } };
+							m(true, 0, a);
+							System.out.println(a[0][0]);
+						}
+					}
+					"""
+				},
+				"1");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5834
+	// "info cannot be null" in StackMapFrame.addStackItem for a switch expression containing try-with-resources, as a method argument in a finally block
+	public void testIssue5834() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						public static void main(String[] args) throws Exception {
+							AutoCloseable c = () -> {
+							};
+							int i = args.length;
+							try (c) {
+							} finally {
+								System.out.println(switch (i) {
+								case 1 -> {
+									try (c) {
+									}
+									yield "one";
+								}
+								default -> "other";
+								});
+							}
+						}
+					}
+					"""
+				},
+				"other");
+	}
 }

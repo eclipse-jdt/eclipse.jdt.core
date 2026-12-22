@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2006, 2024 IBM Corporation and others.
+ * Copyright (c) 2006, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -62,7 +62,6 @@ public class EclipseFileManager implements StandardJavaFileManager {
 	static final int HAS_BOOTCLASSPATH = 2;
 	static final int HAS_ENDORSED_DIRS = 4;
 	static final int HAS_PROCESSORPATH = 8;
-	static final int HAS_PROC_MODULEPATH = 16;
 
 	Map<File, Archive> archivesCache;
 	Charset charset;
@@ -397,7 +396,9 @@ public class EclipseFileManager implements StandardJavaFileManager {
 		validateNonModuleLocation(location);
 		Iterable<? extends File> files = getLocation(location);
 		if (files == null) {
-			throw new IllegalArgumentException("Unknown location : " + location);//$NON-NLS-1$
+			// a location without a path has no file, as with javac's file manager (Filer.getResource(SOURCE_PATH...)
+			// then throws a FileNotFoundException that a processor expects, not an IllegalArgumentException)
+			return null;
 		}
 		String normalizedFileName = normalizedFileName(packageName, relativeName);
 		for (File file : files) {
@@ -485,7 +486,7 @@ public class EclipseFileManager implements StandardJavaFileManager {
 		}
 		Iterable<? extends File> files = getLocation(location);
 		if (files == null) {
-			throw new IllegalArgumentException("Unknown location : " + location);//$NON-NLS-1$
+			return null; // as getFileForInput
 		}
 		String normalizedFileName = normalized(className);
 		normalizedFileName += kind.extension;
@@ -664,6 +665,10 @@ public class EclipseFileManager implements StandardJavaFileManager {
 	 */
 	@Override
 	public boolean handleOption(String current, Iterator<String> remaining) {
+		String[] nameAndValue = Main.splitLongOption(current);
+		if (nameAndValue != null) {
+			return handleOption(nameAndValue[0], List.of(nameAndValue[1]).iterator());
+		}
 		try {
 			switch(current) {
 				case "-bootclasspath": //$NON-NLS-1$
@@ -735,9 +740,6 @@ public class EclipseFileManager implements StandardJavaFileManager {
 							}
 							if ((this.flags & EclipseFileManager.HAS_PROCESSORPATH) == 0) {
 								setLocation(StandardLocation.ANNOTATION_PROCESSOR_PATH, classpaths);
-							} else if ((this.flags & EclipseFileManager.HAS_PROC_MODULEPATH) == 0) {
-								if (this.isOnJvm9)
-									setLocation(StandardLocation.ANNOTATION_PROCESSOR_MODULE_PATH, classpaths);
 							}
 						}
 						return true;
@@ -756,9 +758,6 @@ public class EclipseFileManager implements StandardJavaFileManager {
 						}
 						if ((this.flags & EclipseFileManager.HAS_PROCESSORPATH) == 0) {
 							setLocation(StandardLocation.ANNOTATION_PROCESSOR_PATH, classpaths);
-						} else if ((this.flags & EclipseFileManager.HAS_PROC_MODULEPATH) == 0) {
-							if (this.isOnJvm9)
-								setLocation(StandardLocation.ANNOTATION_PROCESSOR_MODULE_PATH, classpaths);
 						}
 					}
 					return true;
@@ -842,7 +841,6 @@ public class EclipseFileManager implements StandardJavaFileManager {
 						final Iterable<? extends File> processorpaths = getPathsFrom(remaining.next());
 						if (processorpaths != null && this.isOnJvm9) {
 							setLocation(StandardLocation.ANNOTATION_PROCESSOR_MODULE_PATH, processorpaths);
-							this.flags |= EclipseFileManager.HAS_PROC_MODULEPATH;
 						}
 						return true;
 					} else {
@@ -917,7 +915,7 @@ public class EclipseFileManager implements StandardJavaFileManager {
 		} catch (IOException e) {
 			// ignore
 		} catch (IllegalArgumentException iae) {
-			return null; // Either unknown kind or location not present
+			return null; // unknown kind (a location without a path gives no file object, not an exception)
 		}
 		if (javaFileObject == null) {
 			return null;

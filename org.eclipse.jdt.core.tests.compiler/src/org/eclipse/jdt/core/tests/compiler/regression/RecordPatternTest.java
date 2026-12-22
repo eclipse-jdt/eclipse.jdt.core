@@ -20,6 +20,7 @@ import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.tests.compiler.regression.AbstractRegressionTest.JavacTestOptions.JavacHasABug;
 import org.eclipse.jdt.core.tests.util.Util;
 import org.eclipse.jdt.internal.compiler.batch.FileSystem;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.env.INameEnvironment;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 
@@ -29,7 +30,7 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 	static {
 //		TESTS_NUMBERS = new int [] { 40 };
 //		TESTS_RANGE = new int[] { 1, -1 };
-//		TESTS_NAMES = new String[] { "testIssue5621" };
+//		TESTS_NAMES = new String[] { "testRecPatExhaust018" };
 	}
 	private String extraLibPath;
 	public static Class<?> testClass() {
@@ -41,22 +42,13 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 	public RecordPatternTest(String testName){
 		super(testName);
 	}
-
-	// NOTE: getCompilerOptions() below pins compliance/source/target to 21 for this whole class,
-	// so the exhaustiveness diagnostics never spell out the missing case patterns here (that part
-	// of the message requires compliance 27). See SwitchPatternTest for those.
-
 	// Enables the tests to run individually
 	protected Map<String, String> getCompilerOptions(boolean preview) {
-		Map<String, String> defaultOptions = super.getCompilerOptions();
-		defaultOptions.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_21);
-		defaultOptions.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_21);
-		defaultOptions.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_21);
-		return defaultOptions;
+		return super.getCompilerOptions();
 	}
 
 	protected Map<String, String> getCompilerOptions() {
-		return getCompilerOptions(false);
+		return super.getCompilerOptions();
 	}
 	protected String[] getDefaultClassPaths() {
 		String[] libs = DefaultJavaRuntimeEnvironment.getDefaultClassPaths();
@@ -2436,11 +2428,19 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			+ "    }\n"
 			+ "}"
 			},
+			this.complianceLevel < ClassFileConstants.JDK27 ?
 			"----------\n" +
 			"1. ERROR in X.java (at line 7)\n" +
 			"	switch (exp) {\n" +
 			"	        ^^^\n" +
 			"An enhanced switch statement should be exhaustive; a default label expected\n" +
+			"----------\n"
+			:
+			"----------\n" +
+			"1. ERROR in X.java (at line 7)\n" +
+			"	switch (exp) {\n" +
+			"	        ^^^\n" +
+			"An enhanced switch statement should be exhaustive; a default label expected, or add the missing case patterns: Record(I _)\n" +
 			"----------\n");
 	}
 	public void testIssue1224_2() {
@@ -2481,7 +2481,10 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 6)\n" +
 			"	switch (exp) {\n" +
 			"	        ^^^\n" +
-			"An enhanced switch statement should be exhaustive; a default label expected\n" +
+			(this.complianceLevel < ClassFileConstants.JDK27 ?
+			"An enhanced switch statement should be exhaustive; a default label expected\n"
+			: "An enhanced switch statement should be exhaustive; a default label expected, or add the missing case patterns: Record(long _)\n")
+			+
 			"----------\n" +
 			"2. ERROR in X.java (at line 7)\n" +
 			"	case Record(int i) -> {break;}\n" +
@@ -2506,7 +2509,10 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 5)\n" +
 			"	switch (rec) {\n" +
 			"	        ^^^\n" +
-			"An enhanced switch statement should be exhaustive; a default label expected\n" +
+			(this.complianceLevel < ClassFileConstants.JDK27 ?
+			"An enhanced switch statement should be exhaustive; a default label expected\n"
+			: "An enhanced switch statement should be exhaustive; a default label expected, or add the missing case patterns: Record(Object _, String _)\n")
+			+
 			"----------\n" +
 			"2. ERROR in X.java (at line 6)\n" +
 			"	case Record<String>(Object o, StringBuilder s) -> {break;}\n" +
@@ -2675,7 +2681,10 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 12)\n" +
 			"	return switch (box) {     // Not Exhaustive!\n" +
 			"	               ^^^\n" +
-			"A switch expression should have a default case\n" +
+			(this.complianceLevel < ClassFileConstants.JDK27 ?
+			"A switch expression should have a default case\n"
+			: "A switch expression should have a default case, or add the missing case patterns: Box(C _)\n")
+			+
 			"----------\n");
 	}
 	public void testRecPatExhaust003() {
@@ -2759,7 +2768,9 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 16)\n" +
 			"	return switch (box) {     // Not Exhaustive!\n" +
 			"	               ^^^\n" +
-			"A switch expression should have a default case\n" +
+			(this.complianceLevel < ClassFileConstants.JDK27 ?
+			"A switch expression should have a default case\n"
+			: "A switch expression should have a default case, or add the missing case patterns: Box(C _, E _)\n") +
 			"----------\n");
 	}
 	public void testRecPatExhaust005() {
@@ -2822,7 +2833,10 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 11)\n" +
 			"	return switch (box) {     // Not Exhaustive!\n" +
 			"	               ^^^\n" +
-			"A switch expression should have a default case\n" +
+			(this.complianceLevel < ClassFileConstants.JDK27 ?
+			"A switch expression should have a default case\n"
+			: "A switch expression should have a default case, or add the missing case patterns: Box(C _)\n")
+			+
 			"----------\n");
 	}
 	public void testRecPatExhaust007() {
@@ -2855,7 +2869,10 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 12)\n" +
 			"	return switch (p) {     // Not Exhaustive!\n" +
 			"	               ^\n" +
-			"A switch expression should have a default case\n" +
+			(this.complianceLevel < ClassFileConstants.JDK27 ?
+			"A switch expression should have a default case\n"
+			: "A switch expression should have a default case, or add the missing case patterns: R(A _, B _), R(A _, C _), R(B _, A _), R(B _, C _), R(C _, I _)\n")
+			+
 			"----------\n");
 	}
 	public void testRecPatExhaust008() {
@@ -2889,7 +2906,10 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 12)\n" +
 			"	return switch (p) {     // Not Exhaustive!\n" +
 			"	               ^\n" +
-			"A switch expression should have a default case\n" +
+			(this.complianceLevel < ClassFileConstants.JDK27 ?
+			"A switch expression should have a default case\n"
+			: "A switch expression should have a default case, or add the missing case patterns: R(A _, B _), R(A _, C _), R(B _, A _), R(B _, C _), R(C _, A _), R(C _, B _)\n")
+			+
 			"----------\n");
 	}
 	public void testRecPatExhaust009() {
@@ -2967,7 +2987,10 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 12)\n" +
 			"	return switch (r) {\n" +
 			"	               ^\n" +
-			"A switch expression should have a default case\n" +
+			(this.complianceLevel < ClassFileConstants.JDK27 ?
+			"A switch expression should have a default case\n"
+			: "A switch expression should have a default case, or add the missing case patterns: R(B _)\n")
+			+
 			"----------\n");
 	}
 	// implicit permitted - class
@@ -3000,7 +3023,10 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 12)\n" +
 			"	return switch (r) {\n" +
 			"	               ^\n" +
-			"A switch expression should have a default case\n" +
+			(this.complianceLevel < ClassFileConstants.JDK27 ?
+			"A switch expression should have a default case\n"
+			: "A switch expression should have a default case, or add the missing case patterns: R(B _), R(C _)\n")
+			+
 			"----------\n");
 	}
 	// implicit permitted - class - the class C missing
@@ -3034,7 +3060,10 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 12)\n" +
 			"	return switch (r) {\n" +
 			"	               ^\n" +
-			"A switch expression should have a default case\n" +
+			(this.complianceLevel < ClassFileConstants.JDK27 ?
+			"A switch expression should have a default case\n"
+			: "A switch expression should have a default case, or add the missing case patterns: R(C _)\n")
+			+
 			"----------\n");
 	}
 	public void testRecPatExhaust014() {
@@ -3067,7 +3096,10 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 11)\n" +
 			"	return switch (r) {\n" +
 			"	               ^\n" +
-			"A switch expression should have a default case\n" +
+			(this.complianceLevel < ClassFileConstants.JDK27 ?
+			"A switch expression should have a default case\n"
+			: "A switch expression should have a default case, or add the missing case patterns: R(C _, I _)\n")
+			+
 			"----------\n");
 	}
 	public void testRecPatExhaust015() {
@@ -3183,7 +3215,10 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"1. ERROR in X.java (at line 12)\n" +
 			"	return switch (r) {\n" +
 			"	               ^\n" +
-			"A switch expression should have a default case\n" +
+			(this.complianceLevel < ClassFileConstants.JDK27 ?
+			"A switch expression should have a default case\n"
+			: "A switch expression should have a default case, or add the missing case patterns: R2(R1 _)\n")
+			+
 			"----------\n");
 	}
 	public void testRecordPatternTypeInference_012() {
@@ -4842,6 +4877,7 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 				}
 				"""
 			},
+			this.complianceLevel < ClassFileConstants.JDK27 ?
 			"----------\n" +
 			"1. ERROR in X.java (at line 25)\n" +
 			"	switch (p1) {                 // Error!\n" +
@@ -4852,7 +4888,20 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			"	switch (p2) {                        // Error!\n" +
 			"	        ^^\n" +
 			"An enhanced switch statement should be exhaustive; a default label expected\n" +
-			"----------\n");
+			"----------\n"
+			:
+				"----------\n" +
+				"1. ERROR in X.java (at line 25)\n" +
+				"	switch (p1) {                 // Error!\n" +
+				"	        ^^\n" +
+				"An enhanced switch statement should be exhaustive; a default label expected, or add the missing case patterns: Pair(A _, A _)\n" +
+				"----------\n" +
+				"2. ERROR in X.java (at line 41)\n" +
+				"	switch (p2) {                        // Error!\n" +
+				"	        ^^\n" +
+				"An enhanced switch statement should be exhaustive; a default label expected, or add the missing case patterns: Pair(D _, D _)\n" +
+				"----------\n"
+				);
 	}
 
 	public void testRecordCoverage() {
@@ -5140,7 +5189,7 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			""" }, "Success");
 	}
 	public void testIssue5621() {
-		runConformTest(new String[] { 
+		runConformTest(new String[] {
 			"X.java",
 			"""
 			public class X {
