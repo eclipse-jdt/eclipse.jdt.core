@@ -3003,7 +3003,7 @@ public void generateSyntheticBodyForSwitchTable(SyntheticMethodBinding methodBin
 		for (FieldBinding fieldBinding : fields) {
 			if ((fieldBinding.getAccessFlags() & ClassFileConstants.AccEnum) != 0) {
 				final BranchLabel endLabel = new BranchLabel(this);
-				final ExceptionLabel anyExceptionHandler = new ExceptionLabel(this, TypeBinding.LONG /* represents NoSuchFieldError*/);
+				final ExceptionLabel anyExceptionHandler = new ExceptionLabel(this, scope.getJavaLangNoSuchFieldError());
 				anyExceptionHandler.placeStart();
 				aload_0();
 				fieldAccess(Opcodes.OPC_getstatic, fieldBinding, null /* default declaringClass */);

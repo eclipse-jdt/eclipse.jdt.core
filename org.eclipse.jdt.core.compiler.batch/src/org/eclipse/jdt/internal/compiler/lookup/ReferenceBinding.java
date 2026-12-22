@@ -653,10 +653,6 @@ public void computeId() {
 							else if (CharOperation.equals(typeName, TypeConstants.JAVA_LANG_CLONEABLE[2]))
 							    this.id = TypeIds.T_JavaLangCloneable;
 							return;
-						case 22 :
-							if (CharOperation.equals(typeName, TypeConstants.JAVA_LANG_CLASSNOTFOUNDEXCEPTION[2]))
-								this.id = TypeIds.T_JavaLangClassNotFoundException;
-							return;
 					}
 					return;
 				case 'D' :

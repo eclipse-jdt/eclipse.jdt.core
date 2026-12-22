@@ -47,7 +47,6 @@ import org.eclipse.jdt.internal.compiler.ast.SwitchStatement.SingletonBootstrap;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.codegen.*;
 import org.eclipse.jdt.internal.compiler.codegen.OperandStack.Operand;
-import org.eclipse.jdt.internal.compiler.codegen.StackMapFrameCodeStream.ExceptionMarker;
 import org.eclipse.jdt.internal.compiler.impl.BooleanConstant;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.impl.Constant;
@@ -1560,13 +1559,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 						this.contents[localContentsOffset++] = 0;
 						this.contents[localContentsOffset++] = 0;
 					} else {
-						int nameIndex;
-						if (exceptionLabel.exceptionType == TypeBinding.NULL) {
-							/* represents ClassNotFoundException, see class literal access*/
-							nameIndex = this.constantPool.literalIndexForType(ConstantPool.JavaLangClassNotFoundExceptionConstantPoolName);
-						} else {
-							nameIndex = this.constantPool.literalIndexForType(exceptionLabel.exceptionType);
-						}
+						int nameIndex = this.constantPool.literalIndexForType(exceptionLabel.exceptionType);
 						this.contents[localContentsOffset++] = (byte) (nameIndex >> 8);
 						this.contents[localContentsOffset++] = (byte) nameIndex;
 					}
@@ -1736,13 +1729,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 						this.contents[localContentsOffset++] = 0;
 						this.contents[localContentsOffset++] = 0;
 					} else {
-						int nameIndex;
-						if (exceptionLabel.exceptionType == TypeBinding.NULL) {
-							/* represents denote ClassNotFoundException, see class literal access*/
-							nameIndex = this.constantPool.literalIndexForType(ConstantPool.JavaLangClassNotFoundExceptionConstantPoolName);
-						} else {
-							nameIndex = this.constantPool.literalIndexForType(exceptionLabel.exceptionType);
-						}
+						int nameIndex = this.constantPool.literalIndexForType(exceptionLabel.exceptionType);
 						this.contents[localContentsOffset++] = (byte) (nameIndex >> 8);
 						this.contents[localContentsOffset++] = (byte) nameIndex;
 					}
@@ -2146,19 +2133,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 							this.contents[localContentsOffset++] = 0;
 							this.contents[localContentsOffset++] = 0;
 						} else {
-							int nameIndex;
-							switch(exceptionLabel.exceptionType.id) {
-								case T_null :
-									/* represents ClassNotFoundException, see class literal access*/
-									nameIndex = this.constantPool.literalIndexForType(ConstantPool.JavaLangClassNotFoundExceptionConstantPoolName);
-									break;
-								case T_long :
-									/* represents NoSuchFieldError, see switch table generation*/
-									nameIndex = this.constantPool.literalIndexForType(ConstantPool.JavaLangNoSuchFieldErrorConstantPoolName);
-									break;
-								default:
-									nameIndex = this.constantPool.literalIndexForType(exceptionLabel.exceptionType);
-							}
+							int nameIndex = this.constantPool.literalIndexForType(exceptionLabel.exceptionType);
 							this.contents[localContentsOffset++] = (byte) (nameIndex >> 8);
 							this.contents[localContentsOffset++] = (byte) nameIndex;
 						}
@@ -6437,10 +6412,13 @@ public class ClassFile implements TypeConstants, TypeIds {
 		byte[] poolContents = this.constantPool.poolContent;
 
 		// set initial values for frame positions
-		int indexInFramePositions = 0;
+		int nextFrameIndex = 0;
 		int framePositionsLength = framePositions.length;
-		int currentFramePosition = framePositions[0];
+		int nextFramePosition = framePositions[0];
 
+		TypeBinding javaLangThrowable = TypeBinding.wellKnownType(scope, T_JavaLangThrowable);
+
+		// Create initial frame ...
 		StackMapFrame frame = new StackMapFrame(maxLocals);
 		if (!isClinit) {
 			initializeDefaultLocals(frame, methodBinding, maxLocals, codeLength);
@@ -6449,50 +6427,33 @@ public class ClassFile implements TypeConstants, TypeIds {
 		add(frames, frame.duplicate(), scope);
 		addRealJumpTarget(realJumpTarget, -1);
 
-		// Eagerly create frames for catch blocks, so there is apriori clarity about frame dispositions.
-		for (ExceptionMarker handler : stackMapFrameCodeStream.getExceptionMarkers()) {
-			StackMapFrame handlerFrame =  new StackMapFrame(maxLocals);
-			handlerFrame.pc = handler.pc;
-			handlerFrame.numberOfStackItems = 0;
-			handlerFrame.addStackItem(new VerificationTypeInfo(handler.getBinding()));
-			initializeLocals(isClinit ? true : methodBinding.isStatic(), handlerFrame.pc, handlerFrame);
-			add(frames, handlerFrame, scope);
-		}
-
+		// Create frames for exception handlers ...
 		for (int i = 0, max = this.codeStream.exceptionLabelsCounter; i < max; i++) {
 			ExceptionLabel exceptionLabel = this.codeStream.exceptionLabels[i];
 			if (exceptionLabel != null) {
 				addRealJumpTarget(realJumpTarget, exceptionLabel.position);
+				StackMapFrame handlerFrame =  new StackMapFrame(maxLocals);
+				handlerFrame.pc = exceptionLabel.position;
+				handlerFrame.numberOfStackItems = 0;
+				TypeBinding exceptionType = exceptionLabel.exceptionType != null ? exceptionLabel.exceptionType : javaLangThrowable;
+				handlerFrame.addStackItem(new VerificationTypeInfo(exceptionType));
+				initializeLocals(isClinit ? true : methodBinding.isStatic(), handlerFrame.pc, handlerFrame);
+				add(frames, handlerFrame, scope);
 			}
 		}
-		while (true) {
+
+		while (true) { // iterate over every byte code in code array to discover additional frames and their shape.
 			int currentPC = pc - codeOffset;
-			if (currentFramePosition < currentPC) {
-				do {
-					indexInFramePositions++;
-					if (indexInFramePositions < framePositionsLength) {
-						currentFramePosition = framePositions[indexInFramePositions];
-					} else {
-						currentFramePosition = Integer.MAX_VALUE;
-					}
-				} while (currentFramePosition < currentPC);
-			}
-			if (currentFramePosition == currentPC) {
-				// need to build a new frame and create a stack map attribute entry
+			if (nextFramePosition <= currentPC) {
 				StackMapFrame currentFrame = frames.get(Integer.valueOf(currentPC));
 				if (currentFrame == null) {
 					currentFrame = createNewFrame(currentPC, frame, isClinit, methodBinding);
 					add(frames, currentFrame, scope);
-					frame = currentFrame.duplicate();
 				} else {
-					frame = currentFrame.merge(frame.duplicate(), scope).duplicate();
+					currentFrame.merge(frame, scope);
 				}
-				indexInFramePositions++;
-				if (indexInFramePositions < framePositionsLength) {
-					currentFramePosition = framePositions[indexInFramePositions];
-				} else {
-					currentFramePosition = Integer.MAX_VALUE;
-				}
+				frame = currentFrame.duplicate();
+				nextFramePosition = ++nextFrameIndex < framePositionsLength ? framePositions[nextFrameIndex] : Integer.MAX_VALUE;
 			}
 			byte opcode = (byte) u1At(bytecodes, 0, pc);
 			inspectFrame(currentPC, frame);
@@ -7066,10 +7027,10 @@ public class ClassFile implements TypeConstants, TypeIds {
 						if (nextFrame == null) {
 							frame.numberOfStackItems = 0;
 							frame.stackItems = UNKNOWN_STACK_ITEMS;
-							add(frames, createNewFrame(nextPC, frame, isClinit, methodBinding), scope);
-						} else {
-							frame = nextFrame.duplicate();
+							nextFrame = createNewFrame(nextPC, frame, isClinit, methodBinding);
+							add(frames, nextFrame, scope);
 						}
+						frame = nextFrame.duplicate();
 					}
 					break;
 				case Opcodes.OPC_tableswitch:
@@ -7480,10 +7441,10 @@ public class ClassFile implements TypeConstants, TypeIds {
 						if (nextFrame == null) {
 							frame.numberOfStackItems = 0;
 							frame.stackItems = UNKNOWN_STACK_ITEMS;
-							add(frames, createNewFrame(nextPC, frame, isClinit, methodBinding), scope);
-						} else {
-							frame = nextFrame.duplicate();
+							nextFrame = createNewFrame(nextPC, frame, isClinit, methodBinding);
+							add(frames, nextFrame, scope);
 						}
+						frame = nextFrame.duplicate();
 					}
 					break;
 				default: // should not occur
