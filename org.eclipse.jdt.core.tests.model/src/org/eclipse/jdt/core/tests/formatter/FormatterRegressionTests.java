@@ -16006,7 +16006,7 @@ public void testBug573949_0() {
 		"public class X {\n" +
 		"	private static void foo(Object o) {\n" +
 		"		switch (o) {\n" +
-		"		case Integer t,String s:\n" +
+		"		case Integer t, String s:\n" +
 		"			System.out.println(\"Error should be flagged for Integer and String\");\n" +
 		"		default:\n" +
 		"			System.out.println(\"Object\");\n" +
@@ -16599,5 +16599,109 @@ public void testIssue2977() {
 			}
 			""",
 			CodeFormatter.K_COMPILATION_UNIT);
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5536
+	// Formatter removes spaces after commas in switch type-pattern alternatives
+	public void testIssue5536a() {
+		setComplianceLevel(CompilerOptions.VERSION_25);
+		String source = """
+				class Example {
+					String test(Object value) {
+						return switch (value) {
+						case Integer _,Long _ -> "a";
+						case Circle(int _),Square(int _) -> "b";
+						case String _,Long _ when true -> "c";
+						default -> "d";
+						};
+					}
+
+					void testColon(Object value) {
+						switch (value) {
+						case Integer _,Long _:
+							break;
+						default:
+							break;
+						}
+					}
+
+					void testConstants(int value) {
+						switch (value) {
+						case 1,2 -> System.out.println(value);
+						default -> System.out.println("other");
+						}
+					}
+				}
+				""";
+		formatSource(source, """
+				class Example {
+					String test(Object value) {
+						return switch (value) {
+						case Integer _, Long _ -> "a";
+						case Circle(int _), Square(int _) -> "b";
+						case String _, Long _ when true -> "c";
+						default -> "d";
+						};
+					}
+
+					void testColon(Object value) {
+						switch (value) {
+						case Integer _, Long _:
+							break;
+						default:
+							break;
+						}
+					}
+
+					void testConstants(int value) {
+						switch (value) {
+						case 1, 2 -> System.out.println(value);
+						default -> System.out.println("other");
+						}
+					}
+				}
+				""");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5536
+	// Formatter removes spaces after commas in switch type-pattern alternatives
+	public void testIssue5536b() {
+		setComplianceLevel(CompilerOptions.VERSION_25);
+		this.formatterPrefs.insert_space_before_comma_in_switch_case_expressions = true;
+		this.formatterPrefs.insert_space_after_comma_in_switch_case_expressions = false;
+		String source = """
+				class Example {
+					String test(Object value) {
+						return switch (value) {
+						case Integer _, Long _, Short _ -> "a";
+						default -> "b";
+						};
+					}
+
+					void testConstants(int value) {
+						switch (value) {
+						case 1, 2 -> System.out.println(value);
+						default -> System.out.println("other");
+						}
+					}
+				}
+				""";
+		formatSource(source, """
+				class Example {
+					String test(Object value) {
+						return switch (value) {
+						case Integer _ ,Long _ ,Short _ -> "a";
+						default -> "b";
+						};
+					}
+
+					void testConstants(int value) {
+						switch (value) {
+						case 1 ,2 -> System.out.println(value);
+						default -> System.out.println("other");
+						}
+					}
+				}
+				""");
 	}
 }
