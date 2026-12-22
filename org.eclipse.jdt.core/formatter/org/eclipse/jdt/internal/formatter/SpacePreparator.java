@@ -411,6 +411,13 @@ public class SpacePreparator extends ASTVisitor {
 	}
 
 	@Override
+	public boolean visit(EitherOrMultiPattern node) {
+		handleCommas(node.patterns(), this.options.insert_space_before_comma_in_switch_case_expressions,
+				this.options.insert_space_after_comma_in_switch_case_expressions);
+		return true;
+	}
+
+	@Override
 	public boolean visit(YieldStatement node) {
 		if (node.getExpression() != null && !node.isImplicit()) {
 			this.tm.firstTokenIn(node, ANY).spaceAfter();
