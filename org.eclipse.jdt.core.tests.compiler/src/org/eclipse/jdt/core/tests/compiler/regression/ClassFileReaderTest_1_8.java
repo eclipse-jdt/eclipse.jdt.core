@@ -14,9 +14,23 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.tests.compiler.regression;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.Opcode;
+import java.lang.classfile.instruction.ConstantInstruction;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.DynamicConstantDesc;
+import java.lang.constant.MethodTypeDesc;
+import java.util.Locale;
 import junit.framework.Test;
+import org.eclipse.jdt.core.ToolFactory;
 import org.eclipse.jdt.core.compiler.CharOperation;
+import org.eclipse.jdt.core.util.ByteCodeVisitorAdapter;
+import org.eclipse.jdt.core.util.ClassFileBytesDisassembler;
+import org.eclipse.jdt.core.util.ClassFormatException;
+import org.eclipse.jdt.core.util.IClassFileReader;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileReader;
 import org.eclipse.jdt.internal.compiler.codegen.AnnotationTargetTypeConstants;
 import org.eclipse.jdt.internal.compiler.env.IBinaryAnnotation;
@@ -618,6 +632,110 @@ public class ClassFileReaderTest_1_8 extends AbstractRegressionTest {
 			}
 		}
 		return null;
+	}
+
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5956
+	public void testLdcDynamicConstants() throws Exception {
+		checkCategory1DynamicConstants(Opcode.LDC);
+	}
+
+	public void testLdcWDynamicConstants() throws Exception {
+		checkCategory1DynamicConstants(Opcode.LDC_W);
+	}
+
+	public void testLdc2WDynamicConstants() throws Exception {
+		checkDynamicConstant(Opcode.LDC2_W, "J", "long");
+		checkDynamicConstant(Opcode.LDC2_W, "D", "double");
+	}
+
+	public void testLdcRejectsCategory2DynamicConstants() throws Exception {
+		checkInvalidDynamicConstant(Opcode.LDC, "J");
+		checkInvalidDynamicConstant(Opcode.LDC, "D");
+	}
+
+	public void testLdcWRejectsCategory2DynamicConstants() throws Exception {
+		checkInvalidDynamicConstant(Opcode.LDC_W, "J");
+		checkInvalidDynamicConstant(Opcode.LDC_W, "D");
+	}
+
+	public void testLdc2WRejectsCategory1DynamicConstants() throws Exception {
+		for (String descriptor : new String[] { "I", "F", "Ljava/lang/String;", "[J", "[D" }) {
+			checkInvalidDynamicConstant(Opcode.LDC2_W, descriptor);
+		}
+	}
+
+	private void checkCategory1DynamicConstants(Opcode opcode) throws Exception {
+		checkDynamicConstant(opcode, "I", "int");
+		checkDynamicConstant(opcode, "F", "float");
+		checkDynamicConstant(opcode, "Ljava/lang/String;", "java.lang.String");
+		checkDynamicConstant(opcode, "[J", "long[]");
+		checkDynamicConstant(opcode, "[D", "double[]");
+	}
+
+	private void checkDynamicConstant(Opcode opcode, String descriptor, String typeName) throws Exception {
+		byte[] bytes = dynamicConstantClass(opcode, descriptor);
+		// Execute the fixture to ensure that its dynamic constant is valid and resolves successfully.
+		new ClassLoader() {
+			Class<?> define() {
+				return defineClass(null, bytes, 0, bytes.length);
+			}
+		}.define().getMethod("value").invoke(null);
+
+		IClassFileReader reader = ToolFactory.createDefaultClassFileReader(new ByteArrayInputStream(bytes), IClassFileReader.ALL);
+		assertNotNull(reader);
+		byte[] code = reader.getMethodInfos()[0].getCodeAttribute().getBytecodes();
+		assertEquals(opcode.bytecode(), Byte.toUnsignedInt(code[0]));
+		int index = Byte.toUnsignedInt(code[1]);
+		if (opcode != Opcode.LDC) {
+			index = (index << 8) | Byte.toUnsignedInt(code[2]);
+			assertTrue("Expected a wide constant pool index", index > 255);
+		}
+		String expected = "0  " + opcode.name().toLowerCase(Locale.ROOT)
+				+ " <Dynamic> 0 constant " + typeName + " [" + index + "]\n";
+		ClassFileBytesDisassembler disassembler = ToolFactory.createDefaultClassFileBytesDisassembler();
+		for (int mode : new int[] { ClassFileBytesDisassembler.DETAILED, ClassFileBytesDisassembler.SYSTEM }) {
+			String actual = disassembler.disassemble(bytes, "\n", mode);
+			assertTrue(actual, actual.contains(expected));
+		}
+	}
+
+	private void checkInvalidDynamicConstant(Opcode opcode, String descriptor) throws Exception {
+		byte[] bytes = dynamicConstantClass(opcode, descriptor);
+		IClassFileReader reader = ToolFactory.createDefaultClassFileReader(new ByteArrayInputStream(bytes), IClassFileReader.ALL);
+		assertNotNull(reader);
+		try {
+			reader.getMethodInfos()[0].getCodeAttribute().traverse(new ByteCodeVisitorAdapter());
+			fail(opcode + " must reject a dynamic constant with descriptor " + descriptor);
+		} catch (ClassFormatException expected) {
+			// The instruction cannot load a constant of this category.
+		}
+	}
+
+	private byte[] dynamicConstantClass(Opcode opcode, String descriptor) {
+		ClassDesc type = ClassDesc.ofDescriptor(descriptor);
+		DynamicConstantDesc<?> constant = descriptor.startsWith("L") || descriptor.startsWith("[")
+				? DynamicConstantDesc.ofNamed(ConstantDescs.BSM_NULL_CONSTANT, "constant", type)
+				: DynamicConstantDesc.ofNamed(ConstantDescs.BSM_EXPLICIT_CAST, "constant", type, 1);
+		return ClassFile.of(ClassFile.StackMapsOption.DROP_STACK_MAPS).build(ClassDesc.of("X"), builder -> {
+			builder.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_SUPER);
+			if (opcode != Opcode.LDC) {
+				for (int i = 0; i < 256; i++) {
+					builder.constantPool().utf8Entry("padding" + i);
+				}
+			}
+			var entry = builder.constantPool().constantDynamicEntry(constant);
+			builder.withMethodBody("value", MethodTypeDesc.of(ConstantDescs.CD_void),
+					ClassFile.ACC_PUBLIC | ClassFile.ACC_STATIC, code -> {
+						code.with(ConstantInstruction.ofLoad(opcode, entry));
+						if (descriptor.equals("J") || descriptor.equals("D")) {
+							code.pop2();
+						} else {
+							code.pop();
+						}
+						code.return_();
+					});
+		});
 	}
 
 }
