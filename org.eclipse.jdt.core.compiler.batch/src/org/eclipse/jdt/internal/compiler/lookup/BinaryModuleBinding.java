@@ -135,7 +135,8 @@ public class BinaryModuleBinding extends ModuleBinding {
 			System.arraycopy(req, 0, req = new ModuleBinding[count], 0, count);
 		if (transitiveCount < reqTransitive.length)
 			System.arraycopy(reqTransitive, 0, reqTransitive = new ModuleBinding[transitiveCount], 0, transitiveCount);
-		this.requires = req;
+		this.requires = this.requires.length == 0 ? req
+				: Stream.concat(Stream.of(req), Stream.of(this.requires)).toArray(ModuleBinding[]::new);
 		this.requiresTransitive = reqTransitive;
 
 		this.unresolvedExports = module.exports();

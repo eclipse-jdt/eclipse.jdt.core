@@ -9188,7 +9188,7 @@ public class ModuleBuilderTests extends ModifyingResourceTests {
 			getWorkspace().build(IncrementalProjectBuilder.FULL_BUILD, null);
 
 			this.problemRequestor.initialize(wSource.toCharArray());
-			getCompilationUnit(wPath).getWorkingCopy(this.wcOwner, null);
+			this.workingCopies = new ICompilationUnit[] { getCompilationUnit(wPath).getWorkingCopy(this.wcOwner, null) };
 			assertProblems("unexpected problems",
 					"----------\n" +
 					"----------\n",
