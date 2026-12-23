@@ -32,6 +32,7 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler;
 
+import static org.eclipse.jdt.internal.compiler.codegen.StackMapFrame.EMPTY_STACK;
 import static org.eclipse.jdt.internal.compiler.codegen.StackMapFrame.UNKNOWN_STACK_ITEMS;
 
 import java.util.*;
@@ -7505,6 +7506,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 			if (backwardBranches != null) {
 				Stack<Operand> stack = backwardBranches.get(currentPC);
 				if (stack != null) {
+					newFrame.stackItems = EMPTY_STACK;
 					for (Operand operand : stack) {
 						VerificationTypeInfo verificationTypeInfo = new VerificationTypeInfo(operand.getVerificationTag(), operand.type);
 						if (verificationTypeInfo.tag == VerificationTypeInfo.ITEM_UNINITIALIZED) {

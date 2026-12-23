@@ -553,6 +553,7 @@ public void generateCode(BlockScope currentScope, CodeStream codeStream) {
 	}
 	if (this.finallyBlockStartLabel != null) {
 		this.finallyBlockStartLabel.initialize(codeStream);
+		this.finallyBlockStartLabel.tagAsVolatile(); // may never be placed !!!
 		enterAnyExceptionHandler(codeStream);
 	}
 	// generate the try block

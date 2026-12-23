@@ -31,6 +31,7 @@ public class BranchLabel extends Label {
 	protected int targetStackDepth = -1;
 	public final static int WIDE = 1;
 	public final static int VALIDATE = 2;
+	public static final int VOLATILE = 4;  // Some labels may never actually be "placed". Such should not assume delegateship
 	private OperandStack operandStack;
 
 
@@ -145,6 +146,14 @@ private boolean compatibleOperandStacks(OperandStack stackNow, OperandStack stac
 		depth += TypeIds.getCategory(tn.id);
 	}
 	return stackNow instanceof NullStack || depth == this.targetStackDepth;
+}
+
+public void tagAsVolatile() {
+	this.tagBits |= VOLATILE;
+}
+
+public boolean isVolatile() {
+	return (this.tagBits & VOLATILE) != 0;
 }
 
 protected void trackStackDepth(boolean branch) {
