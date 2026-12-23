@@ -13,18 +13,13 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.codegen;
 
-import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Set;
 import org.eclipse.jdt.internal.compiler.ClassFile;
 import org.eclipse.jdt.internal.compiler.ast.ASTNode;
 import org.eclipse.jdt.internal.compiler.lookup.Binding;
 import org.eclipse.jdt.internal.compiler.lookup.LocalVariableBinding;
-import org.eclipse.jdt.internal.compiler.lookup.MethodBinding;
 import org.eclipse.jdt.internal.compiler.lookup.Scope;
 import org.eclipse.jdt.internal.compiler.problem.AbortMethod;
 
-@SuppressWarnings({ "rawtypes", "unchecked" })
 public class StackMapFrameCodeStream extends CodeStream {
 
 	static class FramePosition {
@@ -33,7 +28,6 @@ public class StackMapFrameCodeStream extends CodeStream {
 
 	public int[] stateIndexes;
 	public int stateIndexesCounter;
-	private HashMap framePositions;
 
 	public StackMapFrameCodeStream(ClassFile givenClassFile) {
 		super(givenClassFile);
@@ -68,32 +62,6 @@ public class StackMapFrameCodeStream extends CodeStream {
 		}
 	}
 
-	public void addFramePosition(int pc) {
-		Integer newEntry = Integer.valueOf(pc);
-		FramePosition value;
-		if ((value = (FramePosition) this.framePositions.get(newEntry)) != null) {
-			value.counter++;
-		} else {
-			this.framePositions.put(newEntry, new FramePosition());
-		}
-	}
-
-	@Override
-	public void optimizeBranch(int oldPosition, BranchLabel lbl) {
-		super.optimizeBranch(oldPosition, lbl);
-		removeFramePosition(oldPosition);
-	}
-
-	public void removeFramePosition(int pc) {
-		Integer entry = Integer.valueOf(pc);
-		FramePosition value;
-		if ((value = (FramePosition) this.framePositions.get(entry)) != null) {
-			value.counter--;
-			if (value.counter <= 0) {
-				this.framePositions.remove(entry);
-			}
-		}
-	}
 
 	@Override
 	public void addVariable(LocalVariableBinding localBinding) {
@@ -113,39 +81,10 @@ public class StackMapFrameCodeStream extends CodeStream {
 		}
 	}
 
-	public int[] getFramePositions() {
-		Set set = this.framePositions.keySet();
-		int size = set.size();
-		int[] positions = new int[size];
-		int n = 0;
-		for (Object pos : set) {
-			positions[n++] = ((Integer) pos).intValue();
-		}
-		Arrays.sort(positions);
-		return positions;
-	}
-
-	public boolean hasFramePositions() {
-		return this.framePositions.size() != 0;
-	}
-
 	@Override
 	public void init(ClassFile targetClassFile) {
 		super.init(targetClassFile);
 		this.stateIndexesCounter = 0;
-		if (this.framePositions != null) {
-			this.framePositions.clear();
-		}
-	}
-
-	@Override
-	public void initializeMaxLocals(MethodBinding methodBinding) {
-		super.initializeMaxLocals(methodBinding);
-		if (this.framePositions == null) {
-			this.framePositions = new HashMap();
-		} else {
-			this.framePositions.clear();
-		}
 	}
 
 	public void popStateIndex() {
@@ -189,87 +128,6 @@ public class StackMapFrameCodeStream extends CodeStream {
 	public void reset(ClassFile givenClassFile) {
 		super.reset(givenClassFile);
 		this.stateIndexesCounter = 0;
-		if (this.framePositions != null) {
-			this.framePositions.clear();
-		}
-	}
-
-	@Override
-	protected void writePosition(BranchLabel label) {
-		super.writePosition(label);
-		addFramePosition(label.position);
-	}
-
-	@Override
-	protected void writePosition(BranchLabel label, int forwardReference) {
-		super.writePosition(label, forwardReference);
-		addFramePosition(label.position);
-	}
-
-	@Override
-	protected void writeSignedWord(int pos, int value) {
-		super.writeSignedWord(pos, value);
-		addFramePosition(this.position);
-	}
-
-	@Override
-	protected void writeWidePosition(BranchLabel label) {
-		super.writeWidePosition(label);
-		addFramePosition(label.position);
-	}
-
-	@Override
-	public void areturn() {
-		super.areturn();
-		addFramePosition(this.position);
-	}
-
-	@Override
-	public void ireturn() {
-		super.ireturn();
-		addFramePosition(this.position);
-	}
-
-	@Override
-	public void lreturn() {
-		super.lreturn();
-		addFramePosition(this.position);
-	}
-
-	@Override
-	public void freturn() {
-		super.freturn();
-		addFramePosition(this.position);
-	}
-
-	@Override
-	public void dreturn() {
-		super.dreturn();
-		addFramePosition(this.position);
-	}
-
-	@Override
-	public void return_() {
-		super.return_();
-		addFramePosition(this.position);
-	}
-
-	@Override
-	public void athrow() {
-		super.athrow();
-		addFramePosition(this.position);
-	}
-
-	@Override
-	public void goto_(BranchLabel label) {
-		super.goto_(label);
-		addFramePosition(this.position);
-	}
-
-	@Override
-	public void goto_w(BranchLabel label) {
-		super.goto_w(label);
-		addFramePosition(this.position);
 	}
 
 	@Override

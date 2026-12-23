@@ -98,6 +98,8 @@ public class CodeStream {
 	public int position; // So when first set can be incremented
 	public boolean preserveUnusedLocals;
 
+	boolean hasFrames = false; // should stack map be generated ??
+
 	public int stackDepth; // Use Ints to keep from using extra bc when adding
 
 	public int stackMax; // Use Ints to keep from using extra bc when adding
@@ -4162,6 +4164,7 @@ public void init(ClassFile targetClassFile) {
 	this.operandStack = null;
 	this.backEdges = null;
 	this.isUnderConstruction = false;
+	this.hasFrames = false;
 
 	this.patternAccessorMap.clear();
 	this.accessorExceptionTrapScopes.clear();
@@ -7470,6 +7473,11 @@ public void handleRecordAccessorExceptions(BlockScope scope) {
 	invokeJavaLangMatchExceptionConstructor(); // [MatchException]
 	athrow();
 }
+
+public boolean hasFrames() {
+	return this.hasFrames;
+}
+
 void debugStackDepth(int stackDepth1) throws IllegalArgumentException{
 	if (stackDepth1 < 0)
 		throw new IllegalArgumentException();

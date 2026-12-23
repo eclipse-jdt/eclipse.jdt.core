@@ -259,17 +259,12 @@ public boolean isStandardLabel(){
 */
 @Override
 public void place() { // Currently lacking wide support.
-//	if ((this.tagBits & USED) == 0 && this.forwardReferenceCount == 0) {
-//		return;
-//	}
-
-	//TODO how can position be set already ? cannot place more than once
 	if (this.position == Label.POS_NOT_SET) {
 		this.position = this.codeStream.position;
 		this.codeStream.addLabel(this);
 		int oldPosition = this.position;
 		boolean isOptimizedBranch = false;
-		if (this.forwardReferenceCount != 0) {
+		while (this.forwardReferenceCount > 0) {
 			isOptimizedBranch = (this.forwardReferences[this.forwardReferenceCount - 1] + 2 == this.position) && (this.codeStream.bCodeStream[this.codeStream.classFileOffset - 3] == Opcodes.OPC_goto);
 			if (isOptimizedBranch) {
 				if (this.codeStream.lastAbruptCompletion == this.position) {
@@ -281,7 +276,6 @@ public void place() { // Currently lacking wide support.
 				if (this.codeStream.lastEntryPC == oldPosition) {
 					this.codeStream.lastEntryPC = this.position;
 				}
-				// end of new code
 
 				LocalVariableBinding locals[] = this.codeStream.locals;
 				for (LocalVariableBinding local : locals) {
@@ -301,16 +295,17 @@ public void place() { // Currently lacking wide support.
 					// we need to remove all entries that is beyond this.position inside the pcToSourcerMap table
 					this.codeStream.removeUnusedPcToSourceMapEntries();
 				}
+				// For all labels placed at that position we check if we need to rewrite the jump
+				// offset. It is the case each time a label had a forward reference to the current position.
+				// Like we change the current position, we have to change the jump offset. See 1F4IRD9 for more details.
+				this.codeStream.optimizeBranch(oldPosition, this);
+				oldPosition = this.position;
+			} else {
+				break;
 			}
 		}
 		for (int i = 0; i < this.forwardReferenceCount; i++) {
 			this.codeStream.writePosition(this, this.forwardReferences[i]);
-		}
-		// For all labels placed at that position we check if we need to rewrite the jump
-		// offset. It is the case each time a label had a forward reference to the current position.
-		// Like we change the current position, we have to change the jump offset. See 1F4IRD9 for more details.
-		if (isOptimizedBranch) {
-			this.codeStream.optimizeBranch(oldPosition, this);
 		}
 	}
 	trackStackDepth(false);

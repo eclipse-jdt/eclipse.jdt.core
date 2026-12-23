@@ -9988,4 +9988,32 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				},
 				"thrown");
 	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5968
+	// Regressions from #5951: VerifyError for a synchronized block that throws in a switch expression operand, and a crash with -preserveAllLocals
+	public void testIssue5968() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static String m(int k, String p) {
+							return p + switch (k) {
+								case 1 -> {
+									synchronized (X.class) {
+										throw new IllegalStateException();
+									}
+								}
+								default -> "s";
+							};
+						}
+
+						public static void main(String[] args) {
+							System.out.println(m(0, "p"));
+						}
+					}
+					"""
+				},
+				"ps");
+	}
 }

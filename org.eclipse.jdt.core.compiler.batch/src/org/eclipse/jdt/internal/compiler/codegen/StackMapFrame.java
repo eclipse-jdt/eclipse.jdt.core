@@ -119,6 +119,13 @@ public class StackMapFrame {
 		return result;
 	}
 
+	// At bci's just past an abruptly completing instruction, wipe out stack computed through fall through - We will reconstruct based on actual edges seen.
+	public StackMapFrame withoutStack() {
+		this.stackItems = UNKNOWN_STACK_ITEMS;
+		this.numberOfStackItems = 0;
+		return this;
+	}
+
 	private static VerificationTypeInfo getCachedValue(Map<VerificationTypeInfo, VerificationTypeInfo> cache, VerificationTypeInfo value) {
 		VerificationTypeInfo cachedValue = value;
 		if (value != null) {

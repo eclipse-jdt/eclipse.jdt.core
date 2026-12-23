@@ -4733,6 +4733,72 @@ public void testIssue5927() {
 		"false");
 }
 
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5968
+// Regressions from #5951: a crash with -preserveAllLocals
+public void testIssue5968() throws Exception {
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.PRESERVE);
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+				static int m() {
+					int v = 7;
+					for (int i = 0; ; i--) {
+						try {
+							break;
+						} catch (Exception e) {
+						} finally {
+							v++;
+						}
+					}
+					return v;
+				}
+
+				public static void main(String[] args) {
+					System.out.println(m());
+				}
+			}
+			""",
+		},
+		"8",
+		customOptions);
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5968
+// Regressions from #5951: a crash with -preserveAllLocals
+public void testIssue5968_optimize_unused_local() throws Exception {
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+				static int m() {
+					int v = 7;
+					for (int i = 0; ; i--) {
+						try {
+							break;
+						} catch (Exception e) {
+						} finally {
+							v++;
+						}
+					}
+					return v;
+				}
+
+				public static void main(String[] args) {
+					System.out.println(m());
+				}
+			}
+			""",
+		},
+		"8",
+		customOptions);
+}
+
 public static Class testClass() {
 	return TryStatementTest.class;
 }
