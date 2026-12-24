@@ -95,6 +95,29 @@ public class IndexEntriesTest extends TestCase {
 			"Old", "Kept", "New");
 	}
 
+	public void testDocumentIndexedAgainManyTimes() throws IOException {
+		// no save in between: the entries of each earlier version stay in memory until the index is merged
+		for (int i = 0; i < 100; i++) {
+			this.index.remove("A.java");
+			add(TYPE, "Kept", "A.java");
+			add(TYPE, "V" + i, "A.java");
+		}
+		assertTrue("not saved yet", this.index.hasChanged());
+
+		this.index.monitor.enterRead(); // as a search does: a query only merges the index under its read lock
+		try {
+			assertEquals("typeDecl Kept: A.java", entries(TYPE, "Kept", EXACT));
+		} finally {
+			this.index.monitor.exitRead();
+		}
+		assertFalse("merged by the query", this.index.hasChanged());
+		assertEntries(
+			"documents: A.java\n" +
+			"typeDecl Kept: A.java\n" +
+			"typeDecl V99: A.java",
+			"Kept", "V0", "V98", "V99");
+	}
+
 	public void testRemovedDocument() throws IOException {
 		add(TYPE, "Shared", "A.java");
 		add(TYPE, "Alone", "A.java");
