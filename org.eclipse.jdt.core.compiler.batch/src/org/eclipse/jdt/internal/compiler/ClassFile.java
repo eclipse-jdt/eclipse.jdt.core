@@ -32,6 +32,7 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler;
 
+import static org.eclipse.jdt.internal.compiler.codegen.StackMapFrame.EMPTY_STACK;
 import static org.eclipse.jdt.internal.compiler.codegen.StackMapFrame.UNKNOWN_STACK_ITEMS;
 
 import java.util.*;
@@ -1547,11 +1548,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 					this.contents[localContentsOffset++] = (byte) (end >> 8);
 					this.contents[localContentsOffset++] = (byte) end;
 					int handlerPC = exceptionLabel.position;
-					if (addStackMaps) {
-						StackMapFrameCodeStream stackMapFrameCodeStream = (StackMapFrameCodeStream) this.codeStream;
-						stackMapFrameCodeStream.addFramePosition(handlerPC);
-//						stackMapFrameCodeStream.addExceptionMarker(handlerPC, exceptionLabel.exceptionType);
-					}
 					this.contents[localContentsOffset++] = (byte) (handlerPC >> 8);
 					this.contents[localContentsOffset++] = (byte) handlerPC;
 					if (exceptionLabel.exceptionType == null) {
@@ -1685,7 +1681,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 		this.contents[codeAttributeOffset + 12] = (byte) (code_length >> 8);
 		this.contents[codeAttributeOffset + 13] = (byte) code_length;
 
-		boolean addStackMaps = (this.produceAttributes & ClassFileConstants.ATTR_STACK_MAP_TABLE) != 0;
 		// write the exception table
 		ExceptionLabel[] exceptionLabels = this.codeStream.exceptionLabels;
 		int exceptionHandlersCount = 0; // each label holds one handler per range (start/end contiguous)
@@ -1719,11 +1714,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 					int handlerPC = exceptionLabel.position;
 					this.contents[localContentsOffset++] = (byte) (handlerPC >> 8);
 					this.contents[localContentsOffset++] = (byte) handlerPC;
-					if (addStackMaps) {
-						StackMapFrameCodeStream stackMapFrameCodeStream = (StackMapFrameCodeStream) this.codeStream;
-						stackMapFrameCodeStream.addFramePosition(handlerPC);
-//						stackMapFrameCodeStream.addExceptionMarker(handlerPC, exceptionLabel.exceptionType);
-					}
 					if (exceptionLabel.exceptionType == null) {
 						// any exception handler
 						this.contents[localContentsOffset++] = 0;
@@ -2122,10 +2112,6 @@ public class ClassFile implements TypeConstants, TypeIds {
 						this.contents[localContentsOffset++] = (byte) (end >> 8);
 						this.contents[localContentsOffset++] = (byte) end;
 						int handlerPC = exceptionLabel.position;
-						if (addStackMaps) {
-							StackMapFrameCodeStream stackMapFrameCodeStream = (StackMapFrameCodeStream) this.codeStream;
-							stackMapFrameCodeStream.addFramePosition(handlerPC);
-						}
 						this.contents[localContentsOffset++] = (byte) (handlerPC >> 8);
 						this.contents[localContentsOffset++] = (byte) handlerPC;
 						if (exceptionLabel.exceptionType == null) {
@@ -5128,9 +5114,8 @@ public class ClassFile implements TypeConstants, TypeIds {
 			Scope scope) {
 		int attributesNumber = 0;
 		int localContentsOffset = this.contentsOffset;
-		StackMapFrameCodeStream stackMapFrameCodeStream = (StackMapFrameCodeStream) this.codeStream;
-		stackMapFrameCodeStream.removeFramePosition(code_length);
-		if (stackMapFrameCodeStream.hasFramePositions()) {
+
+		if (this.codeStream.hasFrames() && scope != null) {
 			Map<Integer, StackMapFrame> frames = new HashMap<>();
 			List<StackMapFrame> realFrames = traverse(isClinit ? null: methodBinding, max_locals, this.contents, codeAttributeOffset + 14, code_length, frames, isClinit, scope);
 			int numberOfFrames = realFrames.size();
@@ -6404,22 +6389,19 @@ public class ClassFile implements TypeConstants, TypeIds {
 			Scope scope) {
 		Set<Integer> realJumpTarget = new HashSet<>();
 
-		StackMapFrameCodeStream stackMapFrameCodeStream = (StackMapFrameCodeStream) this.codeStream;
-		int[] framePositions = stackMapFrameCodeStream.getFramePositions();
 		int pc = codeOffset;
 		int index;
 		int[] constantPoolOffsets = this.constantPool.offsets;
 		byte[] poolContents = this.constantPool.poolContent;
 
-		// set initial values for frame positions
-		int nextFrameIndex = 0;
-		int framePositionsLength = framePositions.length;
-		int nextFramePosition = framePositions[0];
+		TreeSet<Integer> framePositions = new TreeSet<>();
+		int nextFramePosition = Integer.MAX_VALUE;
 
-		TypeBinding javaLangThrowable = TypeBinding.wellKnownType(scope, T_JavaLangThrowable);
+		TypeBinding javaLangThrowable = null;
 
 		// Create initial frame ...
-		StackMapFrame frame = new StackMapFrame(maxLocals);
+		StackMapFrame frame; // Note: `frame` is the mutable "working copy", `frames` contains frozen snapshots at frame entry bci, merged across edges/fall through
+		frame = new StackMapFrame(maxLocals);
 		if (!isClinit) {
 			initializeDefaultLocals(frame, methodBinding, maxLocals, codeLength);
 		}
@@ -6435,7 +6417,9 @@ public class ClassFile implements TypeConstants, TypeIds {
 				StackMapFrame handlerFrame =  new StackMapFrame(maxLocals);
 				handlerFrame.pc = exceptionLabel.position;
 				handlerFrame.numberOfStackItems = 0;
-				TypeBinding exceptionType = exceptionLabel.exceptionType != null ? exceptionLabel.exceptionType : javaLangThrowable;
+				TypeBinding exceptionType = exceptionLabel.exceptionType != null ? exceptionLabel.exceptionType
+																				: javaLangThrowable != null ? javaLangThrowable
+																							: (javaLangThrowable = TypeBinding.wellKnownType(scope, T_JavaLangThrowable));
 				handlerFrame.addStackItem(new VerificationTypeInfo(exceptionType));
 				initializeLocals(isClinit ? true : methodBinding.isStatic(), handlerFrame.pc, handlerFrame);
 				add(frames, handlerFrame, scope);
@@ -6444,16 +6428,10 @@ public class ClassFile implements TypeConstants, TypeIds {
 
 		while (true) { // iterate over every byte code in code array to discover additional frames and their shape.
 			int currentPC = pc - codeOffset;
-			if (nextFramePosition <= currentPC) {
-				StackMapFrame currentFrame = frames.get(Integer.valueOf(currentPC));
-				if (currentFrame == null) {
-					currentFrame = createNewFrame(currentPC, frame, isClinit, methodBinding);
-					add(frames, currentFrame, scope);
-				} else {
-					currentFrame.merge(frame, scope);
-				}
-				frame = currentFrame.duplicate();
-				nextFramePosition = ++nextFrameIndex < framePositionsLength ? framePositions[nextFrameIndex] : Integer.MAX_VALUE;
+			if (currentPC > 0 && nextFramePosition == currentPC) {
+				if (!framePositions.isEmpty())
+					nextFramePosition = framePositions.pollFirst();
+				frame = nextFrameWorkingCopy(currentPC, methodBinding, frame, frames, scope, true /* must merge working frame */);
 			}
 			byte opcode = (byte) u1At(bytecodes, 0, pc);
 			inspectFrame(currentPC, frame);
@@ -6993,6 +6971,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 					frame.numberOfStackItems--;
 					int jumpPC = currentPC + i2At(bytecodes, 1, pc);
 					addRealJumpTarget(realJumpTarget, jumpPC, frames, createNewFrame(jumpPC, frame, isClinit, methodBinding), scope);
+					nextFramePosition = nextFramePosition(jumpPC, currentPC, nextFramePosition, framePositions);
 					pc += 3;
 					break;
 				case Opcodes.OPC_if_icmpeq:
@@ -7006,6 +6985,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 					frame.numberOfStackItems -= 2;
 					jumpPC = currentPC + i2At(bytecodes, 1, pc);
 					addRealJumpTarget(realJumpTarget, jumpPC, frames, createNewFrame(jumpPC, frame, isClinit, methodBinding), scope);
+					nextFramePosition = nextFramePosition(jumpPC, currentPC, nextFramePosition, framePositions);
 					pc += 3;
 					break;
 				case Opcodes.OPC_goto:
@@ -7018,20 +6998,13 @@ public class ClassFile implements TypeConstants, TypeIds {
 						}
 					} else {
 						addRealJumpTarget(realJumpTarget, jumpPC, frames, createNewFrame(jumpPC, frame, isClinit, methodBinding), scope);
+						nextFramePosition = nextFramePosition(jumpPC, currentPC, nextFramePosition, framePositions);
 					}
 					pc += 3;
 					int nextPC = pc - codeOffset;
 					addRealJumpTarget(realJumpTarget, nextPC);
-					if (Arrays.binarySearch(framePositions, nextPC) >= 0) {
-						StackMapFrame nextFrame = frames.get(Integer.valueOf(nextPC));
-						if (nextFrame == null) {
-							frame.numberOfStackItems = 0;
-							frame.stackItems = UNKNOWN_STACK_ITEMS;
-							nextFrame = createNewFrame(nextPC, frame, isClinit, methodBinding);
-							add(frames, nextFrame, scope);
-						}
-						frame = nextFrame.duplicate();
-					}
+					nextFramePosition = nextFramePosition(nextPC, currentPC, nextFramePosition, framePositions);
+					frame = nextFrameWorkingCopy(nextPC, methodBinding, frame, frames, scope);
 					break;
 				case Opcodes.OPC_tableswitch:
 					frame.numberOfStackItems--;
@@ -7042,6 +7015,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 					// default offset
 					jumpPC = currentPC + i4At(bytecodes, 0, pc);
 					addRealJumpTarget(realJumpTarget, jumpPC, frames, createNewFrame(jumpPC, frame, isClinit, methodBinding), scope);
+					nextFramePosition = nextFramePosition(jumpPC, currentPC, nextFramePosition, framePositions);
 					pc += 4; // default
 					int low = i4At(bytecodes, 0, pc);
 					pc += 4;
@@ -7052,8 +7026,11 @@ public class ClassFile implements TypeConstants, TypeIds {
 						// pair offset
 						jumpPC = currentPC + i4At(bytecodes, 0, pc);
 						addRealJumpTarget(realJumpTarget, jumpPC, frames, createNewFrame(jumpPC, frame, isClinit, methodBinding), scope);
+						nextFramePosition = nextFramePosition(jumpPC, currentPC, nextFramePosition, framePositions);
 						pc += 4;
 					}
+					nextPC = pc - codeOffset;
+					frame = nextFrameWorkingCopy(nextPC, methodBinding, frame, frames, scope);
 					break;
 				case Opcodes.OPC_lookupswitch:
 					frame.numberOfStackItems--;
@@ -7063,6 +7040,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 					}
 					jumpPC = currentPC + i4At(bytecodes, 0, pc);
 					addRealJumpTarget(realJumpTarget, jumpPC, frames, createNewFrame(jumpPC, frame, isClinit, methodBinding), scope);
+					nextFramePosition = nextFramePosition(jumpPC, currentPC, nextFramePosition, framePositions);
 					pc += 4; // default offset
 					int npairs = (int) u4At(bytecodes, 0, pc);
 					pc += 4; // npair value
@@ -7071,8 +7049,11 @@ public class ClassFile implements TypeConstants, TypeIds {
 						// pair offset
 						jumpPC = currentPC + i4At(bytecodes, 0, pc);
 						addRealJumpTarget(realJumpTarget, jumpPC, frames, createNewFrame(jumpPC, frame, isClinit, methodBinding), scope);
+						nextFramePosition = nextFramePosition(jumpPC, currentPC, nextFramePosition, framePositions);
 						pc += 4;
 					}
+					nextPC = pc - codeOffset;
+					frame = nextFrameWorkingCopy(nextPC, methodBinding, frame, frames, scope);
 					break;
 				case Opcodes.OPC_ireturn:
 				case Opcodes.OPC_lreturn:
@@ -7081,11 +7062,17 @@ public class ClassFile implements TypeConstants, TypeIds {
 				case Opcodes.OPC_areturn:
 					frame.numberOfStackItems--;
 					pc++;
-					addRealJumpTarget(realJumpTarget, pc - codeOffset);
+					nextPC = pc - codeOffset;
+					addRealJumpTarget(realJumpTarget, nextPC);
+					nextFramePosition = nextFramePosition(nextPC, currentPC, nextFramePosition, framePositions);
+					frame = nextFrameWorkingCopy(nextPC, methodBinding, frame, frames, scope);
 					break;
 				case Opcodes.OPC_return:
 					pc++;
-					addRealJumpTarget(realJumpTarget, pc - codeOffset);
+					nextPC = pc - codeOffset;
+					addRealJumpTarget(realJumpTarget, nextPC);
+					nextFramePosition = nextFramePosition(nextPC, currentPC, nextFramePosition, framePositions);
+					frame = nextFrameWorkingCopy(nextPC, methodBinding, frame, frames, scope);
 					break;
 				case Opcodes.OPC_getstatic:
 					index = u2At(bytecodes, 1, pc);
@@ -7322,7 +7309,9 @@ public class ClassFile implements TypeConstants, TypeIds {
 				case Opcodes.OPC_athrow:
 					frame.numberOfStackItems--;
 					pc++;
-					addRealJumpTarget(realJumpTarget, pc - codeOffset);
+					nextPC = pc - codeOffset;
+					addRealJumpTarget(realJumpTarget, nextPC);
+					frame = nextFrameWorkingCopy(nextPC, methodBinding, frame, frames, scope);
 					break;
 				case Opcodes.OPC_checkcast:
 					index = u2At(bytecodes, 1, pc);
@@ -7420,6 +7409,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 					frame.numberOfStackItems--;
 					jumpPC =  currentPC + i2At(bytecodes, 1, pc);
 					addRealJumpTarget(realJumpTarget, jumpPC, frames, createNewFrame(jumpPC, frame, isClinit, methodBinding), scope);
+					nextFramePosition = nextFramePosition(jumpPC, currentPC, nextFramePosition, framePositions);
 					pc += 3;
 					break;
 				case Opcodes.OPC_goto_w:
@@ -7432,20 +7422,13 @@ public class ClassFile implements TypeConstants, TypeIds {
 						}
 					} else {
 						addRealJumpTarget(realJumpTarget, jumpPC, frames, createNewFrame(jumpPC, frame, isClinit, methodBinding), scope);
+						nextFramePosition = nextFramePosition(jumpPC, currentPC, nextFramePosition, framePositions);
 					}
 					pc += 5;
 					nextPC = pc - codeOffset;
 					addRealJumpTarget(realJumpTarget, nextPC); // handle infinite loop
-					if (Arrays.binarySearch(framePositions, nextPC) >= 0) {
-						StackMapFrame nextFrame = frames.get(Integer.valueOf(nextPC));
-						if (nextFrame == null) {
-							frame.numberOfStackItems = 0;
-							frame.stackItems = UNKNOWN_STACK_ITEMS;
-							nextFrame = createNewFrame(nextPC, frame, isClinit, methodBinding);
-							add(frames, nextFrame, scope);
-						}
-						frame = nextFrame.duplicate();
-					}
+					nextFramePosition = nextFramePosition(nextPC, currentPC, nextFramePosition, framePositions);
+					frame = nextFrameWorkingCopy(nextPC, methodBinding, frame, frames, scope);
 					break;
 				default: // should not occur
 					if (this.codeStream.methodDeclaration != null) {
@@ -7478,6 +7461,39 @@ public class ClassFile implements TypeConstants, TypeIds {
 		return filterFakeFrames(realJumpTarget, frames, codeLength);
 	}
 
+	private int nextFramePosition(int pc, int currentPC, int nextFramePosition, TreeSet<Integer> framePositions) {
+		if (pc > currentPC) { // not interested in backward edges.
+			if (pc < nextFramePosition) {
+				framePositions.add(nextFramePosition); // queue it for later
+				nextFramePosition = pc;
+			} else if (pc > nextFramePosition) {
+				framePositions.add(pc); // queue it for later
+			}
+		}
+		return nextFramePosition;
+	}
+
+	private StackMapFrame nextFrameWorkingCopy(int pc, MethodBinding method, StackMapFrame currentFrame, Map<Integer, StackMapFrame> frames, Scope scope) {
+		return nextFrameWorkingCopy(pc, method, currentFrame, frames, scope, false);
+	}
+
+	private StackMapFrame nextFrameWorkingCopy(int pc, MethodBinding method, StackMapFrame currentFrame, Map<Integer, StackMapFrame> frames, Scope scope, boolean mustMerge) {
+		boolean isClinit = method == null;
+		StackMapFrame nextFrame = frames.get(Integer.valueOf(pc));
+		if (nextFrame == null) {
+			if (!mustMerge) {
+				Map<Integer, Stack<Operand>> backwardBranches = this.codeStream.getBackwardBranches();
+				if (backwardBranches == null || backwardBranches.get(pc) == null)
+					mustMerge = true; // No branches whatsoever to pc, trust fall-through stack.
+			}
+			nextFrame = createNewFrame(pc, mustMerge ? currentFrame : currentFrame.withoutStack(), isClinit, method);
+			add(frames, nextFrame, scope);
+		} else {
+			nextFrame = mustMerge ? nextFrame.merge(currentFrame, scope) : nextFrame;
+		}
+		return nextFrame.duplicate(); // mutable working copy.
+	}
+
 	private void inspectFrame(int currentPC, StackMapFrame frame) {
 		// Plant a breakpoint at the call site to conveniently hover.
 	}
@@ -7490,6 +7506,7 @@ public class ClassFile implements TypeConstants, TypeIds {
 			if (backwardBranches != null) {
 				Stack<Operand> stack = backwardBranches.get(currentPC);
 				if (stack != null) {
+					newFrame.stackItems = EMPTY_STACK;
 					for (Operand operand : stack) {
 						VerificationTypeInfo verificationTypeInfo = new VerificationTypeInfo(operand.getVerificationTag(), operand.type);
 						if (verificationTypeInfo.tag == VerificationTypeInfo.ITEM_UNINITIALIZED) {

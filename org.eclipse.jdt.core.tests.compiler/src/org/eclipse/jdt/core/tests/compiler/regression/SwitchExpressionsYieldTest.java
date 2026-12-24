@@ -9988,4 +9988,108 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				},
 				"thrown");
 	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5968
+	// Regressions from #5951: VerifyError for a synchronized block that throws in a switch expression operand, and a crash with -preserveAllLocals
+	public void testIssue5968() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static String m(int k, String p) {
+							return p + switch (k) {
+								case 1 -> {
+									synchronized (X.class) {
+										throw new IllegalStateException();
+									}
+								}
+								default -> "s";
+							};
+						}
+
+						public static void main(String[] args) {
+							System.out.println(m(0, "p"));
+						}
+					}
+					"""
+				},
+				"ps");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/pull/5978#issuecomment-8014978562
+	public void testIssue5978_issuecomment_8014978562() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+
+						static boolean m(String s, boolean b) {
+							return switch (s) {
+								case "a" -> false;
+								case "b" -> {
+									while (true) {
+										try {
+											break;
+										} catch (RuntimeException e) {
+										}
+										System.out.println();
+									}
+									yield false;
+								}
+								default -> b;
+							};
+						}
+
+					    public static void main(String[] args) {
+							System.out.println(m("a", true));
+							System.out.println(m("b", true));
+							System.out.println(m("c", true));
+					    }
+					}
+					"""
+				},
+				"false\n" +
+				"false\n" +
+				"true");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/pull/5978#issuecomment-8014978562
+	public void testIssue5978_issuecomment_8014978562_for() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+
+						static boolean m(String s, boolean b) {
+							return switch (s) {
+								case "a" -> false;
+								case "b" -> {
+									for (;;) {
+										try {
+											break;
+										} catch (RuntimeException e) {
+										}
+										System.out.println();
+									}
+									yield false;
+								}
+								default -> b;
+							};
+						}
+
+					    public static void main(String[] args) {
+							System.out.println(m("a", true));
+							System.out.println(m("b", true));
+							System.out.println(m("c", true));
+					    }
+					}
+					"""
+				},
+				"false\n" +
+				"false\n" +
+				"true");
+	}
 }

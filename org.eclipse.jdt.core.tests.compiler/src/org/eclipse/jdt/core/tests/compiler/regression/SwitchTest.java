@@ -2083,17 +2083,17 @@ public void testBug381172() throws Exception {
 
 	String expectedOutput =
 				"      Local variable table:\n" +
-				"        [pc: 0, pc: 63] local: this index: 0 type: X\n" +
+				"        [pc: 0, pc: 60] local: this index: 0 type: X\n" +
 				"        [pc: 30, pc: 38] local: rc index: 1 type: int\n" +
 				"        [pc: 40, pc: 48] local: rc index: 1 type: int\n" +
-				"        [pc: 50, pc: 58] local: rc index: 1 type: int\n" +
+				"        [pc: 50, pc: 55] local: rc index: 1 type: int\n" +
 				"      Stack map table: number of frames 6\n" +
 				"        [pc: 28, same]\n" +
 				"        [pc: 38, same]\n" +
 				"        [pc: 48, same]\n" +
-				"        [pc: 58, same]\n" +
-				"        [pc: 61, same_locals_1_stack_item, stack: {java.lang.Exception}]\n" +
-				"        [pc: 62, same]\n";
+				"        [pc: 55, same]\n" +
+				"        [pc: 58, same_locals_1_stack_item, stack: {java.lang.Exception}]\n" +
+				"        [pc: 59, same]\n";
 
 	File f = new File(OUTPUT_DIR + File.separator + "X.class");
 	byte[] classFileBytes = org.eclipse.jdt.internal.compiler.util.Util.getFileByteContent(f);

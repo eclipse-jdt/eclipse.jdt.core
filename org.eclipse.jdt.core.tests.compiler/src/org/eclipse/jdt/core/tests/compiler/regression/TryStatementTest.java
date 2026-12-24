@@ -4695,6 +4695,98 @@ public void testIssue4126() {
 		"Done");
 }
 
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4126
+// ECJ generates invalid bytecode with VerifyError for nested try-finally blocks
+public void testIssue4126_optimize_unused_local() {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+	runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+			    public static void main(String[] args) {
+			        int index = 0;
+			        while (index > 0) {
+			            try {
+			                try {
+			                    int result = 42;
+			                    return;
+			                } finally {
+			                    try {
+			                        int result = 42;
+			                        return;
+			                    } finally {
+			                        System.out.println(42);
+			                    }
+			                }
+			            } catch (Exception e) {
+			                System.out.println("Caught Exception");
+			            }
+			        }
+			        System.out.println("Done");
+			    }
+			}
+			""",
+		},
+		"Done",
+		options);
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4126
+// ECJ generates invalid bytecode with VerifyError for nested try-finally blocks
+public void testIssue4126_shorter_preserve_unused_local() {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.PRESERVE);
+	runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+		        public static void main(String[] args) {
+	                for (int k = 0; k < 2; k++) {
+	                        try {
+	                                continue;
+	                        } finally {
+	                                continue;
+	                        }
+	                }
+	                System.out.println("ok");
+		        }
+			}
+			""",
+		},
+		"ok",
+		options);
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4126
+// ECJ generates invalid bytecode with VerifyError for nested try-finally blocks
+public void testIssue4126_shorter_optimize_unused_local() {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+	runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+		        public static void main(String[] args) {
+	                for (int k = 0; k < 2; k++) {
+	                        try {
+	                                continue;
+	                        } finally {
+	                                continue;
+	                        }
+	                }
+	                System.out.println("ok");
+		        }
+			}
+			""",
+		},
+		"ok",
+		options);
+}
+
 // https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5927
 // VerifyError for a String switch expression with a catch that continues since #5878
 public void testIssue5927() {
@@ -4731,6 +4823,72 @@ public void testIssue5927() {
 			""",
 		},
 		"false");
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5968
+// Regressions from #5951: a crash with -preserveAllLocals
+public void testIssue5968() throws Exception {
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.PRESERVE);
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+				static int m() {
+					int v = 7;
+					for (int i = 0; ; i--) {
+						try {
+							break;
+						} catch (Exception e) {
+						} finally {
+							v++;
+						}
+					}
+					return v;
+				}
+
+				public static void main(String[] args) {
+					System.out.println(m());
+				}
+			}
+			""",
+		},
+		"8",
+		customOptions);
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5968
+// Regressions from #5951: a crash with -preserveAllLocals
+public void testIssue5968_optimize_unused_local() throws Exception {
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+				static int m() {
+					int v = 7;
+					for (int i = 0; ; i--) {
+						try {
+							break;
+						} catch (Exception e) {
+						} finally {
+							v++;
+						}
+					}
+					return v;
+				}
+
+				public static void main(String[] args) {
+					System.out.println(m());
+				}
+			}
+			""",
+		},
+		"8",
+		customOptions);
 }
 
 public static Class testClass() {

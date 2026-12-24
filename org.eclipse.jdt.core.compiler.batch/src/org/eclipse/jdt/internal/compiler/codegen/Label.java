@@ -26,6 +26,7 @@ public Label() {
 
 public Label(CodeStream codeStream) {
 	this.codeStream = codeStream;
+	this.codeStream.hasFrames = true;
 }
 
 /*

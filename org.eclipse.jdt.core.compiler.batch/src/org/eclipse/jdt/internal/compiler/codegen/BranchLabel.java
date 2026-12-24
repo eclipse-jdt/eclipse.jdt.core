@@ -31,6 +31,8 @@ public class BranchLabel extends Label {
 	protected int targetStackDepth = -1;
 	public final static int WIDE = 1;
 	public final static int VALIDATE = 2;
+	public static final int VOLATILE = 4;  // Some labels may never actually be "placed". Such should not assume delegateship
+	public static final int ANCHORED = 8;  // Label must NOT be moved/merged: used to ensure backward branch targets stay fixed and don't evaporate due to optimizations
 	private OperandStack operandStack;
 
 
@@ -45,6 +47,11 @@ public BranchLabel(CodeStream codeStream) {
 	super(codeStream);
 	if (this.codeStream.classFile.referenceBinding.scope.compilerOptions().validateOperandStack)
 		this.tagBits |= VALIDATE;
+}
+
+public BranchLabel(CodeStream codeStream, int tagBits) {
+	this(codeStream);
+	this.tagBits |= tagBits;
 }
 
 /**
@@ -145,6 +152,18 @@ private boolean compatibleOperandStacks(OperandStack stackNow, OperandStack stac
 		depth += TypeIds.getCategory(tn.id);
 	}
 	return stackNow instanceof NullStack || depth == this.targetStackDepth;
+}
+
+public void tagAsVolatile() {
+	this.tagBits |= VOLATILE;
+}
+
+public boolean isVolatile() {
+	return (this.tagBits & VOLATILE) != 0;
+}
+
+public boolean isAnchored() {
+	return (this.tagBits & ANCHORED) != 0;
 }
 
 protected void trackStackDepth(boolean branch) {
@@ -259,17 +278,12 @@ public boolean isStandardLabel(){
 */
 @Override
 public void place() { // Currently lacking wide support.
-//	if ((this.tagBits & USED) == 0 && this.forwardReferenceCount == 0) {
-//		return;
-//	}
-
-	//TODO how can position be set already ? cannot place more than once
 	if (this.position == Label.POS_NOT_SET) {
 		this.position = this.codeStream.position;
 		this.codeStream.addLabel(this);
 		int oldPosition = this.position;
 		boolean isOptimizedBranch = false;
-		if (this.forwardReferenceCount != 0) {
+		while (this.forwardReferenceCount > 0) {
 			isOptimizedBranch = (this.forwardReferences[this.forwardReferenceCount - 1] + 2 == this.position) && (this.codeStream.bCodeStream[this.codeStream.classFileOffset - 3] == Opcodes.OPC_goto);
 			if (isOptimizedBranch) {
 				if (this.codeStream.lastAbruptCompletion == this.position) {
@@ -281,7 +295,6 @@ public void place() { // Currently lacking wide support.
 				if (this.codeStream.lastEntryPC == oldPosition) {
 					this.codeStream.lastEntryPC = this.position;
 				}
-				// end of new code
 
 				LocalVariableBinding locals[] = this.codeStream.locals;
 				for (LocalVariableBinding local : locals) {
@@ -301,16 +314,17 @@ public void place() { // Currently lacking wide support.
 					// we need to remove all entries that is beyond this.position inside the pcToSourcerMap table
 					this.codeStream.removeUnusedPcToSourceMapEntries();
 				}
+				// For all labels placed at that position we check if we need to rewrite the jump
+				// offset. It is the case each time a label had a forward reference to the current position.
+				// Like we change the current position, we have to change the jump offset. See 1F4IRD9 for more details.
+				this.codeStream.optimizeBranch(oldPosition, this);
+				oldPosition = this.position;
+			} else {
+				break;
 			}
 		}
 		for (int i = 0; i < this.forwardReferenceCount; i++) {
 			this.codeStream.writePosition(this, this.forwardReferences[i]);
-		}
-		// For all labels placed at that position we check if we need to rewrite the jump
-		// offset. It is the case each time a label had a forward reference to the current position.
-		// Like we change the current position, we have to change the jump offset. See 1F4IRD9 for more details.
-		if (isOptimizedBranch) {
-			this.codeStream.optimizeBranch(oldPosition, this);
 		}
 	}
 	trackStackDepth(false);

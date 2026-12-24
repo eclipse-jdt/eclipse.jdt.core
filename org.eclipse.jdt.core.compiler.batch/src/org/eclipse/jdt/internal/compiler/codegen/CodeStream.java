@@ -98,6 +98,8 @@ public class CodeStream {
 	public int position; // So when first set can be incremented
 	public boolean preserveUnusedLocals;
 
+	boolean hasFrames = false; // should stack map be generated ??
+
 	public int stackDepth; // Use Ints to keep from using extra bc when adding
 
 	public int stackMax; // Use Ints to keep from using extra bc when adding
@@ -4162,6 +4164,7 @@ public void init(ClassFile targetClassFile) {
 	this.operandStack = null;
 	this.backEdges = null;
 	this.isUnderConstruction = false;
+	this.hasFrames = false;
 
 	this.patternAccessorMap.clear();
 	this.accessorExceptionTrapScopes.clear();
@@ -4219,13 +4222,17 @@ public Map<Integer, Stack<Operand>> getBackwardBranches() {
  * Some placed labels might be branching to a goto bytecode which we can optimize better.
  */
 public boolean inlineForwardReferencesFromLabelsTargeting(BranchLabel targetLabel, int gotoLocation) {
-	if (targetLabel.delegate != null) return false; // already inlined
+	if (targetLabel.delegate != null || targetLabel.isVolatile()) return false; // already inlined or cannot assume delegation
 	int chaining = L_UNKNOWN;
 	for (int i = this.countLabels - 1; i >= 0; i--) {
 		BranchLabel currentLabel = this.labels[i];
 		if (currentLabel.position != gotoLocation) break;
 		if (currentLabel == targetLabel) {
 			chaining |= L_CANNOT_OPTIMIZE; // recursive
+			continue;
+		}
+		if (currentLabel.isAnchored()) {
+			chaining |= L_CANNOT_OPTIMIZE; // backward branch target needed for stack map computation.
 			continue;
 		}
 		if (currentLabel.isStandardLabel()) {
@@ -7470,6 +7477,11 @@ public void handleRecordAccessorExceptions(BlockScope scope) {
 	invokeJavaLangMatchExceptionConstructor(); // [MatchException]
 	athrow();
 }
+
+public boolean hasFrames() {
+	return this.hasFrames;
+}
+
 void debugStackDepth(int stackDepth1) throws IllegalArgumentException{
 	if (stackDepth1 < 0)
 		throw new IllegalArgumentException();
