@@ -298,6 +298,7 @@ void remove(String documentName) {
 	this.docsToReferences.put(documentName, null);
 }
 boolean shouldMerge() {
-	return this.docsToReferences.elementSize >= this.NUM_CHANGES;
+	// a document indexed again counts each time, since its old entries are kept until the index is merged
+	return Math.max(this.docsToReferences.elementSize, this.documentCount) >= this.NUM_CHANGES;
 }
 }
