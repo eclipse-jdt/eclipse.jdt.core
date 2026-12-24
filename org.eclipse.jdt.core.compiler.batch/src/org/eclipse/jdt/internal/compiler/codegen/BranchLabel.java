@@ -32,6 +32,7 @@ public class BranchLabel extends Label {
 	public final static int WIDE = 1;
 	public final static int VALIDATE = 2;
 	public static final int VOLATILE = 4;  // Some labels may never actually be "placed". Such should not assume delegateship
+	public static final int ANCHORED = 8;  // Label must NOT be moved/merged: used to ensure backward branch targets stay fixed and don't evaporate due to optimizations
 	private OperandStack operandStack;
 
 
@@ -46,6 +47,11 @@ public BranchLabel(CodeStream codeStream) {
 	super(codeStream);
 	if (this.codeStream.classFile.referenceBinding.scope.compilerOptions().validateOperandStack)
 		this.tagBits |= VALIDATE;
+}
+
+public BranchLabel(CodeStream codeStream, int tagBits) {
+	this(codeStream);
+	this.tagBits |= tagBits;
 }
 
 /**
@@ -154,6 +160,10 @@ public void tagAsVolatile() {
 
 public boolean isVolatile() {
 	return (this.tagBits & VOLATILE) != 0;
+}
+
+public boolean isAnchored() {
+	return (this.tagBits & ANCHORED) != 0;
 }
 
 protected void trackStackDepth(boolean branch) {

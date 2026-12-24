@@ -10016,4 +10016,80 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				},
 				"ps");
 	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/pull/5978#issuecomment-8014978562
+	public void testIssue5978_issuecomment_8014978562() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+
+						static boolean m(String s, boolean b) {
+							return switch (s) {
+								case "a" -> false;
+								case "b" -> {
+									while (true) {
+										try {
+											break;
+										} catch (RuntimeException e) {
+										}
+										System.out.println();
+									}
+									yield false;
+								}
+								default -> b;
+							};
+						}
+
+					    public static void main(String[] args) {
+							System.out.println(m("a", true));
+							System.out.println(m("b", true));
+							System.out.println(m("c", true));
+					    }
+					}
+					"""
+				},
+				"false\n" +
+				"false\n" +
+				"true");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/pull/5978#issuecomment-8014978562
+	public void testIssue5978_issuecomment_8014978562_for() {
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+
+						static boolean m(String s, boolean b) {
+							return switch (s) {
+								case "a" -> false;
+								case "b" -> {
+									for (;;) {
+										try {
+											break;
+										} catch (RuntimeException e) {
+										}
+										System.out.println();
+									}
+									yield false;
+								}
+								default -> b;
+							};
+						}
+
+					    public static void main(String[] args) {
+							System.out.println(m("a", true));
+							System.out.println(m("b", true));
+							System.out.println(m("c", true));
+					    }
+					}
+					"""
+				},
+				"false\n" +
+				"false\n" +
+				"true");
+	}
 }

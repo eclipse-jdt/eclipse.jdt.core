@@ -4231,6 +4231,10 @@ public boolean inlineForwardReferencesFromLabelsTargeting(BranchLabel targetLabe
 			chaining |= L_CANNOT_OPTIMIZE; // recursive
 			continue;
 		}
+		if (currentLabel.isAnchored()) {
+			chaining |= L_CANNOT_OPTIMIZE; // backward branch target needed for stack map computation.
+			continue;
+		}
 		if (currentLabel.isStandardLabel()) {
 			if (currentLabel.delegate != null) continue; // ignore since already inlined
 			targetLabel.becomeDelegateFor(currentLabel);

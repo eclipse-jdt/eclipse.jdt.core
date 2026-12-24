@@ -229,7 +229,7 @@ public class WhileStatement extends Statement {
 			}
 		}
 		// generate the action
-		BranchLabel actionLabel = new BranchLabel(codeStream);
+		BranchLabel actionLabel = new BranchLabel(codeStream, (this.continueLabel == null || conditionInjectsBindings) ? 0 : BranchLabel.ANCHORED /* backward branch */);
 		if (this.action != null) {
 			// Required to fix 1PR0XVS: LFRE:WINNT - Compiler: variable table for method appears incorrect
 			if (this.condIfTrueInitStateIndex != -1) {

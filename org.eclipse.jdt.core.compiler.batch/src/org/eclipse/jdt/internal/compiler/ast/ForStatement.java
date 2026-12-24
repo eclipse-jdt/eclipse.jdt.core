@@ -280,7 +280,7 @@ public class ForStatement extends Statement {
 		}
 
 		// label management
-		BranchLabel actionLabel = new BranchLabel(codeStream);
+		BranchLabel actionLabel = new BranchLabel(codeStream, (this.continueLabel == null || conditionInjectsBindings) ? 0 : BranchLabel.ANCHORED);
 		BranchLabel conditionLabel = new BranchLabel(codeStream);
 		this.breakLabel.initialize(codeStream);
 		if (this.continueLabel == null || conditionInjectsBindings) {
