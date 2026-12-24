@@ -7,7 +7,7 @@
  * https://www.eclipse.org/legal/epl-2.0/
  *
  * SPDX-License-Identifier: EPL-2.0
- * 
+ *
  * This is an implementation of an early-draft specification developed under the Java
  * Community Process (JCP) and is made available for testing and evaluation purposes
  * only. The code is not compatible with any specification of the JCP.
@@ -279,6 +279,14 @@ public abstract class ConverterTestSetup extends AbstractASTTests {
 				JavaCore.setClasspathVariables(
 						new String[] {"CONVERTER_JCL_28_LIB", "CONVERTER_JCL_28_SRC", "CONVERTER_JCL_28_SRCROOT"},
 						new IPath[] {getConverterJCLPath("28"), getConverterJCLSourcePath("28"), getConverterJCLRootSourcePath()},
+						null);
+			}
+		}  else if ("29".equals(compliance)) {
+			if (JavaCore.getClasspathVariable("CONVERTER_JCL_29_LIB") == null) {
+				setupExternalJCL("jclMin29");
+				JavaCore.setClasspathVariables(
+						new String[] {"CONVERTER_JCL_29_LIB", "CONVERTER_JCL_29_SRC", "CONVERTER_JCL_29_SRCROOT"},
+						new IPath[] {getConverterJCLPath("29"), getConverterJCLSourcePath("29"), getConverterJCLRootSourcePath()},
 						null);
 			}
 		}
