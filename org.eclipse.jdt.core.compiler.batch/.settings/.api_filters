@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <component id="org.eclipse.jdt.core.compiler.batch" version="2">
     <resource path="META-INF/MANIFEST.MF">
-        <filter comment="Java 28" id="931135546">
+        <filter comment="BETA_JAVA29 update" id="931135546">
             <message_arguments>
                 <message_argument value="3.47.150"/>
                 <message_argument value="3.47.0"/>
@@ -9,7 +9,7 @@
         </filter>
     </resource>
     <resource path="src/org/eclipse/jdt/core/compiler/CategorizedProblem.java" type="org.eclipse.jdt.core.compiler.CategorizedProblem">
-        <filter id="576725006">
+        <filter comment="BETA_JAVA29 fixing api warning errors - nothing changed for BETA_JAVA29 specifically" id="576725006">
             <message_arguments>
                 <message_argument value="IProblem"/>
                 <message_argument value="CategorizedProblem"/>

@@ -274,6 +274,10 @@ public abstract class AbstractJavaModelTests extends SuiteOfTestCases {
 	 */
 	protected static final int AST_INTERNAL_JLS28 = AST.JLS28;
 	/**
+	 * Internal synonym for constant AST.JSL29
+	 */
+	protected static final int AST_INTERNAL_JLS29 = AST.JLS29;
+	/**
 	 * Internal synonym for the latest AST level.
 	 */
 	protected static final int AST_INTERNAL_LATEST = AST.getJLSLatest();
@@ -3512,7 +3516,10 @@ public abstract class AbstractJavaModelTests extends SuiteOfTestCases {
 				newJclSrcString = "JCL18_FULL_SRC";
 			}
 		} else {
-			if (compliance.equals("28")) {
+			if (compliance.equals("29")) {
+				newJclLibString = "JCL_29_LIB";
+				newJclSrcString = "JCL_29_SRC";
+			} else if (compliance.equals("28")) {
 				newJclLibString = "JCL_28_LIB";
 				newJclSrcString = "JCL_28_SRC";
 			} else if (compliance.equals("27")) {
@@ -3769,6 +3776,19 @@ public abstract class AbstractJavaModelTests extends SuiteOfTestCases {
 				JavaCore.setClasspathVariables(
 					new String[] {"JCL_28_LIB", "JCL_28_SRC", "JCL_SRCROOT"},
 					new IPath[] {getExternalJCLPath("28"), getExternalJCLSourcePath("28"), getExternalJCLRootSourcePath()},
+					null);
+			}
+		} else if ("29".equals(compliance)) {
+			if (JavaCore.getClasspathVariable("JCL_29_LIB") == null
+					|| JavaCore.getClasspathVariable("CONVERTER_JCL_29_LIB") == null) {
+				setupExternalJCL("jclMin29");
+				IPath lib = getExternalJCLPath("29");
+				IPath src = getExternalJCLSourcePath("29");
+				JavaCore.setClasspathVariables(
+					new String[] {"JCL_29_LIB", "JCL_29_SRC", "JCL_SRCROOT",
+							"CONVERTER_JCL_29_LIB", "CONVERTER_JCL_29_SRC", "CONVERTER_JCL_29_SRCROOT"},
+					new IPath[] {lib, src, getExternalJCLRootSourcePath(),
+							lib, src, new Path("")},
 					null);
 			}
 		} else {

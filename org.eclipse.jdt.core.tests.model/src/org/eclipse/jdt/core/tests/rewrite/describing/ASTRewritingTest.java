@@ -319,6 +319,14 @@ public class ASTRewritingTest extends AbstractJavaModelTests {
 			this.project1.setOption(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_28);
 			this.project1.setOption(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, JavaCore.VERSION_28);
 		}
+		setUpProjectAbove29();
+	}
+	protected void setUpProjectAbove29() throws Exception {
+		if (this.apiLevel == AST_INTERNAL_JLS29) {
+			this.project1.setOption(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_29);
+			this.project1.setOption(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_29);
+			this.project1.setOption(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, JavaCore.VERSION_29);
+		}
 	}
 
 	protected IJavaProject createProject(String projectName, String complianceVersion) throws CoreException {

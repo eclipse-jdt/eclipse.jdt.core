@@ -29,14 +29,14 @@ public class ValueTypeElementTests extends TestCase {
 
 	public void testValueType() throws IOException {
 		JavaCompiler compiler = BatchTestUtils.getEclipseCompiler();
-		internalTestWithBinary(compiler, MODULE_PROC, "28", "testValueType", null, true);
+		internalTestWithBinary(compiler, MODULE_PROC, "29", "testValueType", null, true);
 	}
 	public void testValueTypeJavac() throws IOException {
 		JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
-		internalTestWithBinary(compiler, MODULE_PROC, "28", "testValueType", null, true);
+		internalTestWithBinary(compiler, MODULE_PROC, "29", "testValueType", null, true);
 	}
 	protected void internalTestWithBinary(JavaCompiler compiler, String processor, String compliance, String testMethod, String testClass, boolean processBinariesAgain) throws IOException {
-		if (!canRunJava28()) {
+		if (!canRunJava29()) {
 			return;
 		}
 		System.clearProperty(processor);
@@ -62,9 +62,9 @@ public class ValueTypeElementTests extends TestCase {
 		BatchTestUtils.compileTreeAndProcessBinaries(compiler, options, processor, targetFolder, null);
 		assertEquals("succeeded", System.getProperty(processor));
 	}
-	public boolean canRunJava28() {
+	public boolean canRunJava29() {
 		try {
-			SourceVersion.valueOf("RELEASE_28");
+			SourceVersion.valueOf("RELEASE_29");
 		} catch(IllegalArgumentException iae) {
 			return false;
 		}

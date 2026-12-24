@@ -39,21 +39,21 @@ public class EarlyConstructionContextTests28 extends AbstractRegressionTestCommo
 	}
 
 	public static Test suite() {
-		return buildMinimalComplianceTestSuite(testClass(), F_28);
+		return buildMinimalComplianceTestSuite(testClass(), F_29);
 	}
 
 	public EarlyConstructionContextTests28(String testName) {
 		super(testName);
 	}
 
-	private static final JavacTestOptions JAVAC_OPTIONS = new JavacTestOptions("--enable-preview -source 28");
+	private static final JavacTestOptions JAVAC_OPTIONS = new JavacTestOptions("--enable-preview -source 29");
 	private static final String[] VMARGS = new String[] {"--enable-preview"};
 
 	protected Map<String, String> getCompilerOptions(boolean preview) {
 		Map<String, String> defaultOptions = super.getCompilerOptions();
-		defaultOptions.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_28);
-		defaultOptions.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_28);
-		defaultOptions.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_28);
+		defaultOptions.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_29);
+		defaultOptions.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_29);
+		defaultOptions.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_29);
 		defaultOptions.put(CompilerOptions.OPTION_EnablePreviews, preview ? CompilerOptions.ENABLED : CompilerOptions.DISABLED);
 		defaultOptions.put(CompilerOptions.OPTION_ReportPreviewFeatures, CompilerOptions.WARNING);
 		return defaultOptions;

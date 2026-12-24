@@ -4780,7 +4780,7 @@ private static IMethod findMethod(IJavaProject project, String typeFqn, String m
 public void testFieldReferenceInEarlyConstructionContext() throws CoreException {
 	try {
 		IJavaProject project = createJavaProject(
-			"P5433", new String[] {"src"}, new String[] {"JCL18_LIB"}, "bin", "28");
+			"P5433", new String[] {"src"}, new String[] {"JCL18_LIB"}, "bin", "29");
 		project.setOption(JavaCore.COMPILER_PB_ENABLE_PREVIEW_FEATURES, JavaCore.ENABLED);
 		createFile("/P5433/src/X.java",
 			"""
@@ -4811,17 +4811,17 @@ public void testFieldReferenceInEarlyConstructionContext() throws CoreException 
 }
 public void testUnqualifiedEarlyFieldReferenceSearch() throws CoreException, IOException {
 	try {
-		setUpJCLClasspathVariables("28", false);
+		setUpJCLClasspathVariables("29", false);
 
 		IJavaProject project = createJavaProject(
 			"P5433Search",
 			new String[] {"src"},
-			new String[] {"CONVERTER_JCL_28_LIB"},
+			new String[] {"CONVERTER_JCL_29_LIB"},
 			"bin",
-			"28");
-		project.setOption(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_28);
-		project.setOption(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_28);
-		project.setOption(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, JavaCore.VERSION_28);
+			"29");
+		project.setOption(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_29);
+		project.setOption(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_29);
+		project.setOption(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, JavaCore.VERSION_29);
 		project.setOption(JavaCore.COMPILER_PB_ENABLE_PREVIEW_FEATURES, JavaCore.ENABLED);
 		project.setOption(JavaCore.COMPILER_PB_REPORT_PREVIEW_FEATURES, JavaCore.IGNORE);
 
@@ -4858,17 +4858,17 @@ public void testUnqualifiedEarlyFieldReferenceSearch() throws CoreException, IOE
 }
 public void testSearchDeclarationsOfAccessedFieldsWithEarlyReadProxy() throws CoreException, IOException {
 	try {
-		setUpJCLClasspathVariables("28", false);
+		setUpJCLClasspathVariables("29", false);
 
 		IJavaProject project = createJavaProject(
 			"P5433AccessedFields",
 			new String[] {"src"},
-			new String[] {"CONVERTER_JCL_28_LIB"},
+			new String[] {"CONVERTER_JCL_29_LIB"},
 			"bin",
-			"28");
-		project.setOption(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_28);
-		project.setOption(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_28);
-		project.setOption(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, JavaCore.VERSION_28);
+			"29");
+		project.setOption(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_29);
+		project.setOption(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_29);
+		project.setOption(JavaCore.COMPILER_CODEGEN_TARGET_PLATFORM, JavaCore.VERSION_29);
 		project.setOption(JavaCore.COMPILER_PB_ENABLE_PREVIEW_FEATURES, JavaCore.ENABLED);
 		project.setOption(JavaCore.COMPILER_PB_REPORT_PREVIEW_FEATURES, JavaCore.IGNORE);
 

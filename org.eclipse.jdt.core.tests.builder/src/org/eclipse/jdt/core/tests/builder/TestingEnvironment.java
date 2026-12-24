@@ -302,6 +302,9 @@ public void addClassFolder(IPath projectPath, IPath classFolderPath, boolean isE
 		} else if ("28".equals(compliance)) {
 			requiredComplianceFlag = ClassFileConstants.JDK28;
 			compilerVersion = CompilerOptions.VERSION_28;
+		} else if ("29".equals(compliance)) {
+			requiredComplianceFlag = ClassFileConstants.JDK29;
+			compilerVersion = CompilerOptions.VERSION_29;
 		} else {
 			throw new UnsupportedOperationException("Test framework doesn't support compliance level: " + compliance);
 		}

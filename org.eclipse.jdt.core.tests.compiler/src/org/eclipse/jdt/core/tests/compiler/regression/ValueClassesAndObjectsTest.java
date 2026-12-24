@@ -36,22 +36,22 @@ public class ValueClassesAndObjectsTest extends AbstractRegressionTestCommon {
 	}
 
 	public static Test suite() {
-		return buildMinimalComplianceTestSuite(testClass(), F_28);
+		return buildMinimalComplianceTestSuite(testClass(), F_29);
 	}
 
 	public ValueClassesAndObjectsTest(String testName) {
 		super(testName);
 	}
 
-	private static final JavacTestOptions JAVAC_OPTIONS = new JavacTestOptions("--enable-preview -source 28");
+	private static final JavacTestOptions JAVAC_OPTIONS = new JavacTestOptions("--enable-preview -source 29");
 	private static final String[] VMARGS = new String[] {"--enable-preview"};
 
 	// Enables the tests to run individually
 	protected Map<String, String> getCompilerOptions(boolean preview) {
 		Map<String, String> defaultOptions = super.getCompilerOptions();
-		defaultOptions.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_28);
-		defaultOptions.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_28);
-		defaultOptions.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_28);
+		defaultOptions.put(CompilerOptions.OPTION_Compliance, CompilerOptions.VERSION_29);
+		defaultOptions.put(CompilerOptions.OPTION_Source, CompilerOptions.VERSION_29);
+		defaultOptions.put(CompilerOptions.OPTION_TargetPlatform, CompilerOptions.VERSION_29);
 		defaultOptions.put(CompilerOptions.OPTION_EnablePreviews, preview ? CompilerOptions.ENABLED : CompilerOptions.DISABLED);
 		defaultOptions.put(CompilerOptions.OPTION_ReportPreviewFeatures, CompilerOptions.WARNING);
 		return defaultOptions;
@@ -85,7 +85,7 @@ public class ValueClassesAndObjectsTest extends AbstractRegressionTestCommon {
 		runner.testFiles = testFiles;
 		runner.expectedCompilerLog = expectedCompilerLog;
 		runner.customOptions = customOptions;
-		runner.javacTestOptions = JavacTestOptions.forReleaseWithPreview("28");
+		runner.javacTestOptions = JavacTestOptions.forReleaseWithPreview("29");
 		runner.vmArguments = VMARGS;
 		runner.runWarningTest();
 	}
@@ -113,7 +113,7 @@ public class ValueClassesAndObjectsTest extends AbstractRegressionTestCommon {
 			"1. ERROR in X.java (at line 6)\n" +
 			"	class value {}\n" +
 			"	      ^^^^^\n" +
-			"\'value\' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 28\n" +
+			"\'value\' is not a valid type name; it is a restricted identifier and not allowed as a type identifier in Java 29\n" +
 			"----------\n");
 	}
 
@@ -219,7 +219,7 @@ public class ValueClassesAndObjectsTest extends AbstractRegressionTestCommon {
 			"true\n" +
 			"false\n" +
 			"true",
- 			getCompilerOptions(false), new String[] {}, new JavacTestOptions("-source 28"));
+ 			getCompilerOptions(false), new String[] {}, new JavacTestOptions("-source 29"));
  	}
 
     // Same snippet as above but with preview turned off for compiler and turned on for runtime
@@ -265,7 +265,7 @@ public class ValueClassesAndObjectsTest extends AbstractRegressionTestCommon {
 			"true\n" +
 			"false\n" +
 			"true",
-			getCompilerOptions(false), VMARGS, new JavacTestOptions("-source 28"));
+			getCompilerOptions(false), VMARGS, new JavacTestOptions("-source 29"));
  	}
     // Same snippet as above but with preview turned on for compiler and turned off for runtime
     public void testValueness_with_compiler_preview_without_runtime_preview() {
@@ -306,7 +306,7 @@ public class ValueClassesAndObjectsTest extends AbstractRegressionTestCommon {
 //		runner.vmArguments = VMARGS; not passing --enable-preview to java
 		runner.expectedErrorString =
 				"""
-				java.lang.UnsupportedClassVersionError: Preview features are not enabled for X (class file version 72.65535). Try running with '--enable-preview'
+				java.lang.UnsupportedClassVersionError: Preview features are not enabled for X (class file version 73.65535). Try running with '--enable-preview'
 				""";
 		runner.runConformTest();
 	}
@@ -592,7 +592,7 @@ public class ValueClassesAndObjectsTest extends AbstractRegressionTestCommon {
            },
            "Ok!");
        String expectedOutput =
-               "// Compiled from X.java (version 28 : 72.65535, no super bit)\n" + // why is preview flag missing ??
+               "// Compiled from X.java (version 29 : 73.65535, no super bit)\n" + // why is preview flag missing ??
                "public final class X {\n" +
                "  Constant pool:\n";
        verifyClassFile(expectedOutput, "X.class", ClassFileBytesDisassembler.SYSTEM);
@@ -2741,10 +2741,10 @@ public class ValueClassesAndObjectsTest extends AbstractRegressionTestCommon {
 			"""
 		}, "OK");
 		// X uses preview features => preview class file => ACC_IDENTITY set for identity class A
-		verifyClassFile("// Compiled from X.java (version 28 : 72.65535", "X.class", ClassFileBytesDisassembler.SYSTEM);
+		verifyClassFile("// Compiled from X.java (version 29 : 73.65535", "X.class", ClassFileBytesDisassembler.SYSTEM);
 		verifyClassFile("A, accessflags: 40 static]", "X.class", ClassFileBytesDisassembler.SYSTEM);
 		// Y uses no preview features => regular class file => no ACC_IDENTITY in inner_class_access_flags
-		verifyClassFile("// Compiled from Y.java (version 28 : 72.0", "Y.class", ClassFileBytesDisassembler.SYSTEM);
+		verifyClassFile("// Compiled from Y.java (version 29 : 73.0", "Y.class", ClassFileBytesDisassembler.SYSTEM);
 		verifyClassFile("B, accessflags: 8 static]", "Y.class", ClassFileBytesDisassembler.SYSTEM);
 	}
 
