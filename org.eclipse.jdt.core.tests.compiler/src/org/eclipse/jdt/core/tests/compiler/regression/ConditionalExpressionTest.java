@@ -736,4 +736,80 @@ public class ConditionalExpressionTest extends AbstractRegressionTest {
 				},
 				"OK");
 	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5967
+	// Regression: VerifyError for o instanceof String s ? false : !(f() & false) as a condition
+	public void testIssue5967() {
+		if (this.complianceLevel < ClassFileConstants.JDK16)
+			return;
+		this.runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+							static boolean f() {
+								System.out.println("f");
+								return true;
+							}
+
+							static String m(Object o) {
+								if (o instanceof String s ? false : !(f() & false)) {
+									return "then";
+								}
+								return "else";
+							}
+
+							static String m2(Object o) {
+								if (o instanceof String s ? false : (f() | true)) {
+									return "then";
+								}
+								return "else";
+							}
+
+							public static void main(String[] args) {
+								System.out.println(m(1));
+								System.out.println(m2(1));
+							}
+						}
+						"""
+				},
+				"f\n" +
+				"then\n" +
+				"f\n" +
+				"then");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5938
+	// Sometimes ECJ evaluates conditional expressions involving boolean constants incorrectly
+	public void testIssue5938() {
+		if (this.complianceLevel < ClassFileConstants.JDK16)
+			return;
+		this.runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+							static boolean g() {
+								System.out.println("g");
+								return true;
+							}
+
+							static String m(boolean c) {
+								return (c ? false : false & g()) ? "x" : "y";
+							}
+
+							static String m2(boolean c) {
+								return (c ? false : g() & false) ? "x" : "y";
+							}
+
+							public static void main(String[] args) {
+								System.out.println(m(true));
+								System.out.println(m2(true));
+							}
+						}
+						"""
+				},
+				"y\n" +
+				"y");
+	}
 }
