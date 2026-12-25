@@ -27,6 +27,11 @@ import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
  * A source element parser that avoids creating unnecessary nodes.
  */
 public class IndexingParser extends SourceElementParser {
+	@Override
+	protected boolean recoverInvalidEscapeForSearch() {
+		return true;
+	}
+
 	SingleNameReference singleNameReference = new SingleNameReference(CharOperation.NO_CHAR, 0);
 	QualifiedNameReference qualifiedNameReference = new QualifiedNameReference(CharOperation.NO_CHAR_CHAR, new long[0], 0, 0);
 	ImportReference importReference = new ImportReference(CharOperation.NO_CHAR_CHAR, new long[1], false, 0);
