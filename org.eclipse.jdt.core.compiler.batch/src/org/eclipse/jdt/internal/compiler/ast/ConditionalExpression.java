@@ -572,8 +572,9 @@ public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext,
 			this.valueIfTrue.computeConversion(scope, valueIfTrueType, this.originalValueIfTrueType);
 			this.valueIfFalse.computeConversion(scope, valueIfFalseType, this.originalValueIfFalseType);
 			if (TypeBinding.equalsEquals(valueIfTrueType, TypeBinding.BOOLEAN)) {
-				this.optimizedIfTrueConstant = this.valueIfTrue.optimizedBooleanConstant();
-				this.optimizedIfFalseConstant = this.valueIfFalse.optimizedBooleanConstant();
+				// Forego attempts at optimization - this creates various correctness issues.
+				this.optimizedIfTrueConstant = this.valueIfTrue.constant; // not .optimizedBooleanConstant();
+				this.optimizedIfFalseConstant = this.valueIfFalse.constant; // not .optimizedBooleanConstant();
 				if (this.optimizedIfTrueConstant != Constant.NotAConstant
 						&& this.optimizedIfFalseConstant != Constant.NotAConstant
 						&& this.optimizedIfTrueConstant.booleanValue() == this.optimizedIfFalseConstant.booleanValue()) {
