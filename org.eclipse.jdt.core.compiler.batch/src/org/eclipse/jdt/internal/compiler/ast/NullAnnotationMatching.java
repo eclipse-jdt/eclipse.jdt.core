@@ -781,7 +781,7 @@ public class NullAnnotationMatching {
 	public static TypeBinding strongerType(TypeBinding type1, TypeBinding type2, LookupEnvironment environment) {
 		return mergeTypeAnnotations(type1, type2, true, environment,
 				(bits1, bits2) -> {
-					if (bits1 == bits2)
+					if (bits1.longValue() == bits2.longValue())
 						return false;
 					if ((bits2 & TagBits.AnnotationNonNull) != 0)
 						return true;
@@ -796,7 +796,7 @@ public class NullAnnotationMatching {
 		for (int i = 0; i < newParameters.length; i++) {
 			newParameters[i] = mergeTypeAnnotations(parameters1[i], parameters2[i], true, environment,
 					(bits1, bits2) -> {
-						if (bits1 == bits2)
+						if (bits1.longValue() == bits2.longValue())
 							return false;
 						if (bits2 == TagBits.AnnotationNullable)
 							return true;
