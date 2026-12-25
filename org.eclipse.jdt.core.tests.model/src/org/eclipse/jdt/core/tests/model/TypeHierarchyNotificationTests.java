@@ -668,6 +668,308 @@ public void testChangeFocusModifier() throws CoreException {
 		deleteProjects(new String[] {"P1", "P2"});
 	}
 }
+/*
+ * Ensures that replacing a super interface in a working copy, reconciling, then doing an unrelated edit
+ * in the body of the same type (here adding a field), reconciling and saving reports a hierarchy change.
+ * (any further CHANGED delta on the type goes through ChangeCollector#hasSuperTypeChange(), which used to
+ * only compare the number of super interfaces, so the already collected change was dropped)
+ */
+public void testChangeSuperInterfaceThenEditBodyInWorkingCopy() throws CoreException {
+	ITypeHierarchy h = null;
+	ICompilationUnit workingCopy = null;
+	try {
+		createJavaProject("P");
+		createFolder("/P/p");
+		createFile("/P/p/B.java", "package p;\npublic class B {}");
+		createFile("/P/p/I1.java", "package p;\npublic interface I1 {}");
+		createFile("/P/p/I2.java", "package p;\npublic interface I2 {}");
+		createFile(
+			"/P/p/X.java",
+			"package p;\n" +
+			"public class X extends B implements I1 {\n" +
+			"}"
+		);
+		workingCopy = getCompilationUnit("/P/p/X.java");
+		workingCopy.becomeWorkingCopy(null/*no progress*/);
+		h = workingCopy.getType("X").newTypeHierarchy(null);
+		h.addTypeHierarchyChangedListener(this);
+
+		// the only super type change
+		workingCopy.getBuffer().setContents(
+			"package p;\n" +
+			"public class X extends B implements I2 {\n" +
+			"}"
+		);
+		workingCopy.reconcile(ICompilationUnit.NO_AST, false/*no pb detection*/, null/*no workingcopy owner*/, null/*no prgress*/);
+
+		// unrelated edit in the body of X
+		workingCopy.getBuffer().setContents(
+			"package p;\n" +
+			"public class X extends B implements I2 {\n" +
+			"  int field;\n" +
+			"}"
+		);
+		workingCopy.reconcile(ICompilationUnit.NO_AST, false/*no pb detection*/, null/*no workingcopy owner*/, null/*no prgress*/);
+		workingCopy.commitWorkingCopy(false/*don't force*/, null/*no progress*/);
+
+		assertOneChange(h);
+	} finally {
+		if (h != null)
+			h.removeTypeHierarchyChangedListener(this);
+		if (workingCopy != null)
+			workingCopy.discardWorkingCopy();
+		deleteProject("P");
+	}
+}
+/*
+ * Ensures that replacing a super interface (keeping the same number of super interfaces) of a class
+ * with an explicit superclass in a working copy that is reconciled several times reports a hierarchy change on save.
+ * (the second reconcile goes through ChangeCollector#hasSuperTypeChange(), which used to only
+ * compare the number of super interfaces, not their names, so the change was dropped)
+ */
+public void testChangeSuperInterfaceTwiceInWorkingCopy() throws CoreException {
+	assertSuperInterfaceChangeReported(
+		"public class X extends B implements I1",
+		"public class X extends B implements I2",
+		"public class X extends B implements I3");
+}
+/*
+ * Same as testChangeSuperInterfaceTwiceInWorkingCopy() but for an interface (which has no superclass).
+ */
+public void testChangeSuperInterfaceOfInterfaceTwiceInWorkingCopy() throws CoreException {
+	assertSuperInterfaceChangeReported(
+		"public interface X extends I1",
+		"public interface X extends I2",
+		"public interface X extends I3");
+}
+/*
+ * Same as testChangeSuperInterfaceTwiceInWorkingCopy() but for a class with an implicit superclass.
+ */
+public void testChangeSuperInterfaceOfImplicitObjectSubclassTwiceInWorkingCopy() throws CoreException {
+	assertSuperInterfaceChangeReported(
+		"public class X implements I1",
+		"public class X implements I2",
+		"public class X implements I3");
+}
+/*
+ * Creates p.B, p.I1, p.I2, p.I3 and p.X with the given original declaration, then in a primary working copy
+ * changes the declaration of X to the intermediate one, reconciles, changes it to the new one, reconciles and commits.
+ * Ensures that this reports exactly one hierarchy change.
+ */
+private void assertSuperInterfaceChangeReported(String originalDeclaration, String intermediateDeclaration, String newDeclaration) throws CoreException {
+	ITypeHierarchy h = null;
+	ICompilationUnit workingCopy = null;
+	try {
+		createJavaProject("P");
+		createFolder("/P/p");
+		createFile("/P/p/B.java", "package p;\npublic class B {}");
+		createFile("/P/p/I1.java", "package p;\npublic interface I1 {}");
+		createFile("/P/p/I2.java", "package p;\npublic interface I2 {}");
+		createFile("/P/p/I3.java", "package p;\npublic interface I3 {}");
+		createFile("/P/p/X.java", "package p;\n" + originalDeclaration + " {\n}");
+		workingCopy = getCompilationUnit("/P/p/X.java");
+		workingCopy.becomeWorkingCopy(null/*no progress*/);
+		h = workingCopy.getType("X").newTypeHierarchy(null);
+		h.addTypeHierarchyChangedListener(this);
+
+		workingCopy.getBuffer().setContents("package p;\n" + intermediateDeclaration + " {\n}");
+		workingCopy.reconcile(ICompilationUnit.NO_AST, false/*no pb detection*/, null/*no workingcopy owner*/, null/*no prgress*/);
+
+		workingCopy.getBuffer().setContents("package p;\n" + newDeclaration + " {\n}");
+		workingCopy.reconcile(ICompilationUnit.NO_AST, false/*no pb detection*/, null/*no workingcopy owner*/, null/*no prgress*/);
+		workingCopy.commitWorkingCopy(false/*don't force*/, null/*no progress*/);
+
+		assertOneChange(h);
+	} finally {
+		if (h != null)
+			h.removeTypeHierarchyChangedListener(this);
+		if (workingCopy != null)
+			workingCopy.discardWorkingCopy();
+		deleteProject("P");
+	}
+}
+/*
+ * Ensures that removing a type in a working copy, reconciling, adding it back with a different super interface,
+ * reconciling and saving reports a hierarchy change.
+ * (the REMOVED then ADDED case goes through ChangeCollector#hasSuperTypeChange(), which used to only
+ * compare the number of super interfaces, not their names, so the change was dropped)
+ */
+public void testRemoveAndAddTypeWithOtherSuperInterfaceInWorkingCopy() throws CoreException {
+	assertSuperInterfaceChangeReported(
+		"public class X extends B implements I1",
+		"public class Y", // X is removed
+		"public class X extends B implements I2"); // X is added back
+}
+/*
+ * Ensures that changing a super interface in a working copy and then changing it back to the original one
+ * (with several reconciles) doesn't report a hierarchy change on save.
+ */
+public void testChangeSuperInterfaceBackInWorkingCopy() throws CoreException {
+	ITypeHierarchy h = null;
+	ICompilationUnit workingCopy = null;
+	try {
+		createJavaProject("P");
+		createFolder("/P/p");
+		createFile("/P/p/I1.java", "package p;\npublic interface I1 {}");
+		createFile("/P/p/I2.java", "package p;\npublic interface I2 {}");
+		createFile(
+			"/P/p/X.java",
+			"package p;\n" +
+			"public class X implements I1 {\n" +
+			"}"
+		);
+		workingCopy = getCompilationUnit("/P/p/X.java");
+		workingCopy.becomeWorkingCopy(null/*no progress*/);
+		h = workingCopy.getType("X").newTypeHierarchy(null);
+		h.addTypeHierarchyChangedListener(this);
+
+		workingCopy.getBuffer().setContents(
+			"package p;\n" +
+			"public class X implements I2 {\n" +
+			"}"
+		);
+		workingCopy.reconcile(ICompilationUnit.NO_AST, false/*no pb detection*/, null/*no workingcopy owner*/, null/*no prgress*/);
+
+		workingCopy.getBuffer().setContents(
+			"package p;\n" +
+			"public class X implements I1 {\n" +
+			"}"
+		);
+		workingCopy.reconcile(ICompilationUnit.NO_AST, false/*no pb detection*/, null/*no workingcopy owner*/, null/*no prgress*/);
+		workingCopy.commitWorkingCopy(false/*don't force*/, null/*no progress*/);
+
+		assertTrue("Should receive no change", !this.changeReceived);
+	} finally {
+		if (h != null)
+			h.removeTypeHierarchyChangedListener(this);
+		if (workingCopy != null)
+			workingCopy.discardWorkingCopy();
+		deleteProject("P");
+	}
+}
+/*
+ * Ensures that changing the super types of a working copy and then changing them back to the original ones
+ * (with several reconciles) doesn't report a hierarchy change on save when the super types are written
+ * with qualified and/or parameterized names.
+ */
+public void testChangeQualifiedSuperTypesBackInWorkingCopy() throws CoreException {
+	ITypeHierarchy h = null;
+	ICompilationUnit workingCopy = null;
+	try {
+		createJavaProject("P");
+		createFolder("/P/p");
+		createFile("/P/p/B.java", "package p;\npublic class B {}");
+		createFile("/P/p/G.java", "package p;\npublic interface G<T> {}");
+		createFile("/P/p/I2.java", "package p;\npublic interface I2 {}");
+		String originalContents =
+			"package p;\n" +
+			"public class X extends p.B implements p.G<String> {\n" +
+			"}";
+		createFile("/P/p/X.java", originalContents);
+		workingCopy = getCompilationUnit("/P/p/X.java");
+		workingCopy.becomeWorkingCopy(null/*no progress*/);
+		h = workingCopy.getType("X").newTypeHierarchy(null);
+		h.addTypeHierarchyChangedListener(this);
+
+		workingCopy.getBuffer().setContents(
+			"package p;\n" +
+			"public class X implements I2 {\n" +
+			"}"
+		);
+		workingCopy.reconcile(ICompilationUnit.NO_AST, false/*no pb detection*/, null/*no workingcopy owner*/, null/*no prgress*/);
+
+		workingCopy.getBuffer().setContents(originalContents);
+		workingCopy.reconcile(ICompilationUnit.NO_AST, false/*no pb detection*/, null/*no workingcopy owner*/, null/*no prgress*/);
+		workingCopy.commitWorkingCopy(false/*don't force*/, null/*no progress*/);
+
+		assertTrue("Should receive no change", !this.changeReceived);
+	} finally {
+		if (h != null)
+			h.removeTypeHierarchyChangedListener(this);
+		if (workingCopy != null)
+			workingCopy.discardWorkingCopy();
+		deleteProject("P");
+	}
+}
+/*
+ * Ensures that changing the superclass of a working copy (with several reconciles) to a type with the same
+ * simple name but in another package reports a hierarchy change on save.
+ */
+public void testChangeSuperclassToSameSimpleNameInOtherPackage() throws CoreException {
+	assertSuperclassChangeReported(
+		new String[] {
+			"/P/a/Foo.java", "package a;\npublic class Foo {}",
+			"/P/b/Foo.java", "package b;\npublic class Foo {}",
+		},
+		"a.Foo",
+		"b.Foo");
+}
+/*
+ * Ensures that changing the superclass of a working copy (with several reconciles) from a member type
+ * to a top level type with the same simple name reports a hierarchy change on save.
+ */
+public void testChangeSuperclassFromMemberToTopLevelType() throws CoreException {
+	assertSuperclassChangeReported(
+		new String[] {
+			"/P/a/Outer.java", "package a;\npublic class Outer {\n  public static class Inner {}\n}",
+			"/P/b/Inner.java", "package b;\npublic class Inner {}",
+		},
+		"a.Outer.Inner",
+		"b.Inner");
+}
+/*
+ * Creates the given files and a class p.X extending the original superclass, then in a primary working copy
+ * changes the superclass to p.Other, reconciles, changes it to the new superclass, reconciles and commits.
+ * Ensures that this reports exactly one hierarchy change (the second reconcile goes through
+ * ChangeCollector#hasSuperTypeChange()).
+ */
+private void assertSuperclassChangeReported(String[] pathsAndContents, String originalSuperclass, String newSuperclass) throws CoreException {
+	ITypeHierarchy h = null;
+	ICompilationUnit workingCopy = null;
+	try {
+		createJavaProject("P");
+		createFolder("/P/a");
+		createFolder("/P/b");
+		createFolder("/P/p");
+		for (int i = 0; i < pathsAndContents.length; i += 2) {
+			createFile(pathsAndContents[i], pathsAndContents[i + 1]);
+		}
+		createFile("/P/p/Other.java", "package p;\npublic class Other {}");
+		createFile(
+			"/P/p/X.java",
+			"package p;\n" +
+			"public class X extends " + originalSuperclass + " {\n" +
+			"}"
+		);
+		workingCopy = getCompilationUnit("/P/p/X.java");
+		workingCopy.becomeWorkingCopy(null/*no progress*/);
+		h = workingCopy.getType("X").newTypeHierarchy(null);
+		h.addTypeHierarchyChangedListener(this);
+
+		workingCopy.getBuffer().setContents(
+			"package p;\n" +
+			"public class X extends Other {\n" +
+			"}"
+		);
+		workingCopy.reconcile(ICompilationUnit.NO_AST, false/*no pb detection*/, null/*no workingcopy owner*/, null/*no prgress*/);
+
+		workingCopy.getBuffer().setContents(
+			"package p;\n" +
+			"public class X extends " + newSuperclass + " {\n" +
+			"}"
+		);
+		workingCopy.reconcile(ICompilationUnit.NO_AST, false/*no pb detection*/, null/*no workingcopy owner*/, null/*no prgress*/);
+		workingCopy.commitWorkingCopy(false/*don't force*/, null/*no progress*/);
+
+		assertOneChange(h);
+	} finally {
+		if (h != null)
+			h.removeTypeHierarchyChangedListener(this);
+		if (workingCopy != null)
+			workingCopy.discardWorkingCopy();
+		deleteProject("P");
+	}
+}
 
 /**
  * Ensures that a TypeHierarchyNotification is made invalid when the project is closed.
