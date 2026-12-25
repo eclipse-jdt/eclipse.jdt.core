@@ -26,6 +26,7 @@ import org.eclipse.jdt.core.IMember;
 import org.eclipse.jdt.core.IOpenable;
 import org.eclipse.jdt.core.IType;
 import org.eclipse.jdt.core.JavaModelException;
+import org.eclipse.jdt.core.Signature;
 import org.eclipse.jdt.internal.core.JavaElement;
 import org.eclipse.jdt.internal.core.SimpleDelta;
 
@@ -398,10 +399,15 @@ public class ChangeCollector {
 	private boolean hasSuperTypeChange(IType type) throws JavaModelException {
 		// check super class
 		IType superclass = this.hierarchy.getSuperclass(type);
-		String existingSuperclassName = superclass == null ? null : superclass.getElementName();
-		String newSuperclassName = type.getSuperclassName();
-		if (existingSuperclassName != null && !existingSuperclassName.equals(newSuperclassName)) {
-			return true;
+		if (superclass != null) {
+			String newSuperclassName = type.getSuperclassName();
+			boolean sameSuperclass = newSuperclassName == null
+					// no 'extends' clause: compare with the implicit superclass
+					? superclass.getFullyQualifiedName('.').equals(getImplicitSuperclassName(type))
+					: isSameType(superclass, newSuperclassName);
+			if (!sameSuperclass) {
+				return true;
+			}
 		}
 
 		// check super interfaces
@@ -410,13 +416,51 @@ public class ChangeCollector {
 		if (existingSuperInterfaces.length != newSuperInterfaces.length) {
 			return true;
 		}
-		for (String superInterfaceName : newSuperInterfaces) {
-			if (!superInterfaceName.equals(superInterfaceName)) {
+		for (int i = 0; i < newSuperInterfaces.length; i++) {
+			if (!isSameType(existingSuperInterfaces[i], newSuperInterfaces[i])) {
 				return true;
 			}
 		}
 
 		return false;
+	}
+
+	/*
+	 * Returns the fully qualified name of the superclass that a type without 'extends' clause implicitly has,
+	 * or null if it has none (interfaces, annotations).
+	 */
+	private static String getImplicitSuperclassName(IType type) throws JavaModelException {
+		if (type.isInterface()) {
+			return null;
+		}
+		if (type.isEnum()) {
+			return "java.lang.Enum"; //$NON-NLS-1$
+		}
+		if (type.isRecord()) {
+			return "java.lang.Record"; //$NON-NLS-1$
+		}
+		return "java.lang.Object"; //$NON-NLS-1$
+	}
+
+	/*
+	 * Returns whether the given super type name, as written in source (simple, partially or fully qualified,
+	 * possibly parameterized, e.g. "Outer<String>.Inner" or "java.util.List<String>"), can denote the given
+	 * existing type. As the source name is not resolved, this is the case if its erasure is equal to, or a
+	 * '.'-separated suffix of, the fully qualified name of the existing type.
+	 * A different qualification (e.g. type moved to another package, or member type now a top-level type)
+	 * is thus reported as a change.
+	 */
+	private static boolean isSameType(IType existingType, String newTypeName) {
+		String newRawName;
+		try {
+			newRawName = Signature.getTypeErasure(newTypeName);
+		} catch (IllegalArgumentException e) {
+			return false; // unbalanced type arguments: be conservative and report a change
+		}
+		String existingName = existingType.getFullyQualifiedName('.');
+		return existingName.equals(newRawName)
+				|| (existingName.endsWith(newRawName)
+					&& existingName.charAt(existingName.length() - newRawName.length() - 1) == '.');
 	}
 
 	private boolean hasVisibilityChange(IType type) throws JavaModelException {
