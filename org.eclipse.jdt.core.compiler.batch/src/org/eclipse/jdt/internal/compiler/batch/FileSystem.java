@@ -74,7 +74,7 @@ public class FileSystem implements IModuleAwareNameEnvironment, SuffixConstants 
 		enum PathKind {
 			BOOT("-bootclasspath"), CP("-classpath"), //$NON-NLS-1$ //$NON-NLS-2$
 			ENDORSED("-endorseddirs"), EXT("-extdirs"), //$NON-NLS-1$ //$NON-NLS-2$
-			MODULE("--module-path"), MODULE_SOURCE("--module-source-path"), RELEASE("--release"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$
+			MODULE("--module-path"), MODULE_SOURCE("--module-source-path"), PATCH_MODULE("--patch-module"), RELEASE("--release"); //$NON-NLS-1$ //$NON-NLS-2$ //$NON-NLS-3$ //$NON-NLS-4$
 			String arg;
 			PathKind(String arg) { this.arg = arg; }
 			@Override
@@ -162,12 +162,25 @@ public class FileSystem implements IModuleAwareNameEnvironment, SuffixConstants 
 		 */
 		public static ArrayList<Classpath> normalize(ArrayList<Classpath> classpaths) {
 			ArrayList<Classpath> normalizedClasspath = new ArrayList<>();
-			HashSet<Classpath> cache = new HashSet<>();
 			for (Classpath classpath : classpaths) {
-				if (!cache.contains(classpath)) {
-					normalizedClasspath.add(classpath);
-					cache.add(classpath);
+				if (classpath == null)
+					continue;
+				boolean duplicate = false;
+				for (Classpath existing : normalizedClasspath) {
+					if (existing.equals(classpath)
+							&& (existing.getPathKind() == Classpath.PathKind.PATCH_MODULE) == (classpath.getPathKind() == Classpath.PathKind.PATCH_MODULE)) {
+						IModule existingModule = existing.getModule();
+						IModule module = classpath.getModule();
+						if (existing.getPathKind() != Classpath.PathKind.PATCH_MODULE
+								|| (existingModule != null && module != null && CharOperation.equals(existingModule.name(), module.name()))
+								|| (existingModule == null && module == null)) {
+							duplicate = true;
+							break;
+						}
+					}
 				}
+				if (!duplicate)
+					normalizedClasspath.add(classpath);
 			}
 			return normalizedClasspath;
 		}
@@ -180,7 +193,7 @@ public class FileSystem implements IModuleAwareNameEnvironment, SuffixConstants 
 	Set<String> knownFileNames;
 	protected boolean annotationsFromClasspath; // should annotation files be read from the classpath (vs. explicit separate path)?
 	private static HashMap<File, Classpath> JRT_CLASSPATH_CACHE = null;
-	protected Map<String,Classpath> moduleLocations = new HashMap<>();
+	protected Map<String,List<Classpath>> moduleLocations = new HashMap<>();
 	private Consumer<NameEnvironmentAnswer> nameEnvironmentAnswerListener; // a listener for findType* answers
 
 	/** Tasks resulting from --add-reads or --add-exports command line options. */
@@ -220,7 +233,7 @@ protected FileSystem(String[] classpathNames, String[] initialFileNames, String 
 		try {
 			classpath.initialize();
 			for (String moduleName : classpath.getModuleNames(limitModules))
-				this.moduleLocations.put(moduleName, classpath);
+				addModuleLocation(moduleName, classpath);
 			this.classpaths[counter++] = classpath;
 		} catch (IOException e) {
 			String error = "Failed to init " + classpath; //$NON-NLS-1$
@@ -247,7 +260,7 @@ protected FileSystem(Classpath[] paths, String[] initialFileNames, boolean annot
 		try {
 			classpath.initialize();
 			for (String moduleName : classpath.getModuleNames(limitedModules))
-				this.moduleLocations.put(moduleName, classpath);
+				addModuleLocation(moduleName, classpath);
 			this.classpaths[counter++] = classpath;
 		} catch(InvalidPathException exception) {
 			// JRE 9 could throw an IAE if the linked JAR paths have invalid chars, such as ":"
@@ -284,22 +297,42 @@ private void initializeModuleLocations(Set<String> limitedModules) {
 	if (limitedModules == null) {
 		for (Classpath c : this.classpaths) {
 			for (String moduleName : c.getModuleNames(null))
-				this.moduleLocations.put(moduleName, c);
+				addModuleLocation(moduleName, c);
 		}
 	} else {
-		Map<String, Classpath> moduleMap = new HashMap<>();
+		Map<String, List<Classpath>> moduleMap = new HashMap<>();
 		for (Classpath c : this.classpaths) {
 			for (String moduleName : c.getModuleNames(null)) {
-				moduleMap.put(moduleName, c);
+				List<Classpath> locations = moduleMap.computeIfAbsent(moduleName, name -> new ArrayList<>());
+				if (locations.stream().noneMatch(location -> location == c))
+					locations.add(c);
 			}
 		}
 		for (Classpath c : this.classpaths) {
 			for (String moduleName : c.getModuleNames(limitedModules, m -> getModuleFromEnvironment(m.toCharArray()))) {
-				Classpath classpath = moduleMap.get(moduleName);
-				this.moduleLocations.put(moduleName, classpath);
+				List<Classpath> locations = moduleMap.get(moduleName);
+				if (locations != null) {
+					for (Classpath classpath : locations)
+						addModuleLocation(moduleName, classpath);
+				} else {
+					this.moduleLocations.putIfAbsent(moduleName, null);
+				}
 			}
 		}
 	}
+}
+private void addModuleLocation(String moduleName, Classpath classpath) {
+	if (classpath == null)
+		return;
+	List<Classpath> locations = this.moduleLocations.computeIfAbsent(moduleName, name -> new ArrayList<>());
+	for (Classpath location : locations) {
+		if (location == classpath)
+			return;
+	}
+	int index = 0;
+	while (index < locations.size() && locations.get(index).getPathKind() == Classpath.PathKind.PATCH_MODULE)
+		index++;
+	locations.add(index, classpath);
 }
 protected FileSystem(Classpath[] paths, String[] initialFileNames, boolean annotationsFromClasspath, PrintWriter err) {
 	this(paths, initialFileNames, annotationsFromClasspath, null, err);
@@ -444,7 +477,7 @@ public void scanForModules(Parser parser) {
 		File file = new File(classpath.getPath());
 		IModule iModule = ModuleFinder.scanForModule(classpath, file, parser, false, null);
 		if (iModule != null)
-			this.moduleLocations.put(String.valueOf(iModule.name()), classpath);
+			addModuleLocation(String.valueOf(iModule.name()), classpath);
 	}
 }
 @Override
@@ -515,9 +548,13 @@ private NameEnvironmentAnswer internalFindClass(String qualifiedTypeName, char[]
 		if (this.moduleLocations != null) {
 			// searching for a specific named module:
 			String moduleNameString = String.valueOf(moduleName);
-			Classpath classpath = this.moduleLocations.get(moduleNameString);
-			if (classpath != null) {
-				return classpath.findClass(typeName, qualifiedPackageName, moduleNameString, qualifiedBinaryFileName);
+			List<Classpath> locations = this.moduleLocations.get(moduleNameString);
+			if (locations != null) {
+				for (Classpath classpath : locations) {
+					NameEnvironmentAnswer answer = classpath.findClass(typeName, qualifiedPackageName, moduleNameString, qualifiedBinaryFileName);
+					if (answer != null)
+						return answer;
+				}
 			}
 		}
 		return null;
@@ -635,10 +672,12 @@ public char[][] getModulesDeclaringPackage(char[][] packageName, char[] moduleNa
 	if (strategy == LookupStrategy.Named) {
 		if (this.moduleLocations != null) {
 			// specific search in a given module:
-			Classpath classpath = this.moduleLocations.get(moduleNameString);
-			if (classpath != null) {
-				if (classpath.isPackage(qualifiedPackageName, moduleNameString))
-					return new char[][] {moduleName};
+			List<Classpath> locations = this.moduleLocations.get(moduleNameString);
+			if (locations != null) {
+				for (Classpath classpath : locations) {
+					if (classpath.isPackage(qualifiedPackageName, moduleNameString))
+						return new char[][] {moduleName};
+				}
 			}
 		}
 		return null;
@@ -702,10 +741,14 @@ public boolean hasCompilationUnit(char[][] qualifiedPackageName, char[] moduleNa
 	switch (strategy) {
 		case Named:
 			if (this.moduleLocations != null) {
-				Classpath location = this.moduleLocations.get(moduleNameString);
-				if (location != null)
-					return checkCUs ? location.hasCUDeclaringPackage(qPackageName, pkgNameExtractor)
-							: location.hasCompilationUnit(qPackageName, moduleNameString);
+				List<Classpath> locations = this.moduleLocations.get(moduleNameString);
+				if (locations != null) {
+					for (Classpath location : locations) {
+						if (checkCUs ? location.hasCUDeclaringPackage(qPackageName, pkgNameExtractor)
+								: location.hasCompilationUnit(qPackageName, moduleNameString))
+							return true;
+					}
+				}
 			}
 			return false;
 		default:
@@ -723,9 +766,14 @@ public IModule getModule(char[] name) {
 	if (this.module != null && CharOperation.equals(name, this.module.name())) {
 		return this.module;
 	}
-	Classpath classpath = this.moduleLocations.get(String.valueOf(name));
-	if (classpath != null) {
-		return classpath.getModule(name);
+	List<Classpath> locations = this.moduleLocations.get(String.valueOf(name));
+	if (locations != null) {
+		for (Classpath classpath : locations) {
+			IModule mod = classpath.getModule(name);
+			if (mod != null) {
+				return mod;
+			}
+		}
 	}
 	return null;
 }
@@ -757,9 +805,19 @@ public char[][] getAllAutomaticModules() {
 public char[][] listPackages(char[] moduleName) {
 	switch (LookupStrategy.get(moduleName)) {
 		case Named:
-			Classpath classpath = this.moduleLocations.get(new String(moduleName));
-			if (classpath != null)
-				return classpath.listPackages();
+			List<Classpath> locations = this.moduleLocations.get(new String(moduleName));
+			if (locations != null) {
+				Set<String> packageNames = new HashSet<>();
+				for (Classpath classpath : locations) {
+					for (char[] packageName : classpath.listPackages())
+						packageNames.add(String.valueOf(packageName));
+				}
+				char[][] result = new char[packageNames.size()][];
+				int i = 0;
+				for (String packageName : packageNames)
+					result[i++] = packageName.toCharArray();
+				return result;
+			}
 			return CharOperation.NO_CHAR_CHAR;
 		default:
 			throw new UnsupportedOperationException("can list packages only of a named module"); //$NON-NLS-1$
