@@ -23,9 +23,11 @@ import java.io.PrintWriter;
 import java.nio.file.InvalidPathException;
 import java.nio.file.NoSuchFileException;
 import java.text.MessageFormat;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -140,6 +142,7 @@ public class FileSystem implements IModuleAwareNameEnvironment, SuffixConstants 
 		public String getDestinationPath();
 		Collection<String> getModuleNames(Collection<String> limitModules);
 		Collection<String> getModuleNames(Collection<String> limitModules, Function<String,IModule> getModule);
+		Collection<String> getObservableModuleNames(Collection<String> limitModules, Function<String,IModule> getModule);
 		default boolean forbidsExportFrom(String modName) { return false; }
 	}
 	public interface ClasspathSectionProblemReporter {
@@ -181,6 +184,7 @@ public class FileSystem implements IModuleAwareNameEnvironment, SuffixConstants 
 	protected boolean annotationsFromClasspath; // should annotation files be read from the classpath (vs. explicit separate path)?
 	private static HashMap<File, Classpath> JRT_CLASSPATH_CACHE = null;
 	protected Map<String,Classpath> moduleLocations = new HashMap<>();
+	private Set<String> unnamedModuleReads = new HashSet<>();
 	private Consumer<NameEnvironmentAnswer> nameEnvironmentAnswerListener; // a listener for findType* answers
 
 	/** Tasks resulting from --add-reads or --add-exports command line options. */
@@ -219,8 +223,10 @@ protected FileSystem(String[] classpathNames, String[] initialFileNames, String 
 		Classpath classpath = getClasspath(classpathNames[i], encoding, null, null, release);
 		try {
 			classpath.initialize();
-			for (String moduleName : classpath.getModuleNames(limitModules))
+			Function<String,IModule> getModule = m -> classpath.getModule(m.toCharArray());
+			for (String moduleName : classpath.getObservableModuleNames(limitModules, getModule))
 				this.moduleLocations.put(moduleName, classpath);
+			this.unnamedModuleReads.addAll(classpath.getModuleNames(limitModules, getModule));
 			this.classpaths[counter++] = classpath;
 		} catch (IOException e) {
 			String error = "Failed to init " + classpath; //$NON-NLS-1$
@@ -246,8 +252,10 @@ protected FileSystem(Classpath[] paths, String[] initialFileNames, boolean annot
 		final Classpath classpath = paths[i];
 		try {
 			classpath.initialize();
-			for (String moduleName : classpath.getModuleNames(limitedModules))
+			for (String moduleName : classpath.getModuleNames(limitedModules)) {
 				this.moduleLocations.put(moduleName, classpath);
+				this.unnamedModuleReads.add(moduleName);
+			}
 			this.classpaths[counter++] = classpath;
 		} catch(InvalidPathException exception) {
 			// JRE 9 could throw an IAE if the linked JAR paths have invalid chars, such as ":"
@@ -283,13 +291,15 @@ private void initializeModuleLocations(Set<String> limitedModules) {
 	// to get the right origin of module
 	if (limitedModules == null) {
 		for (Classpath c : this.classpaths) {
-			for (String moduleName : c.getModuleNames(null))
+			Function<String,IModule> getModule = m -> c.getModule(m.toCharArray());
+			for (String moduleName : c.getObservableModuleNames(null, getModule))
 				this.moduleLocations.put(moduleName, c);
+			this.unnamedModuleReads.addAll(c.getModuleNames(null, getModule));
 		}
 	} else {
 		Map<String, Classpath> moduleMap = new HashMap<>();
 		for (Classpath c : this.classpaths) {
-			for (String moduleName : c.getModuleNames(null)) {
+			for (String moduleName : c.getObservableModuleNames(null, m -> c.getModule(m.toCharArray()))) {
 				moduleMap.put(moduleName, c);
 			}
 		}
@@ -297,6 +307,7 @@ private void initializeModuleLocations(Set<String> limitedModules) {
 			for (String moduleName : c.getModuleNames(limitedModules, m -> getModuleFromEnvironment(m.toCharArray()))) {
 				Classpath classpath = moduleMap.get(moduleName);
 				this.moduleLocations.put(moduleName, classpath);
+				this.unnamedModuleReads.add(moduleName);
 			}
 		}
 	}
@@ -443,8 +454,11 @@ public void scanForModules(Parser parser) {
 	for (Classpath classpath : this.classpaths) {
 		File file = new File(classpath.getPath());
 		IModule iModule = ModuleFinder.scanForModule(classpath, file, parser, false, null);
-		if (iModule != null)
+		if (iModule != null) {
 			this.moduleLocations.put(String.valueOf(iModule.name()), classpath);
+			if (this.unnamedModuleReads != null)
+				this.unnamedModuleReads.add(String.valueOf(iModule.name()));
+		}
 	}
 }
 @Override
@@ -530,7 +544,7 @@ private NameEnvironmentAnswer internalFindClass(String qualifiedTypeName, char[]
 				continue;
 			NameEnvironmentAnswer answer = classpath.findClass(typeName, qualifiedPackageName, null, qualifiedBinaryFileName, asBinaryOnly);
 			if (answer != null) {
-				if (answer.moduleName() != null && !this.moduleLocations.containsKey(String.valueOf(answer.moduleName())))
+				if (answer.moduleName() != null && !isVisible(String.valueOf(answer.moduleName()), strategy))
 					continue; // type belongs to an unobservable module
 				if (!answer.ignoreIfBetter()) {
 					if (answer.isBetter(suggestedAnswer))
@@ -549,7 +563,7 @@ private NameEnvironmentAnswer internalFindClass(String qualifiedTypeName, char[]
 				? p.findClass(typeName, qualifiedPackageName, null, qualifiedBinaryFileName, asBinaryOnly)
 				: p.findClass(typeName, qp2, null, qb2, asBinaryOnly);
 			if (answer != null) {
-				if (answer.moduleName() != null && !this.moduleLocations.containsKey(String.valueOf(answer.moduleName())))
+				if (answer.moduleName() != null && !isVisible(String.valueOf(answer.moduleName()), strategy))
 					continue; // type belongs to an unobservable module
 				if (!answer.ignoreIfBetter()) {
 					if (answer.isBetter(suggestedAnswer))
@@ -656,8 +670,10 @@ public char[][] getModulesDeclaringPackage(char[][] packageName, char[] moduleNa
 				char[][] declaringModules = cp.getModulesDeclaringPackage(qualifiedPackageName, null);
 				if (declaringModules != null) {
 					if (cp instanceof ClasspathJrt && this.hasLimitModules) {
-						declaringModules = filterModules(declaringModules);
+						declaringModules = filterModules(declaringModules, strategy);
 						hasUnobserable |= declaringModules == null;
+					} else if (strategy == LookupStrategy.Any && this.unnamedModuleReads != null && isSystemModules(cp)) {
+						declaringModules = filterModules(declaringModules, strategy);
 					}
 					if (allNames == null)
 						allNames = declaringModules;
@@ -671,8 +687,8 @@ public char[][] getModulesDeclaringPackage(char[][] packageName, char[] moduleNa
 		return new char[][] { ModuleBinding.UNOBSERVABLE };
 	return allNames;
 }
-private char[][] filterModules(char[][] declaringModules) {
-	char[][] filtered = Arrays.stream(declaringModules).filter(m -> this.moduleLocations.containsKey(new String(m))).toArray(char[][]::new);
+private char[][] filterModules(char[][] declaringModules, LookupStrategy strategy) {
+	char[][] filtered = Arrays.stream(declaringModules).filter(m -> isVisible(new String(m), strategy)).toArray(char[][]::new);
 	if (filtered.length == 0)
 		return null;
 	return filtered;
@@ -718,6 +734,33 @@ public boolean hasCompilationUnit(char[][] qualifiedPackageName, char[] moduleNa
 	}
 }
 
+private boolean isVisible(String moduleName, LookupStrategy strategy) {
+	if (strategy == LookupStrategy.Any && this.unnamedModuleReads != null)
+		return this.unnamedModuleReads.contains(moduleName);
+	return this.moduleLocations.containsKey(moduleName);
+}
+public void unnamedModuleReadsAllObservableModules() {
+	this.unnamedModuleReads = null;
+}
+public void addUnnamedModuleReads(Collection<String> rootModules) {
+	if (this.unnamedModuleReads == null)
+		return;
+	Deque<String> pending = new ArrayDeque<>(rootModules);
+	while (!pending.isEmpty()) {
+		String moduleName = pending.pop();
+		if (this.unnamedModuleReads.add(moduleName)) {
+			IModule readModule = getModule(moduleName.toCharArray());
+			if (readModule != null) {
+				for (IModule.IModuleReference required : readModule.requires())
+					pending.push(String.valueOf(required.name()));
+			}
+		}
+	}
+}
+private static boolean isSystemModules(Classpath classpath) {
+	return classpath instanceof ClasspathJrt
+			|| (classpath instanceof ClasspathJsr199 jsr199 && jsr199.hasSystemModules());
+}
 @Override
 public IModule getModule(char[] name) {
 	if (this.module != null && CharOperation.equals(name, this.module.name())) {
