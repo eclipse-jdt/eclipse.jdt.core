@@ -2458,7 +2458,7 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 			OpcodeStringValues.BYTECODE_NAMES[IOpcodeMnemonics.MULTIANEWARRAY],
 			Integer.toString(index),
 			returnConstantClassName(constantClass)
-		}));
+		})).append(' ').append(dimensions);
 		writeNewLine();
 	}
 

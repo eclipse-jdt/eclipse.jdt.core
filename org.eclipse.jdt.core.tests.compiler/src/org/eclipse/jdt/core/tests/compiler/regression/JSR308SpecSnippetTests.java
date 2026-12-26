@@ -629,17 +629,17 @@ public class JSR308SpecSnippetTests extends AbstractRegressionTest {
 				"     4  aload_0 [this]\n" +
 				"     5  iconst_2\n" +
 				"     6  bipush 12\n" +
-				"     8  multianewarray Document[][] [16]\n" +
+				"     8  multianewarray Document[][] [16] 2\n" +
 				"    12  putfield X.docs1 : Document[][] [17]\n" +
 				"    15  aload_0 [this]\n" +
 				"    16  iconst_2\n" +
 				"    17  bipush 12\n" +
-				"    19  multianewarray Document[][] [16]\n" +
+				"    19  multianewarray Document[][] [16] 2\n" +
 				"    23  putfield X.docs2 : Document[][] [19]\n" +
 				"    26  aload_0 [this]\n" +
 				"    27  iconst_2\n" +
 				"    28  bipush 12\n" +
-				"    30  multianewarray Document[][] [16]\n" +
+				"    30  multianewarray Document[][] [16] 2\n" +
 				"    34  putfield X.docs3 : Document[][] [21]\n" +
 				"    37  return\n" +
 				"      Line numbers:\n" +
