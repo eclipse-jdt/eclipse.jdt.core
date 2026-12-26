@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2023 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -26,9 +26,13 @@ import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.JavaModelException;
 import org.eclipse.jdt.core.dom.ASTNode;
+import org.eclipse.jdt.core.dom.AbstractTypeDeclaration;
+import org.eclipse.jdt.core.dom.BodyDeclaration;
 import org.eclipse.jdt.core.dom.Comment;
 import org.eclipse.jdt.core.dom.CompilationUnit;
+import org.eclipse.jdt.core.dom.ImplicitTypeDeclaration;
 import org.eclipse.jdt.core.dom.ImportDeclaration;
+import org.eclipse.jdt.core.dom.Javadoc;
 import org.eclipse.jdt.core.dom.PackageDeclaration;
 import org.eclipse.jdt.core.formatter.DefaultCodeFormatterConstants;
 import org.eclipse.jdt.core.search.SearchEngine;
@@ -318,6 +322,8 @@ public final class ImportRewriteAnalyzer {
 								surroundingStart = node.getStartPosition() + node.getLength();
 							}
 						}
+					} else if (topNode instanceof AbstractTypeDeclaration) {
+						surroundingStart = determineDetachedHeaderEnd((AbstractTypeDeclaration) topNode, nodesTreeMap, compilationUnit);
 					}
 				}
 			}
@@ -343,6 +349,69 @@ public final class ImportRewriteAnalyzer {
 		}
 
 		return new Region(surroundingStart, surroundingEnd - surroundingStart);
+	}
+
+	/**
+	 * From Java 23, a leading {@code ///} comment becomes the first type's Javadoc even when a blank line or another comment
+	 * separates it from the type. Treat such a comment as a file header, so imports go after it instead of at the top of the file.
+	 */
+	private static int determineDetachedHeaderEnd(AbstractTypeDeclaration type,
+			NavigableMap<Integer, ASTNode> nodesTreeMap, CompilationUnit compilationUnit) throws JavaModelException {
+		Javadoc javadoc = getLeadingJavadoc(type);
+		if (javadoc == null) {
+			return 0;
+		}
+		IBuffer buffer = compilationUnit.getTypeRoot().getBuffer();
+		int docStart = javadoc.getStartPosition();
+		if (!isMarkdownComment(buffer, docStart)) {
+			return 0;
+		}
+		int docEnd = docStart + javadoc.getLength();
+		int length = buffer.getLength();
+		int typeStart = docEnd;
+		int headerEnd = docEnd;
+		boolean detached = false;
+		while (true) {
+			while (typeStart < length && Character.isWhitespace(buffer.getChar(typeStart))) {
+				typeStart++;
+			}
+			ASTNode node = nodesTreeMap.get(typeStart);
+			if (!(node instanceof Comment)) {
+				break;
+			}
+			detached = true;
+			headerEnd = typeStart = node.getStartPosition() + node.getLength();
+		}
+		if (!detached) {
+			int docLastLine = compilationUnit.getLineNumber(docEnd - 1);
+			int typeLine = compilationUnit.getLineNumber(typeStart);
+			detached = docLastLine > 0 && typeLine > 0 && typeLine - docLastLine > 1;
+		}
+		return detached ? headerEnd : 0;
+	}
+
+	private static Javadoc getLeadingJavadoc(AbstractTypeDeclaration type) {
+		if (!(type instanceof ImplicitTypeDeclaration)) {
+			return type.getJavadoc();
+		}
+		BodyDeclaration first = null;
+		for (Object declaration : type.bodyDeclarations()) {
+			BodyDeclaration bodyDeclaration = (BodyDeclaration) declaration;
+			if (first == null || bodyDeclaration.getStartPosition() < first.getStartPosition()) {
+				first = bodyDeclaration;
+			}
+		}
+		if (first == null || first.getStartPosition() != type.getStartPosition()) {
+			return null;
+		}
+		return first.getJavadoc();
+	}
+
+	private static boolean isMarkdownComment(IBuffer buffer, int start) {
+		return start >= 0 && start + 3 <= buffer.getLength()
+				&& buffer.getChar(start) == '/'
+				&& buffer.getChar(start + 1) == '/'
+				&& buffer.getChar(start + 2) == '/';
 	}
 
 	/**
