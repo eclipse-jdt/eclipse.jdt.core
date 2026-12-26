@@ -2,12 +2,21 @@ package org.eclipse.jdt.core.tests.model;
 
 import static java.util.stream.Collectors.toCollection;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.LinkedHashSet;
+import java.util.List;
 import junit.framework.Test;
 import org.eclipse.core.runtime.CoreException;
+import org.eclipse.core.runtime.ILogListener;
+import org.eclipse.core.runtime.IStatus;
+import org.eclipse.core.runtime.Platform;
 import org.eclipse.jdt.core.ICompilationUnit;
 import org.eclipse.jdt.core.IJavaProject;
+import org.eclipse.jdt.core.IPackageFragmentRoot;
+import org.eclipse.jdt.core.JavaModelException;
+import org.eclipse.jdt.internal.core.JavaModel;
 import org.eclipse.jdt.internal.core.JavaProject;
 import org.eclipse.jdt.internal.core.builder.ClasspathLocation;
 import org.eclipse.jdt.internal.core.search.matching.ClasspathSourceDirectory;
@@ -121,6 +130,37 @@ public class JavaSearchNameEnvironmentTest extends ModifyingResourceTests {
 		assertNotNull("Type User not found!", nameEnvironment.findType("User".toCharArray(), packageName));
 		assertNotNull("Type SuperClass not found!", nameEnvironment.findType("SuperClass".toCharArray(), packageName));
 		assertNotNull("Type SubClass not found!", nameEnvironment.findType("SubClass".toCharArray(), packageName));
+	}
+
+	/**
+	 * A root that dropped off the classpath while the environment was being built must not be logged as an error.
+	 */
+	public void testStaleRootIsNotLogged() throws Exception {
+		IJavaProject project = createJavaProject("StaleRoot", new String[] {"src"}, new String[] {"JCL18_LIB"}, "bin", "9");
+		List<IStatus> logged = new ArrayList<>();
+		ILogListener listener = (status, plugin) -> logged.add(status);
+		try {
+			addLibrary(project, "stale.jar", null, new String[] {"p/X.java", "package p;\npublic class X {}\n"}, "1.8");
+			IPackageFragmentRoot staleRoot = project.getPackageFragmentRoot(project.getProject().getFile("stale.jar"));
+			assertTrue("Library root should exist", staleRoot.exists());
+			removeClasspathEntry(project, staleRoot.getPath());
+
+			JavaProject projectWithStaleRoot = new JavaProject(project.getProject(), (JavaModel) project.getParent()) {
+				@Override
+				public IPackageFragmentRoot[] getAllPackageFragmentRoots() throws JavaModelException {
+					IPackageFragmentRoot[] roots = super.getAllPackageFragmentRoots();
+					IPackageFragmentRoot[] result = Arrays.copyOf(roots, roots.length + 1);
+					result[roots.length] = staleRoot;
+					return result;
+				}
+			};
+			Platform.addLogListener(listener);
+			new JavaSearchNameEnvironmentUnderTest(projectWithStaleRoot, null).cleanup();
+			assertEquals("Unexpected log entries: " + logged, 0, logged.size());
+		} finally {
+			Platform.removeLogListener(listener);
+			deleteProject("StaleRoot");
+		}
 	}
 
 	private JavaSearchNameEnvironmentUnderTest newJavaSearchEnvironment(IJavaProject first, IJavaProject... remaining) {
