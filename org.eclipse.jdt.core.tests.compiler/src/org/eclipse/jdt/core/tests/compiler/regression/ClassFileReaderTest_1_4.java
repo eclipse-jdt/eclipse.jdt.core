@@ -1299,6 +1299,10 @@ public class ClassFileReaderTest_1_4 extends AbstractRegressionTest {
 			"        [pc: 2, line: 4]\n" +
 			"        [pc: 5, line: 5]\n" +
 			"        [pc: 16, line: 6]\n" +
+			// Next two entries come from deleting BinaryExpression.generateOptimizedLogical{And/Or/Xor} and using generateOptimizedBoolean instead.
+			// Not ideal, but behavior matches other binary operations: for example `"if ((i == 6) \n" + "+  12) == 7)"
+			"        [pc: 25, line: 5]\n" +
+			"        [pc: 26, line: 6]\n" +
 			"        [pc: 29, line: 7]\n" +
 			"        [pc: 36, line: 9]\n" +
 			"      Local variable table:\n" +
@@ -1413,6 +1417,10 @@ public class ClassFileReaderTest_1_4 extends AbstractRegressionTest {
 			"        [pc: 2, line: 4]\n" +
 			"        [pc: 5, line: 5]\n" +
 			"        [pc: 16, line: 6]\n" +
+			// Next two entries come from deleting BinaryExpression.generateOptimizedLogical{And/Or/Xor} and using generateOptimizedBoolean instead.
+			// Not ideal, but behavior matches other binary operations: for example `"if ((i == 6) \n" + "+  12) == 7)"
+			"        [pc: 25, line: 5]\n" +
+			"        [pc: 26, line: 6]\n" +
 			"        [pc: 29, line: 7]\n" +
 			"        [pc: 36, line: 9]\n" +
 			"      Local variable table:\n" +
@@ -1534,6 +1542,10 @@ public class ClassFileReaderTest_1_4 extends AbstractRegressionTest {
 			"        [pc: 2, line: 4]\n" +
 			"        [pc: 5, line: 5]\n" +
 			"        [pc: 16, line: 6]\n" +
+			// Next two entries come from deleting BinaryExpression.generateOptimizedLogical{And/Or/Xor} and using generateOptimizedBoolean instead.
+			// Not ideal, but behavior matches other binary operations: for example `"if ((i == 6) \n" + "+  12) == 7)"
+			"        [pc: 25, line: 5]\n" +
+			"        [pc: 26, line: 6]\n" +
 			"        [pc: 29, line: 7]\n" +
 			"        [pc: 36, line: 9]\n" +
 			"      Local variable table:\n" +

@@ -92,6 +92,10 @@ public class ForStatement extends Statement {
 		boolean isConditionTrue = cst == null || (cst != Constant.NotAConstant && cst.booleanValue() == true);
 		boolean isConditionFalse = cst != null && (cst != Constant.NotAConstant && cst.booleanValue() == false);
 
+		cst = this.condition == null ? null : this.condition.optimizedBooleanConstant();
+		boolean isConditionOptimizedTrue = cst == null ||  (cst != Constant.NotAConstant && cst.booleanValue() == true);
+		boolean isConditionOptimizedFalse = cst != null && (cst != Constant.NotAConstant && cst.booleanValue() == false);
+
 		// process the condition
 		LoopingFlowContext condLoopContext = null;
 		FlowInfo condInfo = flowInfo.nullInfoLessUnconditionalCopy();
@@ -144,6 +148,9 @@ public class ForStatement extends Statement {
 					actionInfo = FlowInfo.DEAD_END;
 				} else {
 					actionInfo = initsWhenTrue.unconditionalCopy();
+					if (isConditionOptimizedFalse){
+						actionInfo.setReachMode(FlowInfo.UNREACHABLE_OR_DEAD);
+					}
 				}
 			if (this.action.complainIfUnreachable(actionInfo, this.scope, initialComplaintLevel, true) < Statement.COMPLAINED_UNREACHABLE) {
 				if (this.condition != null)
@@ -221,9 +228,9 @@ public class ForStatement extends Statement {
 					FlowInfo.UNREACHABLE) != 0 ?
 					loopingContext.initsOnBreak :
 					flowInfo.addInitializationsFrom(loopingContext.initsOnBreak), // recover upstream null info
-				isConditionTrue,
+				isConditionOptimizedTrue,
 				exitBranch,
-				isConditionFalse,
+				isConditionOptimizedFalse,
 				!isConditionTrue /*for(;;){}while(true); unreachable(); */);
 		// Variables initialized only for the purpose of the for loop can be removed for further flow info
 		// https://bugs.eclipse.org/bugs/show_bug.cgi?id=359495
