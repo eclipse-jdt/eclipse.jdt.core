@@ -2916,4 +2916,27 @@ public static Class<GenericsRegressionTest_9> testClass() {
 	return GenericsRegressionTest_9.class;
 }
 
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5762
+public void testIssue5762() {
+	runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			import java.util.function.Supplier;
+			public class X {
+				interface P<T> { void process(T value); }
+				static <T> P<T> get(Supplier<P<T>> s) { return s.get(); }
+				public static void main(String[] args) {
+					P<String> p = get(() -> new P<>() {
+						@Override public void process(String value) {
+							System.out.print(value);
+						}
+					});
+					p.process("ok");
+				}
+			}
+			"""
+		}, "ok");
+}
 }
