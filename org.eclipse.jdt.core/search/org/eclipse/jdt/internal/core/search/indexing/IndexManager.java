@@ -946,12 +946,20 @@ private void rebuildIndex(IndexLocation indexLocation, IPath containerPath, fina
 	if (VERBOSE)
 		trace("-> request to rebuild index: "+indexLocation+" path: "+containerPath); //$NON-NLS-1$ //$NON-NLS-2$
 
+		Object previousState = getIndexStates().get(indexLocation);
 	updateIndexState(indexLocation, REBUILDING_STATE);
 	IndexRequest request = null;
 	if (target instanceof IProject) {
 		IProject p = (IProject) target;
-		if (JavaProject.hasJavaNature(p))
+			if (JavaProject.hasJavaNature(p)) {
+				if ((previousState == null || UNKNOWN_STATE.equals(previousState)) && getIndex(indexLocation) == null) {
+					// Changes may have been lost (e.g. queued jobs discarded at shutdown). The age of the index file
+					// cannot tell which sources are missing, so index the project afresh.
+					if (indexLocation.exists() && !indexLocation.delete() && VERBOSE)
+						trace("-> cannot delete index file to rebuild it afresh: " + indexLocation); //$NON-NLS-1$
+				}
 			request = new IndexAllProject(p, this);
+			}
 	} else if (target instanceof IFolder) {
 		request = new IndexBinaryFolder((IFolder) target, this);
 	} else if (target instanceof IFile) {
