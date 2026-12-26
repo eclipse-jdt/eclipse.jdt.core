@@ -16,6 +16,7 @@ package org.eclipse.jdt.internal.compiler.parser;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.core.compiler.InvalidInputException;
 import org.eclipse.jdt.internal.compiler.ast.*;
@@ -31,6 +32,20 @@ public class JavadocParser extends AbstractCommentParser {
 	private static final JavadocQualifiedTypeReference[] NO_QUALIFIED_TYPE_REFERENCE = new JavadocQualifiedTypeReference[0];
 	private static final TypeReference[] NO_TYPE_REFERENCE = new TypeReference[0];
 	private static final Expression[] NO_EXPRESSION = new Expression[0];
+	private static final int MAX_URL_PARENTHESES = 32; // nested, same limit as in commonmark-java
+	// blocks which end a paragraph as per CommonMark, a link can not go on into them
+	private static final Pattern MARKDOWN_BLOCK_START = Pattern.compile(
+			"#{1,6}(?:[ \\t]|$)" + //$NON-NLS-1$ heading
+			"|`{3,}+[^`]*+$|~{3}" + //$NON-NLS-1$ fence
+			"|[-+*][ \\t]++[^ \\t]|1[.)][ \\t]++[^ \\t]" + //$NON-NLS-1$ list item
+			"|-[ \\t]*+-[ \\t]*+-[- \\t]*+$|\\*[ \\t]*+\\*[ \\t]*+\\*[* \\t]*+$|_[ \\t]*+_[ \\t]*+_[_ \\t]*+$" + //$NON-NLS-1$ thematic break
+			"|<(?:!--|\\?|![a-z]|!\\[CDATA\\[|(?:pre|script|style|textarea)(?:[ \\t>]|$)|/?(?:" + //$NON-NLS-1$ HTML block
+			"address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|" + //$NON-NLS-1$
+			"dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[1-6]|head|" + //$NON-NLS-1$
+			"header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|" + //$NON-NLS-1$
+			"param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul" + //$NON-NLS-1$
+			")(?:[ \\t]|/?>|$))", //$NON-NLS-1$
+			Pattern.CASE_INSENSITIVE);
 
 	// Public fields
 	public Javadoc docComment;
@@ -555,6 +570,7 @@ public class JavadocParser extends AbstractCommentParser {
 	@Override
 	protected boolean parseMarkdownLinks(int previousPosition) throws InvalidInputException {
 		boolean valid = false;
+		boolean secondPair = false;
 		// The markdown links can come in single [] or pair of [] with no space between them
 		// We are here after we have seen [
 		// Look for closing ] and then an option [
@@ -581,8 +597,20 @@ public class JavadocParser extends AbstractCommentParser {
 						// move it past '['
 						currentChar = readChar();
 						start = this.index;
-					} else if (peekChar() == '(') {
-						valid = parseURLReference(this.index, true);
+						secondPair = true;
+					} else if (peekChar() == '(' && !(secondPair && isJavaReference(start, this.index - 1))) {
+						int openingParen = this.index;
+						if (!skipMarkdownLinkDestination()) {
+							this.index = openingParen;
+							break loop;
+						}
+						this.lineStarted = true;
+						this.tagWaitingForDescription = NO_TAG_VALUE;
+						if (this.tagValue == TAG_RETURN_VALUE && this.returnStatement != null) {
+							refreshReturnStatement();
+						}
+						this.markdownHelper.resetLineStart();
+						return true;
 					} else {
 						break loop;
 					}
@@ -616,6 +644,99 @@ public class JavadocParser extends AbstractCommentParser {
 		this.markdownHelper.resetLineStart();
 		return valid;
 	}
+
+	private boolean isJavaReference(int start, int end) {
+		if (start >= end || !(this.source[start] == '#' || ScannerHelper.isJavaIdentifierStart(this.source[start])))
+			return false;
+		for (int i = start; i < end && this.source[i] != '('; i++) {
+			if (ScannerHelper.isWhitespace(this.source[i]))
+				return false;
+		}
+		return true;
+	}
+
+	/*
+	 * Moves past the "(url "title")" part of a markdown link, till the matching ')', also when it goes on in the
+	 * next lines. Returns false if this is not a link.
+	 */
+	private boolean skipMarkdownLinkDestination() throws InvalidInputException {
+		readChar(); // '('
+		int depth = 1;
+		char closing = 0;
+		char previous = '(';
+		boolean destination = false;
+		boolean closed = false;
+		boolean title = false;
+		while (this.index < this.scanner.eofPosition) {
+			char c = peekChar();
+			if (c == '\n' || c == '\r') {
+				if (depth > 1 || closing == '>' || !skipMarkdownLineBreak())
+					return false;
+				previous = ' ';
+				continue;
+			}
+			readChar();
+			if (c == '\\' && this.index < this.scanner.eofPosition && peekChar() > ' ')
+				readChar();
+			if (closing != 0) {
+				if (c == closing) {
+					closing = 0;
+					closed = true;
+				} else if ((c == '<' && closing == '>') || (c == '(' && closing == ')')) {
+					return false;
+				}
+			} else if (c <= ' ') {
+				if (depth > 1)
+					return false;
+			} else if (c == ')') {
+				if (--depth == 0)
+					return true;
+			} else if (closed || (destination && previous <= ' ')) {
+				if (title || previous > ' ' || (c != '"' && c != '\'' && c != '('))
+					return false;
+				title = true;
+				closing = c == '(' ? ')' : c;
+			} else if (c == '<' && !destination) {
+				closing = '>';
+			} else if (c == '(' && depth++ > MAX_URL_PARENTHESES) {
+				return false;
+			}
+			destination |= c > ' ';
+			previous = c;
+		}
+		return false;
+	}
+
+	private boolean skipMarkdownLineBreak() throws InvalidInputException {
+		if (readChar() == '\r' && this.index < this.scanner.eofPosition && peekChar() == '\n')
+			readChar();
+		skipBlanks();
+		for (int i = 0; i < 3; i++) {
+			if (this.index >= this.scanner.eofPosition || readChar() != '/')
+				return false;
+		}
+		int indent = skipBlanks() - (this.markdownHelper instanceof MarkdownCommentHelper helper ? helper.commonIndent : 0);
+		if (this.index < this.scanner.eofPosition && peekChar() == '@')
+			return false;
+		while (indent < 4 && this.index < this.scanner.eofPosition && peekChar() == '>') {
+			readChar();
+			indent = skipBlanks() - 1;
+		}
+		int textStart = this.index;
+		StringBuilder text = new StringBuilder();
+		while (this.index < this.scanner.eofPosition && peekChar() != '\n' && peekChar() != '\r')
+			text.append(readChar());
+		this.index = textStart;
+		return !text.isEmpty() && (indent >= 4 || !MARKDOWN_BLOCK_START.matcher(text).lookingAt());
+	}
+
+	private int skipBlanks() throws InvalidInputException {
+		int width = 0;
+		while (this.index < this.scanner.eofPosition && (peekChar() == ' ' || peekChar() == '\t'))
+			width += readChar() == '\t' ? 4 : 1;
+		return width;
+	}
+
 	@Override
 	protected boolean parseTag(int previousPosition) throws InvalidInputException {
 		this.markdownHelper.resetLineStart();

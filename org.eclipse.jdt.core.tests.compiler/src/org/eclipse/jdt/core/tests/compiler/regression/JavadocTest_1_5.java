@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2021 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -3950,7 +3950,8 @@ public class JavadocTest_1_5 extends JavadocTest {
 	 * bug 286918:[javadoc] Compiler should warn when @see and @link tag references in package-info.java don't have fully qualified names
 	 * test that in a package-info.java file
 	 * 				1. References to valid packages are ACCEPTED without any warnings or errors
-	 * 				2. References to valid Java elements (including the ones in the same package) without qualified names are REPORTED as errors
+	 * 				2. References to Java elements in the same package without qualified names are ACCEPTED,
+	 * 				   same as javadoc does. References that cannot be resolved without qualified names are still REPORTED
 	 * 				3. References to valid Java elements with qualified names are ACCEPTED
 	 * @see "https://bugs.eclipse.org/bugs/show_bug.cgi?id=286918"
 	 */
@@ -3994,32 +3995,22 @@ public class JavadocTest_1_5 extends JavadocTest {
 				"package foo.bar;\n"
 		},
 		"----------\n" +
-		"1. ERROR in foo\\bar\\package-info.java (at line 2)\n" +
-		"	* @see ClassInSamePackage#SOME_FIELD\n" +
-		"	       ^^^^^^^^^^^^^^^^^^\n" +
-		"Javadoc: Invalid reference\n" +
-		"----------\n" +
-		"2. ERROR in foo\\bar\\package-info.java (at line 4)\n" +
-		"	* @see ClassInSamePackage#SOME_FIELD\n" +
-		"	       ^^^^^^^^^^^^^^^^^^\n" +
-		"Javadoc: Invalid reference\n" +
-		"----------\n" +
-		"3. ERROR in foo\\bar\\package-info.java (at line 5)\n" +
+		"1. ERROR in foo\\bar\\package-info.java (at line 5)\n" +
 		"	* @see ClassInSubPackage#foo\n" +
 		"	       ^^^^^^^^^^^^^^^^^\n" +
 		"Javadoc: ClassInSubPackage cannot be resolved to a type\n" +
 		"----------\n" +
-		"4. ERROR in foo\\bar\\package-info.java (at line 7)\n" +
+		"2. ERROR in foo\\bar\\package-info.java (at line 7)\n" +
 		"	* @see ClassInSubPackage#foo\n" +
 		"	       ^^^^^^^^^^^^^^^^^\n" +
 		"Javadoc: ClassInSubPackage cannot be resolved to a type\n" +
 		"----------\n" +
-		"5. ERROR in foo\\bar\\package-info.java (at line 8)\n" +
+		"3. ERROR in foo\\bar\\package-info.java (at line 8)\n" +
 		"	* @see ClassInEnclosingPackage\n" +
 		"	       ^^^^^^^^^^^^^^^^^^^^^^^\n" +
 		"Javadoc: ClassInEnclosingPackage cannot be resolved to a type\n" +
 		"----------\n" +
-		"6. ERROR in foo\\bar\\package-info.java (at line 10)\n" +
+		"4. ERROR in foo\\bar\\package-info.java (at line 10)\n" +
 		"	* @see ClassInEnclosingPackage\n" +
 		"	       ^^^^^^^^^^^^^^^^^^^^^^^\n" +
 		"Javadoc: ClassInEnclosingPackage cannot be resolved to a type\n" +
