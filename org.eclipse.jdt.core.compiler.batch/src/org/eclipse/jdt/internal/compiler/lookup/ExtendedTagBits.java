@@ -41,4 +41,7 @@ public interface ExtendedTagBits {
 	}
 
 	int IsNullAnnotationPackage = ASTNode.Bit1; // package
+
+	/** Method used as a method reference, e.g. in {@code Type::method} */
+	int IsUsedAsMethodReference = ASTNode.Bit5; // method
 }
