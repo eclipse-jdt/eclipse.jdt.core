@@ -828,6 +828,19 @@ public class NullAnnotationMatching {
 			if (otherAnnotations != Binding.NO_ANNOTATIONS)
 				mainType = environment.createAnnotatedType(mainType, otherAnnotations);
 		}
+		if (mainType instanceof ArrayBinding mainArray && otherType instanceof ArrayBinding otherArray
+				&& mainArray.dimensions == otherArray.dimensions) {
+			// outermost dimension has been handled above, now merge the leaf component type and inner dimensions:
+			TypeBinding leafType = mainArray.leafComponentType;
+			TypeBinding mergedLeafType = mergeTypeAnnotations(leafType, otherArray.leafComponentType, false, environment, shouldReplace);
+			AnnotationBinding[] otherInnerAnnotations = innerDimensionsAnnotations(otherArray);
+			if (mergedLeafType != leafType || otherInnerAnnotations != Binding.NO_ANNOTATIONS) { //$IDENTITY-COMPARISON$
+				mainType = environment.createArrayType(mergedLeafType, mainArray.dimensions, mainArray.getTypeAnnotations());
+				if (otherInnerAnnotations != Binding.NO_ANNOTATIONS)
+					mainType = environment.createAnnotatedType(mainType, otherInnerAnnotations);
+			}
+			return mainType;
+		}
 		if (mainType.isParameterizedType() && otherType.isParameterizedType()) {
 			ParameterizedTypeBinding ptb = (ParameterizedTypeBinding) type, otherPTB = (ParameterizedTypeBinding) otherType;
 			TypeBinding[] typeArguments = ptb.arguments;
@@ -841,6 +854,30 @@ public class NullAnnotationMatching {
 			}
 		}
 		return mainType;
+	}
+
+	/**
+	 * Answer the type annotations of all but the outermost dimension of the given array type,
+	 * in the serialized form expected by {@link LookupEnvironment#createAnnotatedType(TypeBinding, AnnotationBinding[])}
+	 * (i.e., with an empty first dimension).
+	 */
+	private static AnnotationBinding[] innerDimensionsAnnotations(ArrayBinding array) {
+		AnnotationBinding[] annotations = array.getTypeAnnotations();
+		int start = 0;
+		while (start < annotations.length && annotations[start] != null)
+			start++; // skip annotations of the outermost dimension
+		boolean hasInner = false;
+		for (int i = start + 1; i < annotations.length; i++) {
+			if (annotations[i] != null) {
+				hasInner = true;
+				break;
+			}
+		}
+		if (!hasInner)
+			return Binding.NO_ANNOTATIONS;
+		AnnotationBinding[] result = new AnnotationBinding[annotations.length - start];
+		System.arraycopy(annotations, start, result, 0, result.length); // starts with the null terminating the (empty) first dimension
+		return result;
 	}
 
 	/**
