@@ -390,7 +390,7 @@ public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext,
 		}
 		// Then code generation
 		if (needTruePart) {
-			this.valueIfTrue.generateOptimizedBoolean(currentScope, codeStream, trueLabel, falseLabel, valueRequired);
+			this.valueIfTrue.generateOptimizedBoolean(currentScope, codeStream, trueLabel, falseLabel, true);
 
 			if (needFalsePart) {
 				// Jump over the else part
@@ -426,7 +426,7 @@ public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext,
 				codeStream.removeNotDefinitelyAssignedVariables(currentScope, this.falseInitStateIndex);
 				codeStream.addDefinitelyAssignedVariables(currentScope, this.falseInitStateIndex);
 			}
-			this.valueIfFalse.generateOptimizedBoolean(currentScope, codeStream, trueLabel, falseLabel, valueRequired);
+			this.valueIfFalse.generateOptimizedBoolean(currentScope, codeStream, trueLabel, falseLabel, true);
 
 			// End of if statement
 			endifLabel.place();
@@ -572,9 +572,8 @@ public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext,
 			this.valueIfTrue.computeConversion(scope, valueIfTrueType, this.originalValueIfTrueType);
 			this.valueIfFalse.computeConversion(scope, valueIfFalseType, this.originalValueIfFalseType);
 			if (TypeBinding.equalsEquals(valueIfTrueType, TypeBinding.BOOLEAN)) {
-				// Forego attempts at optimization - this creates various correctness issues.
-				this.optimizedIfTrueConstant = this.valueIfTrue.constant; // not .optimizedBooleanConstant();
-				this.optimizedIfFalseConstant = this.valueIfFalse.constant; // not .optimizedBooleanConstant();
+				this.optimizedIfTrueConstant = this.valueIfTrue.optimizedBooleanConstant();
+				this.optimizedIfFalseConstant = this.valueIfFalse.optimizedBooleanConstant();
 				if (this.optimizedIfTrueConstant != Constant.NotAConstant
 						&& this.optimizedIfFalseConstant != Constant.NotAConstant
 						&& this.optimizedIfTrueConstant.booleanValue() == this.optimizedIfFalseConstant.booleanValue()) {

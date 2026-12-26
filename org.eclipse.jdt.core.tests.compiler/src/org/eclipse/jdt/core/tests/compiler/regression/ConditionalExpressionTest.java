@@ -812,4 +812,60 @@ public class ConditionalExpressionTest extends AbstractRegressionTest {
 				"y\n" +
 				"y");
 	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5938
+	// Sometimes ECJ evaluates conditional expressions involving boolean constants incorrectly
+	public void testIssue5938_2() {
+		if (this.complianceLevel < ClassFileConstants.JDK16)
+			return;
+		this.runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+						    static boolean g() {
+						        System.out.println("g");
+						        return true;
+						    }
+
+						    static String m(boolean c) {
+						        return ((c ? false & g() : false) ? "x" : "y") + ((c ? true & g() : false) ? "x" : "y")
+						                + ((c ? false & g() : true) ? "x" : "y") + ((c ? true & g() : true) ? "x" : "y") +
+
+						                ((c ? false | g() : false) ? "x" : "y") + ((c ? true | g() : false) ? "x" : "y")
+						                + ((c ? false | g() : true) ? "x" : "y") + ((c ? true | g() : true) ? "x" : "y") +
+
+						                ((c ? false : false & g()) ? "x" : "y") + ((c ? false : true & g()) ? "x" : "y")
+						                + ((c ? true : false & g()) ? "x" : "y") + ((c ? true : true & g()) ? "x" : "y") +
+
+						                ((c ? false : false | g()) ? "x" : "y") + ((c ? false : true | g()) ? "x" : "y")
+						                + ((c ? true : false | g()) ? "x" : "y") + ((c ? true : true | g()) ? "x" : "y");
+						    }
+
+						    public static void main(String[] args) {
+						        System.out.println(m(true));
+						        System.out.println(m(false));
+						    }
+						}
+						"""
+				},
+				"g\n" +
+				"g\n" +
+				"g\n" +
+				"g\n" +
+				"g\n" +
+				"g\n" +
+				"g\n" +
+				"g\n" +
+				"yxyxxxxxyyxxyyxx\n" +
+				"g\n" +
+				"g\n" +
+				"g\n" +
+				"g\n" +
+				"g\n" +
+				"g\n" +
+				"g\n" +
+				"g\n" +
+				"yyxxyyxxyxyxxxxx");
+	}
 }

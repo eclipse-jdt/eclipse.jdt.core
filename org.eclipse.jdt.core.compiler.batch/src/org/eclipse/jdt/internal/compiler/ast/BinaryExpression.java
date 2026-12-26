@@ -642,30 +642,6 @@ public void generateOptimizedBoolean(BlockScope currentScope, CodeStream codeStr
 				falseLabel,
 				valueRequired);
 			return;
-		case AND :
-			generateOptimizedLogicalAnd(
-				currentScope,
-				codeStream,
-				trueLabel,
-				falseLabel,
-				valueRequired);
-			return;
-		case OR :
-			generateOptimizedLogicalOr(
-				currentScope,
-				codeStream,
-				trueLabel,
-				falseLabel,
-				valueRequired);
-			return;
-		case XOR :
-			generateOptimizedLogicalXor(
-				currentScope,
-				codeStream,
-				trueLabel,
-				falseLabel,
-				valueRequired);
-			return;
 	}
 	super.generateOptimizedBoolean(
 		currentScope,
@@ -1253,83 +1229,6 @@ public void generateLogicalXor(BlockScope currentScope,	CodeStream codeStream, b
 	codeStream.recordPositionsFrom(codeStream.position, this.sourceEnd);
 }
 
-/**
- * Boolean generation for {@code &}
- */
-public void generateOptimizedLogicalAnd(BlockScope currentScope, CodeStream codeStream, BranchLabel trueLabel, BranchLabel falseLabel, boolean valueRequired) {
-	// Pruned misadventurous attempts at optimization that resulted in incorrect evaluation - no short circuiting is allowed in bitwise |&^
-	this.left.generateCode(currentScope, codeStream, valueRequired);
-	this.right.generateCode(currentScope, codeStream, valueRequired);
-	if (valueRequired) {
-		codeStream.iand();
-		if (falseLabel == null) {
-			if (trueLabel != null) {
-				// implicit falling through the FALSE case
-				codeStream.ifne(trueLabel);
-			}
-		} else {
-			// implicit falling through the TRUE case
-			if (trueLabel == null) {
-				codeStream.ifeq(falseLabel);
-			} else {
-				// no implicit fall through TRUE/FALSE --> should never occur
-			}
-		}
-	}
-	codeStream.recordPositionsFrom(codeStream.position, this.sourceEnd);
-}
-
-/**
- * Boolean generation for |
- */
-public void generateOptimizedLogicalOr(BlockScope currentScope, CodeStream codeStream, BranchLabel trueLabel, BranchLabel falseLabel, boolean valueRequired) {
-	// Pruned misadventurous attempts at optimization that resulted in incorrect evaluation - no short circuiting is allowed in bitwise |&^
-	this.left.generateCode(currentScope, codeStream, valueRequired);
-	this.right.generateCode(currentScope, codeStream, valueRequired);
-	if (valueRequired) {
-		codeStream.ior();
-		if (falseLabel == null) {
-			if (trueLabel != null) {
-				// implicit falling through the FALSE case
-				codeStream.ifne(trueLabel);
-			}
-		} else {
-			// implicit falling through the TRUE case
-			if (trueLabel == null) {
-				codeStream.ifeq(falseLabel);
-			} else {
-				// no implicit fall through TRUE/FALSE --> should never occur
-			}
-		}
-	}
-	codeStream.recordPositionsFrom(codeStream.position, this.sourceEnd);
-}
-
-/**
- * Boolean generation for ^
- */
-public void generateOptimizedLogicalXor(BlockScope currentScope, CodeStream codeStream, BranchLabel trueLabel, BranchLabel falseLabel, boolean valueRequired) {
-	// Pruned misadventurous attempts at optimization that resulted in incorrect evaluation - no short circuiting is allowed in bitwise |&^
-	this.left.generateCode(currentScope, codeStream, valueRequired);
-	this.right.generateCode(currentScope, codeStream, valueRequired);
-	if (valueRequired) {
-		codeStream.ixor();
-		if (falseLabel == null) {
-			if (trueLabel != null) {
-				// implicit falling through the FALSE case
-				codeStream.ifne(trueLabel);
-			}
-		} else {
-			// implicit falling through the TRUE case
-			if (trueLabel == null) {
-				codeStream.ifeq(falseLabel);
-			} else {
-				// no implicit fall through TRUE/FALSE --> should never occur
-			}
-		}
-	}
-	codeStream.recordPositionsFrom(codeStream.position, this.sourceEnd);
-}
 @Override
 public void buildStringForConcatenation(BlockScope blockScope, CodeStream codeStream, int typeID, StringBuilder recipe, List<TypeBinding> argTypes) {
 	if ((((this.bits & ASTNode.OperatorMASK) >> ASTNode.OperatorSHIFT) == OperatorIds.PLUS)
