@@ -65,6 +65,7 @@ static {
 //	TESTS_NAMES = new String[] { "testSourceType" };
 //	TESTS_NUMBERS = new int[] { 113671 };
 //	TESTS_RANGE = new int[] { 16, -1 };
+
 }
 
 /* (non-Javadoc)
@@ -1845,6 +1846,369 @@ public void testMethodReference17() throws CoreException {
  * OrPattern test.
  * (regression test for bug 5862 search : too many matches on search with OrPattern)
  */
+
+
+/**
+ * Regression test: references to a private method within its declaring class
+ * should be found by the Java search engine.
+ */
+public void testPrivateMethodReference01() throws Exception {
+        try {
+                IJavaProject project = createJavaProject("P", new String[] {"src"}, new String[0], "bin");
+                createFolder("/P/src/p");
+                createFile(
+                                "/P/src/p/X.java",
+                                "package p;\n" +
+                                "public class X {\n" +
+                                "    private void computeResourceFileName() {\n" +
+                                "    }\n" +
+                                "    public void caller() {\n" +
+                                "        computeResourceFileName();\n" +
+                                "    }\n" +
+                                "}\n"
+                );
+
+                waitForAutoBuild();
+                waitUntilIndexesReady();
+
+                IMethod method = findMethod(project, "p.X", "computeResourceFileName");
+                String foundReferences = searchForMethodReferences(method);
+
+                assertFalse(
+                                "Expected search to find the reference to the private method",
+                                foundReferences.isEmpty());
+                assertTrue(
+                                "Expected the reference to be inside caller(), but found:\n" + foundReferences,
+                                foundReferences.contains("caller()"));
+        } finally {
+                deleteProject("P");
+        }
+}
+
+public void testPrivateMethodReference02() throws Exception {
+    try {
+        IJavaProject project = createJavaProject(
+            "P",
+            new String[] {"src"},
+            new String[] {"JCL18_LIB"},
+            "bin",
+            "1.8"
+        );
+
+        createFolder("/P/src/p");
+
+        createFile(
+            "/P/src/p/ResourceGatherer.java",
+            "package p;\n" +
+            "class ResourceGatherer {\n" +
+            "    interface ResourceFactory {\n" +
+            "        String create(String name);\n" +
+            "    }\n" +
+            "    private static String computeResourceFileName(\n" +
+            "            String sourceFile, String resourceName) {\n" +
+            "        return sourceFile + resourceName;\n" +
+            "    }\n" +
+            "    public String includeResource() {\n" +
+            "        ResourceFactory factory = resourceName -> {\n" +
+            "            return computeResourceFileName(\"file\", resourceName);\n" +
+            "        };\n" +
+            "        return factory.create(\"resource\");\n" +
+            "    }\n" +
+            "}\n"
+        );
+
+        waitForAutoBuild();
+        waitUntilIndexesReady();
+
+        IMethod method = findMethod(
+            project,
+            "p.ResourceGatherer",
+            "computeResourceFileName"
+        );
+
+        String foundReferences = searchForMethodReferences(method);
+
+        assertFalse(
+            "Expected to find private static method reference inside lambda",
+            foundReferences.isEmpty()
+        );
+
+        assertTrue(
+            "Expected reference inside includeResource(), but found:\n"
+                + foundReferences,
+            foundReferences.contains("includeResource()")
+        );
+
+    } finally {
+        deleteProject("P");
+    }
+}
+
+public void testPrivateConstructorReference01() throws Exception {
+    try {
+        IJavaProject project = createJavaProject(
+            "P",
+            new String[] {"src"},
+            new String[] {"JCL18_LIB"},
+            "bin",
+            "1.8"
+        );
+
+        createFolder("/P/src/p");
+
+        createFile(
+            "/P/src/p/ResourceGatherer.java",
+            "package p;\n" +
+            "class ResourceGatherer {\n" +
+            "    public ResourceGatherer(String store,\n" +
+            "            String resourceFolder, String cssFolder) {\n" +
+            "    }\n" +
+            "}\n"
+        );
+
+        createFile(
+            "/P/src/p/ElementResolver.java",
+            "package p;\n" +
+            "public class ElementResolver {\n" +
+            "    public void resolve() {\n" +
+            "        new ResourceGatherer(\"store\", \"res\", \"css\");\n" +
+            "    }\n" +
+            "}\n"
+        );
+
+        waitForAutoBuild();
+        waitUntilIndexesReady();
+
+        IMethod constructor = findMethod(
+            project,
+            "p.ResourceGatherer",
+            "ResourceGatherer"
+        );
+
+        assertTrue(
+            "Expected constructor to exist",
+            constructor.exists()
+        );
+
+        assertTrue(
+            "Expected a constructor",
+            constructor.isConstructor()
+        );
+
+        String foundReferences =
+            searchForMethodReferences(constructor);
+
+        assertFalse(
+            "Expected search to find constructor reference",
+            foundReferences.isEmpty()
+        );
+
+        assertTrue(
+            "Expected reference inside resolve(), but found:\n"
+                + foundReferences,
+            foundReferences.contains("resolve()")
+        );
+
+    } finally {
+        deleteProject("P");
+    }
+}
+
+/**
+ * Regression test for issue #2810.
+ * Verify that a private method reference inside a lambda is
+ * found even when a preceding expression contains an invalid
+ * escape sequence.
+ */
+public void testPrivateMethodReference03() throws Exception {
+    checkMalformedString("STR.\"No resource with name '\\{resourceName}'.\"");
+}
+
+public void testReferenceAfterInvalidEscape() throws Exception {
+    checkMalformedString("\"bad\\q\"");
+}
+
+public void testReferenceAfterLongInvalidEscape() throws Exception {
+    checkMalformedString("\"bad\\q" + "x".repeat(50) + "\"");
+}
+
+public void testReferenceAfterEvenBackslashes() throws Exception {
+    checkMalformedString("\"bad\\q\\\\\"");
+}
+
+private void checkMalformedString(String expression) throws Exception {
+    try {
+        IJavaProject project = createJava23Project("P");
+
+        createFolder("/P/src/p");
+
+        createFile(
+            "/P/src/p/ResourceGatherer.java",
+            "package p;\n" +
+            "class ResourceGatherer {\n" +
+            "    interface ResourceFactory {\n" +
+            "        String create(String name);\n" +
+            "    }\n" +
+            "    interface ErrorFactory {\n" +
+            "        RuntimeException create();\n" +
+            "    }\n" +
+            "    private String getResource(String name, ErrorFactory error) {\n" +
+            "        return name;\n" +
+            "    }\n" +
+            "    private static String computeResourceFileName(\n" +
+            "            String sourceFile, String resourceName) {\n" +
+            "        return sourceFile + resourceName;\n" +
+            "    }\n" +
+            "    public String includeResource() {\n" +
+            "        ResourceFactory factory = resourceName -> {\n" +
+            "            String sourceFile = getResource(resourceName,\n" +
+            "                () -> new IllegalArgumentException(\n" +
+            "                    " + expression + "));\n" +
+            "            return computeResourceFileName(sourceFile, resourceName);\n" +
+            "        };\n" +
+            "        return factory.create(\"resource\");\n" +
+            "    }\n" +
+            "}\n"
+        );
+
+        waitForAutoBuild();
+        waitUntilIndexesReady();
+
+        IMethod method = findMethod(
+            project,
+            "p.ResourceGatherer",
+            "computeResourceFileName"
+        );
+
+        // Verify recovery and diagnostics in the same indexing parser.
+        String source = method.getCompilationUnit().getSource();
+
+        int call = source.indexOf(
+                "computeResourceFileName(sourceFile, resourceName)");
+
+        assertTrue("Missing invocation in test source", call >= 0);
+
+        class Requestor extends
+                org.eclipse.jdt.internal.compiler.SourceElementRequestorAdapter {
+
+            boolean invalidEscape;
+            boolean invocation;
+
+            @Override
+            public void acceptProblem(
+                    org.eclipse.jdt.core.compiler.CategorizedProblem problem) {
+                if (problem.getID() ==
+                        org.eclipse.jdt.core.compiler.IProblem.InvalidEscape) {
+                    this.invalidEscape = true;
+                }
+            }
+
+            @Override
+            public void acceptMethodReference(
+                    char[] name, int count, int offset) {
+                if (offset == call
+                        && count == 2
+                        && "computeResourceFileName".equals(new String(name))) {
+                    this.invocation = true;
+                }
+            }
+        }
+
+        Requestor requestor = new Requestor();
+
+        CompilerOptions options = new CompilerOptions();
+        options.sourceLevel = options.complianceLevel =
+                options.targetJDK = CompilerOptions.versionToJdkLevel("23");
+
+        org.eclipse.jdt.internal.core.search.indexing.IndexingParser parser =
+                new org.eclipse.jdt.internal.core.search.indexing.IndexingParser(
+                        requestor,
+                        new org.eclipse.jdt.internal.compiler.problem.DefaultProblemFactory(),
+                        options,
+                        true,
+                        true,
+                        true);
+
+        parser.parseCompilationUnit(
+                new org.eclipse.jdt.internal.compiler.batch.CompilationUnit(
+                        source.toCharArray(),
+                        "ResourceGatherer.java",
+                        null),
+                true,
+                null);
+
+        assertTrue(
+                "IndexingParser lost the subsequent method invocation",
+                requestor.invocation);
+
+        assertTrue(
+                "IndexingParser lost the invalid escape diagnostic",
+                requestor.invalidEscape);
+
+        // Verify working-copy search.
+        String foundReferences = searchForMethodReferences(method);
+
+        assertTrue(
+            "Expected reference inside includeResource(), but found:\n"
+                + foundReferences,
+            foundReferences.contains("includeResource()")
+        );
+
+        // Verify working-copy search.
+        ICompilationUnit workingCopy =
+                method.getCompilationUnit().getWorkingCopy(null);
+
+        try {
+            StringBuilder workingCopyResults = new StringBuilder();
+
+            SearchPattern pattern = SearchPattern.createPattern(
+                method,
+                IJavaSearchConstants.REFERENCES,
+                SearchPattern.R_EXACT_MATCH
+                    | SearchPattern.R_CASE_SENSITIVE
+                    | SearchPattern.R_ERASURE_MATCH
+            );
+
+            IJavaSearchScope scope = SearchEngine.createJavaSearchScope(
+                new IJavaElement[] {
+                    method.getAncestor(IJavaElement.PACKAGE_FRAGMENT)
+                }
+            );
+
+            SearchEngine engine = new SearchEngine(
+                new ICompilationUnit[] { workingCopy }
+            );
+
+            engine.search(
+                pattern,
+                new SearchParticipant[] {
+                    SearchEngine.getDefaultSearchParticipant()
+                },
+                scope,
+                new SearchRequestor() {
+                    @Override
+                    public void acceptSearchMatch(SearchMatch match)
+                            throws CoreException {
+                        workingCopyResults.append(match.getElement());
+                        workingCopyResults.append('\n');
+                    }
+                },
+                new NullProgressMonitor()
+            );
+
+            assertTrue(
+                "Expected working copy reference inside includeResource(), but found:\n"
+                    + workingCopyResults,
+                workingCopyResults.toString().contains("includeResource()")
+            );
+        } finally {
+            workingCopy.discardWorkingCopy();
+        }
+    } finally {
+        deleteProject("P");
+    }
+}
+
 public void testOrPattern() throws CoreException {
 	IMethod leftMethod = getCompilationUnit("JavaSearch", "src", "q9", "I.java")
 		.getType("I").getMethod("m", new String[] {});

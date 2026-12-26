@@ -11757,8 +11757,53 @@ try {
 protected boolean restartRecovery() {
 	return this.restartRecovery;
 }
+/**
+ * Returns whether invalid string escapes should be recovered
+ * to preserve subsequent references during search.
+ */
+protected boolean recoverInvalidEscapeForSearch() {
+    return false;
+}
 protected TerminalToken fetchNextToken() throws InvalidInputException {
-	return this.scanner.getNextToken();
+    try {
+        return this.scanner.getNextToken();
+    } catch (InvalidInputException e) {
+        if (!recoverInvalidEscapeForSearch() || !Scanner.INVALID_ESCAPE.equals(e.getMessage()))
+            throw e;
+        Scanner sc = this.scanner;
+        int end = invalidStringEnd(sc);
+        if (end < 0)
+            throw e;
+        if (!this.hasReportedError) {
+            problemReporter().scannerError(this, e.getMessage());
+            this.hasReportedError = true;
+        }
+        sc.currentPosition = end;
+        boolean member = this.currentToken == TokenNameDOT;
+        TerminalToken token = member ? TokenNameIdentifier : TokenNameStringLiteral;
+        sc.unicodeInitializeBuffer(0);
+        for (char c : member ? RecoveryScanner.FAKE_IDENTIFIER : new char[] {'"', '"'})
+            sc.unicodeStore(c);
+        sc.addTokenToLookBack(token);
+        return token;
+    }
+}
+// The scanner's error relocation is bounded. Find the first unescaped quote on this line.
+private static int invalidStringEnd(Scanner sc) {
+    int start = sc.startPosition;
+    int limit = Math.min(sc.eofPosition, sc.source.length);
+    if (start < 0 || start >= limit - 1 || sc.source[start] != '"' || sc.source[start + 1] == '"')
+        return -1;
+    boolean escaped = false;
+    for (int i = start + 1; i < limit; i++) {
+        char c = sc.source[i];
+        if (c == '\r' || c == '\n' || (escaped && c == 'u'))
+            return -1;
+        if (c == '"' && !escaped)
+            return i < sc.currentPosition - 1 ? -1 : i + 1;
+        escaped = c == '\\' && !escaped;
+    }
+    return -1;
 }
 public void parse(ConstructorDeclaration cd, CompilationUnitDeclaration unit, boolean recordLineSeparator) {
 	//only parse the method body of cd
