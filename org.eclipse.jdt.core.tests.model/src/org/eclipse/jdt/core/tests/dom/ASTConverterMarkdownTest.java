@@ -2673,4 +2673,45 @@ public class ASTConverterMarkdownTest extends ConverterTestSetup {
 			assertEquals("Incorrect Text content", "see src/ and lib/", text);
 		}
 	}
+
+	public void testMarkdownTrailingStars() throws JavaModelException {
+		String source = """
+				/// **The moving part is *not* added.**
+				///
+				public class Markdown {}
+				""";
+		this.workingCopies = new ICompilationUnit[1];
+		this.workingCopies[0] = getWorkingCopy("/Converter_25/src/markdown/Markdown.java", source, null);
+		if (this.docCommentSupport.equals(JavaCore.ENABLED)) {
+			CompilationUnit compilUnit = (CompilationUnit) runConversion(this.workingCopies[0], true);
+			TypeDeclaration typedeclaration =  (TypeDeclaration) compilUnit.types().get(0);
+			Javadoc javadoc = typedeclaration.getJavadoc();
+			TagElement parentTag = (TagElement)javadoc.tags().get(0);
+			List<?> childElements = parentTag.fragments();
+			assertEquals("Invalid Element Count", 1, childElements.size());
+			String text = ((TextElement)childElements.get(0)).getText();
+			assertEquals("Incorrect Text content", "**The moving part is *not* added.**", text);
+		}
+	}
+
+	public void testMarkdownStarsAroundLink() throws JavaModelException {
+		String source = """
+				/// **[String]**
+				///
+				public class Markdown {}
+				""";
+		this.workingCopies = new ICompilationUnit[1];
+		this.workingCopies[0] = getWorkingCopy("/Converter_25/src/markdown/Markdown.java", source, null);
+		if (this.docCommentSupport.equals(JavaCore.ENABLED)) {
+			CompilationUnit compilUnit = (CompilationUnit) runConversion(this.workingCopies[0], true);
+			TypeDeclaration typedeclaration =  (TypeDeclaration) compilUnit.types().get(0);
+			Javadoc javadoc = typedeclaration.getJavadoc();
+			TagElement parentTag = (TagElement)javadoc.tags().get(0);
+			List<?> childElements = parentTag.fragments();
+			assertEquals("Invalid Element Count", 3, childElements.size());
+			assertEquals("Incorrect Text content", "**", ((TextElement)childElements.get(0)).getText());
+			assertEquals("Incorrect Tag name", TagElement.TAG_LINK, ((TagElement)childElements.get(1)).getTagName());
+			assertEquals("Incorrect Text content", "**", ((TextElement)childElements.get(2)).getText());
+		}
+	}
 }
