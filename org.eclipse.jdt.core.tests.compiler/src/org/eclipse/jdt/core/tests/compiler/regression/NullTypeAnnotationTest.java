@@ -20299,6 +20299,45 @@ public void testGH5070_arrays() {
 		getCompilerOptions(),
 		"");
 }
+// null annotations on array element types must be merged independent of the order of bounds
+public void testGH5070_arrays_nested() {
+	runConformTestWithLibs(new String[] {
+			"GenericsOrder.java",
+			"""
+			import org.eclipse.jdt.annotation.*;
+
+			public class GenericsOrder {
+
+				@NonNull String [] @Nullable[] fArray = {};
+
+				public <T extends a & b> @NonNull String @NonNull[] test1(T my) { // 1: a & b
+					if (my != null) {
+						my.p(fArray);
+						return my.m()[0];
+					}
+					return new @NonNull String[] { "" };
+				}
+				public <T extends b & a> @NonNull String @NonNull[] test2(T my) { // 2: b & a
+					if (my != null) {
+						my.p(fArray);
+						return my.m()[0];
+					}
+					return new @NonNull String[] { "" };
+				}
+			}
+			interface a {
+				@NonNull String @NonNull[] @Nullable[] m();
+				void p(@NonNull String[] @Nullable[] arg);
+			}
+			interface b {
+				@NonNull String @NonNull[] @NonNull[] m();
+				void p(@NonNull String[] @NonNull[] arg);
+			}
+			"""
+		},
+		getCompilerOptions(),
+		"");
+}
 public void testGH5249() {
 	runConformTestWithLibs(true, new String[] {
 			"Test.java",
