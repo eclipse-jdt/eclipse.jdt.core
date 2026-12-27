@@ -12532,4 +12532,31 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 				},
 				"V");
 	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5993
+	public void testIssue5993() {
+		runConformTest(
+				new String[] {
+						"X.java",
+						"""
+						public class X {
+							public static void main(String[] args) {
+								Object o = "";
+								switch (o) {
+									case Integer i when i > 0 -> {
+										try {
+											break;
+										} catch (RuntimeException e) {
+										}
+									}
+									case Object x -> {
+									}
+								}
+								System.out.println("ok");
+							}
+						}
+						""",
+				},
+				"ok");
+	}
 }
