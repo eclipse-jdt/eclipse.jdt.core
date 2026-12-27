@@ -4891,6 +4891,33 @@ public void testIssue5968_optimize_unused_local() throws Exception {
 		customOptions);
 }
 
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5994
+// VerifyError for a continue in both try and finally in a for-each, back since #5979
+public void testIssue5994() throws Exception {
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+				public static void main(String[] args) {
+					for (String s : new String[1]) {
+						try {
+							continue;
+						} finally {
+							continue;
+						}
+					}
+					System.out.println("ok");
+				}
+			}
+			""",
+		},
+		"ok",
+		customOptions);
+}
+
 public static Class testClass() {
 	return TryStatementTest.class;
 }
