@@ -339,7 +339,7 @@ public void generateCode(BlockScope currentScope, CodeStream codeStream) {
 				(!pattern.isUnguarded() || pattern.containsPatternVariable(true) || pattern.nestsPattern())) {
 
 		// Case statement calls for additional code generation. In fact we may be entirely in the wrong case!
-		BranchLabel patternMatchLabel = new BranchLabel(codeStream);
+		BranchLabel patternMatchLabel = new BranchLabel(codeStream, BranchLabel.ANCHORED);
 		BranchLabel matchFailLabel = new BranchLabel(codeStream);
 
 		codeStream.load(this.swich.selector);
