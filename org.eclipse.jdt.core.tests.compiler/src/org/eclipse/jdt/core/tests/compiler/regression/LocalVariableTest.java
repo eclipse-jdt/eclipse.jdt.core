@@ -1207,6 +1207,144 @@ public void testIssue5928() {
 			null);
 }
 
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/4030
+// Unused local elimination may cause side effects to vanish
+public void testIssue4030() {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+	this.runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				public class X {
+				    public static void main(String[] args) {
+				    	try {
+				        	int result = (Integer) null;
+			        	} catch (NullPointerException npe) {
+				       		System.out.println("Caught NPE");
+			        	}
+				    }
+				}
+				""",
+			},
+			"Caught NPE",
+			options);
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5839
+// Removing unused locals drops code that has to throw: a for-each over a null array, and x /= 0
+public void testIssue5839() {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+	this.runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				public class X {
+					static void loop(Object[] a) {
+						for (Object o : a) {
+						}
+					}
+
+					static void divide(int i) {
+						int x = i;
+						x /= 0;
+					}
+
+					static void longdivide(int i, long d) {
+						int x = i;
+						x /= d;
+					}
+
+					static void modulus(int i) {
+						int x = i;
+						x %= 0;
+					}
+
+					static void longmodulus(int i, long d) {
+						int x = i;
+						x %= d;
+					}
+
+					public static void main(String[] args) {
+						try {
+							loop(null);
+							System.out.println("loop: no exception");
+						} catch (NullPointerException e) {
+							System.out.println("loop: NullPointerException");
+						}
+						try {
+							divide(1);
+							System.out.println("divide: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("divide: ArithmeticException");
+						}
+						try {
+							longdivide(1, 0L);
+							System.out.println("long divide: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("long divide: ArithmeticException");
+						}
+						try {
+							modulus(1);
+							System.out.println("modulus: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("modulus: ArithmeticException");
+						}
+						try {
+							longmodulus(1, 0L);
+							System.out.println("long modulus: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("long modulus: ArithmeticException");
+						}
+
+					}
+				}
+				""",
+			},
+			"loop: NullPointerException\n" +
+			"divide: ArithmeticException\n" +
+			"long divide: ArithmeticException\n" +
+			"modulus: ArithmeticException\n" +
+			"long modulus: ArithmeticException",
+			options);
+}
+
+//https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5839
+//Removing unused locals drops code that has to throw: a for-each over a null array, and x /= 0
+public void testIssue5839_2() {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+	this.runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.Collection;
+
+				public class X {
+
+					static void loop(Collection<String> c) {
+						for (Object o : c) {
+
+						}
+					}
+
+					public static void main(String[] args) {
+						try {
+							loop(null);
+							System.out.println("loop: no exception");
+						} catch (NullPointerException e) {
+							System.out.println("loop: NullPointerException");
+						}
+
+					}
+				}
+				""",
+			},
+			"loop: NullPointerException",
+			options);
+}
+
 public static Class testClass() {
 	return LocalVariableTest.class;
 }

@@ -119,6 +119,8 @@ public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext, Fl
 	} else {
 		this.bits &= ~FirstAssignmentToLocal;  // int i = (i = 0);
 	}
+	if ((this.initialization.implicitConversion & UNBOXING) != 0)
+		this.binding.useFlag = LocalVariableBinding.USED; // preserve side effects
 	flowInfo.markAsDefinitelyAssigned(this.binding);
 	if (compilerOptions.isAnnotationBasedNullAnalysisEnabled) {
 		nullStatus = NullAnnotationMatching.checkAssignment(currentScope, flowContext, this.binding, flowInfo, nullStatus, this.initialization, this.initialization.resolvedType);
