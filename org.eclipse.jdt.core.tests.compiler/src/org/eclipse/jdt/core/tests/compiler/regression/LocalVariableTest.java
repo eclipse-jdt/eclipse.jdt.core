@@ -1345,6 +1345,105 @@ public void testIssue5839_2() {
 			options);
 }
 
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5992
+// Unused local: x /= y still loses the ArithmeticException when y is a char, short, byte or Integer
+public void testIssue5992() {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+	this.runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				public class X {
+					public static void main(String[] args) {
+						try {
+							int x = 1;
+							x /= (char) 0;
+							System.out.println("divide: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("divide: ArithmeticException");
+						}
+						try {
+							int x = 1;
+							x /= (byte) 0;
+							System.out.println("divide: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("divide: ArithmeticException");
+						}
+						try {
+							int x = 1;
+							x /= (short) 0;
+							System.out.println("divide: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("divide: ArithmeticException");
+						}
+						try {
+							int x = 1;
+							x /= (Integer) 0;
+							System.out.println("divide: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("divide: ArithmeticException");
+						}
+						try {
+							int x = 1;
+							x /= (Long) 0L;
+							System.out.println("divide: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("divide: ArithmeticException");
+						}
+
+						try {
+							int x = 1;
+							x %= (char) 0;
+							System.out.println("modulus: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("modulus: ArithmeticException");
+						}
+						try {
+							int x = 1;
+							x %= (byte) 0;
+							System.out.println("modulus: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("modulus: ArithmeticException");
+						}
+						try {
+							int x = 1;
+							x %= (short) 0;
+							System.out.println("modulus: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("modulus: ArithmeticException");
+						}
+						try {
+							int x = 1;
+							x %= (Integer) 0;
+							System.out.println("modulus: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("modulus: ArithmeticException");
+						}
+						try {
+							int x = 1;
+							x %= (Long) 0L;
+							System.out.println("modulus: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("modulus: ArithmeticException");
+						}
+					}
+				}
+				""",
+			},
+			"divide: ArithmeticException\n" +
+			"divide: ArithmeticException\n" +
+			"divide: ArithmeticException\n" +
+			"divide: ArithmeticException\n" +
+			"divide: ArithmeticException\n" +
+			"modulus: ArithmeticException\n" +
+			"modulus: ArithmeticException\n" +
+			"modulus: ArithmeticException\n" +
+			"modulus: ArithmeticException\n" +
+			"modulus: ArithmeticException",
+			options);
+}
+
 public static Class testClass() {
 	return LocalVariableTest.class;
 }

@@ -226,8 +226,7 @@ public class ForeachStatement extends Statement {
 				&& this.elementVariable.binding.resolvedPosition == -1
 				&& this.kind == ARRAY) {
 			this.collection.generateCode(this.scope, codeStream, true);
-			codeStream.iconst_0();
-			codeStream.arrayAt(this.collectionElementType.id);
+			codeStream.arraylength();
 			codeStream.pop(this.collectionElementType);
 			codeStream.exitUserScope(this.scope);
 			if (this.mergedInitStateIndex != -1) {

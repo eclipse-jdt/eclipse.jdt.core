@@ -88,8 +88,17 @@ public FlowInfo analyseAssignment(BlockScope currentScope, FlowContext flowConte
 							int operator = compoundAssignment.operator;
 							if (operator == OperatorIds.DIVIDE || operator == OperatorIds.REMAINDER) {
 								TypeBinding rhsType = assignment.expression.resolvedType;
-								if (rhsType.id == TypeIds.T_int || rhsType.id == TypeIds.T_long)
-									localBinding.useFlag = LocalVariableBinding.USED; // preserve side effects
+								switch (rhsType.id) {
+									case TypeIds.T_int :
+									case TypeIds.T_long:
+									case TypeIds.T_char:
+									case TypeIds.T_byte:
+									case TypeIds.T_short:
+									case TypeIds.T_JavaLangInteger:
+									case TypeIds.T_JavaLangLong:
+										localBinding.useFlag = LocalVariableBinding.USED; // preserve side effects
+										break;
+								}
 							}
 						}
 						// use values < 0 to count the number of compound uses:

@@ -477,21 +477,20 @@ public void test014() throws Exception {
 		"     6  iastore\n" +
 		"     7  astore_1 [tab]\n" +
 		"     8  aload_1 [tab]\n" +
-		"     9  iconst_0\n" +
-		"    10  iaload\n" +
-		"    11  pop\n" +
-		"    12  getstatic java.lang.System.out : java.io.PrintStream [16]\n" +
-		"    15  ldc <String \"SUCCESS\"> [22]\n" +
-		"    17  invokevirtual java.io.PrintStream.println(java.lang.String) : void [24]\n" +
-		"    20  return\n" +
+		"     9  arraylength\n" +
+		"    10  pop\n" +
+		"    11  getstatic java.lang.System.out : java.io.PrintStream [16]\n" +
+		"    14  ldc <String \"SUCCESS\"> [22]\n" +
+		"    16  invokevirtual java.io.PrintStream.println(java.lang.String) : void [24]\n" +
+		"    19  return\n" +
 		"      Line numbers:\n" +
 		"        [pc: 0, line: 4]\n" +
 		"        [pc: 8, line: 5]\n" +
-		"        [pc: 12, line: 7]\n" +
-		"        [pc: 20, line: 8]\n" +
+		"        [pc: 11, line: 7]\n" +
+		"        [pc: 19, line: 8]\n" +
 		"      Local variable table:\n" +
-		"        [pc: 0, pc: 21] local: args index: 0 type: java.lang.String[]\n" +
-		"        [pc: 8, pc: 21] local: tab index: 1 type: int[]\n" +
+		"        [pc: 0, pc: 20] local: args index: 0 type: java.lang.String[]\n" +
+		"        [pc: 8, pc: 20] local: tab index: 1 type: int[]\n" +
 		"}";
 
 	File f = new File(OUTPUT_DIR + File.separator + "X.class");
@@ -536,21 +535,20 @@ public void test015() throws Exception {
 		"     6  iastore\n" +
 		"     7  astore_1 [tab]\n" +
 		"     8  aload_1 [tab]\n" +
-		"     9  iconst_0\n" +
-		"    10  iaload\n" +
-		"    11  pop\n" +
-		"    12  getstatic java.lang.System.out : java.io.PrintStream [16]\n" +
-		"    15  ldc <String \"SUCCESS\"> [22]\n" +
-		"    17  invokevirtual java.io.PrintStream.println(java.lang.String) : void [24]\n" +
-		"    20  return\n" +
+		"     9  arraylength\n" +
+		"    10  pop\n" +
+		"    11  getstatic java.lang.System.out : java.io.PrintStream [16]\n" +
+		"    14  ldc <String \"SUCCESS\"> [22]\n" +
+		"    16  invokevirtual java.io.PrintStream.println(java.lang.String) : void [24]\n" +
+		"    19  return\n" +
 		"      Line numbers:\n" +
 		"        [pc: 0, line: 4]\n" +
 		"        [pc: 8, line: 5]\n" +
-		"        [pc: 12, line: 6]\n" +
-		"        [pc: 20, line: 7]\n" +
+		"        [pc: 11, line: 6]\n" +
+		"        [pc: 19, line: 7]\n" +
 		"      Local variable table:\n" +
-		"        [pc: 0, pc: 21] local: args index: 0 type: java.lang.String[]\n" +
-		"        [pc: 8, pc: 21] local: tab index: 1 type: int[]\n" +
+		"        [pc: 0, pc: 20] local: args index: 0 type: java.lang.String[]\n" +
+		"        [pc: 8, pc: 20] local: tab index: 1 type: int[]\n" +
 		"}";
 
 	File f = new File(OUTPUT_DIR + File.separator + "X.class");
@@ -2212,18 +2210,17 @@ public void test041() throws Exception {
 
 	String expectedOutput =
 			"  // Method descriptor #15 ([Ljava/lang/String;)V\n" +
-			"  // Stack: 2, Locals: 1\n" +
+			"  // Stack: 1, Locals: 1\n" +
 			"  public static void main(java.lang.String[] args);\n" +
 			"    0  invokestatic X.initForEach() : int[] [16]\n" +
-			"    3  iconst_0\n" +
-			"    4  iaload\n" +
-			"    5  pop\n" +
-			"    6  return\n" +
+			"    3  arraylength\n" +
+			"    4  pop\n" +
+			"    5  return\n" +
 			"      Line numbers:\n" +
 			"        [pc: 0, line: 3]\n" +
-			"        [pc: 6, line: 5]\n" +
+			"        [pc: 5, line: 5]\n" +
 			"      Local variable table:\n" +
-			"        [pc: 0, pc: 7] local: args index: 0 type: java.lang.String[]\n" +
+			"        [pc: 0, pc: 6] local: args index: 0 type: java.lang.String[]\n" +
 			"  \n";
 
 	File f = new File(OUTPUT_DIR + File.separator + "X.class");
@@ -2326,16 +2323,15 @@ public void test043() throws Exception {
 
 	String expectedOutput =
 			"  // Method descriptor #6 ()V\n" +
-			"  // Stack: 2, Locals: 0\n" +
+			"  // Stack: 1, Locals: 0\n" +
 			"  public static void foo();\n" +
 			"    0  invokestatic X.initForEach() : int[] [21]\n" +
-			"    3  iconst_0\n" +
-			"    4  iaload\n" +
-			"    5  pop\n" +
-			"    6  return\n" +
+			"    3  arraylength\n" +
+			"    4  pop\n" +
+			"    5  return\n" +
 			"      Line numbers:\n" +
 			"        [pc: 0, line: 6]\n" +
-			"        [pc: 6, line: 8]\n" +
+			"        [pc: 5, line: 8]\n" +
 			"  \n";
 
 	File f = new File(OUTPUT_DIR + File.separator + "X.class");
@@ -3090,6 +3086,27 @@ public void testBug508215() throws Exception {
 	if (index == -1) {
 		assertEquals("Wrong contents", expectedOutput, result);
 	}
+}
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5991
+// Regression: for-each with an empty body throws ArrayIndexOutOfBoundsException for an empty array since #5988
+public void testIssue5991() throws Exception {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+				public static void main(String[] args) {
+					for (String s : new String[0]) {
+					}
+					System.out.println("ok");
+				}
+			}
+			""",
+		},
+		"ok",
+		options);
 }
 public static Class testClass() {
 	return ForeachStatementTest.class;
