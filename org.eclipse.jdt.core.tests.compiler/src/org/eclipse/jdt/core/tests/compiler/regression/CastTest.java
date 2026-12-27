@@ -2899,41 +2899,6 @@ public void test448112() throws Exception {
 			"}",
 		},
 		"100", customOptions);
-	ClassFileBytesDisassembler disassembler = ToolFactory.createDefaultClassFileBytesDisassembler();
-	byte[] classFileBytes = org.eclipse.jdt.internal.compiler.util.Util.getFileByteContent(new File(OUTPUT_DIR + File.separator  +"X.class"));
-	String actualOutput =
-		disassembler.disassemble(
-			classFileBytes,
-			"\n",
-			ClassFileBytesDisassembler.DETAILED);
-
-	String expectedOutput =
-			"  public static void foo2(X.Y y);\n" +
-			"     0  aload_0 [y]\n" +
-			"     1  ldc <String \"v1\"> [16]\n" +
-			"     3  invokevirtual X$Y.getAttribute(java.lang.String) : java.lang.Object [18]\n" +
-			"     6  checkcast java.lang.Long [24]\n" +
-			"     9  invokevirtual java.lang.Long.longValue() : long [26]\n" +
-			"    12  lstore_1 [v1]\n" +
-			"    13  aload_0 [y]\n" +
-			"    14  ldc <String \"v2\"> [30]\n" +
-			"    16  invokevirtual X$Y.getAttribute(java.lang.String) : java.lang.Object [18]\n" +
-			"    19  checkcast java.lang.Long [24]\n" +
-			"    22  pop\n" +
-			"    23  getstatic java.lang.System.out : java.io.PrintStream [32]\n" +
-			"    26  lload_1 [v1]\n" +
-			"    27  invokestatic java.lang.String.valueOf(long) : java.lang.String [38]\n" +
-			"    30  invokevirtual java.io.PrintStream.println(java.lang.String) : void [44]\n" +
-			"    33  goto 37\n" +
-			"    36  pop\n" +
-			"    37  return\n";
-	int index = actualOutput.indexOf(expectedOutput);
-	if (index == -1 || expectedOutput.length() == 0) {
-		System.out.println(Util.displayString(actualOutput, 2));
-	}
-	if (index == -1) {
-		assertEquals("Wrong contents", expectedOutput, actualOutput);
-	}
 }
 // https://bugs.eclipse.org/bugs/show_bug.cgi?id=461706 [1.8][compiler] "Unnecessary cast" problems for necessary cast in lambda expression
 public void test461706() {

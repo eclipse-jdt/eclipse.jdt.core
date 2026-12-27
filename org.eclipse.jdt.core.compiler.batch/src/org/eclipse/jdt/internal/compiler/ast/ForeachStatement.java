@@ -225,7 +225,10 @@ public class ForeachStatement extends Statement {
 		if (hasEmptyAction
 				&& this.elementVariable.binding.resolvedPosition == -1
 				&& this.kind == ARRAY) {
-			this.collection.generateCode(this.scope, codeStream, false);
+			this.collection.generateCode(this.scope, codeStream, true);
+			codeStream.iconst_0();
+			codeStream.arrayAt(this.collectionElementType.id);
+			codeStream.pop(this.collectionElementType);
 			codeStream.exitUserScope(this.scope);
 			if (this.mergedInitStateIndex != -1) {
 				codeStream.removeNotDefinitelyAssignedVariables(currentScope, this.mergedInitStateIndex);

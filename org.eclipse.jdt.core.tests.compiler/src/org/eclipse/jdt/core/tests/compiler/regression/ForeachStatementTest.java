@@ -476,17 +476,23 @@ public void test014() throws Exception {
 		"     5  iconst_1\n" +
 		"     6  iastore\n" +
 		"     7  astore_1 [tab]\n" +
-		"     8  getstatic java.lang.System.out : java.io.PrintStream [16]\n" +
-		"    11  ldc <String \"SUCCESS\"> [22]\n" +
-		"    13  invokevirtual java.io.PrintStream.println(java.lang.String) : void [24]\n" +
-		"    16  return\n" +
+		"     8  aload_1 [tab]\n" +
+		"     9  iconst_0\n" +
+		"    10  iaload\n" +
+		"    11  pop\n" +
+		"    12  getstatic java.lang.System.out : java.io.PrintStream [16]\n" +
+		"    15  ldc <String \"SUCCESS\"> [22]\n" +
+		"    17  invokevirtual java.io.PrintStream.println(java.lang.String) : void [24]\n" +
+		"    20  return\n" +
 		"      Line numbers:\n" +
 		"        [pc: 0, line: 4]\n" +
-		"        [pc: 8, line: 7]\n" +
-		"        [pc: 16, line: 8]\n" +
+		"        [pc: 8, line: 5]\n" +
+		"        [pc: 12, line: 7]\n" +
+		"        [pc: 20, line: 8]\n" +
 		"      Local variable table:\n" +
-		"        [pc: 0, pc: 17] local: args index: 0 type: java.lang.String[]\n" +
-		"        [pc: 8, pc: 17] local: tab index: 1 type: int[]\n";
+		"        [pc: 0, pc: 21] local: args index: 0 type: java.lang.String[]\n" +
+		"        [pc: 8, pc: 21] local: tab index: 1 type: int[]\n" +
+		"}";
 
 	File f = new File(OUTPUT_DIR + File.separator + "X.class");
 	byte[] classFileBytes = org.eclipse.jdt.internal.compiler.util.Util.getFileByteContent(f);
@@ -529,17 +535,23 @@ public void test015() throws Exception {
 		"     5  iconst_1\n" +
 		"     6  iastore\n" +
 		"     7  astore_1 [tab]\n" +
-		"     8  getstatic java.lang.System.out : java.io.PrintStream [16]\n" +
-		"    11  ldc <String \"SUCCESS\"> [22]\n" +
-		"    13  invokevirtual java.io.PrintStream.println(java.lang.String) : void [24]\n" +
-		"    16  return\n" +
+		"     8  aload_1 [tab]\n" +
+		"     9  iconst_0\n" +
+		"    10  iaload\n" +
+		"    11  pop\n" +
+		"    12  getstatic java.lang.System.out : java.io.PrintStream [16]\n" +
+		"    15  ldc <String \"SUCCESS\"> [22]\n" +
+		"    17  invokevirtual java.io.PrintStream.println(java.lang.String) : void [24]\n" +
+		"    20  return\n" +
 		"      Line numbers:\n" +
 		"        [pc: 0, line: 4]\n" +
-		"        [pc: 8, line: 6]\n" +
-		"        [pc: 16, line: 7]\n" +
+		"        [pc: 8, line: 5]\n" +
+		"        [pc: 12, line: 6]\n" +
+		"        [pc: 20, line: 7]\n" +
 		"      Local variable table:\n" +
-		"        [pc: 0, pc: 17] local: args index: 0 type: java.lang.String[]\n" +
-		"        [pc: 8, pc: 17] local: tab index: 1 type: int[]\n";
+		"        [pc: 0, pc: 21] local: args index: 0 type: java.lang.String[]\n" +
+		"        [pc: 8, pc: 21] local: tab index: 1 type: int[]\n" +
+		"}";
 
 	File f = new File(OUTPUT_DIR + File.separator + "X.class");
 	byte[] classFileBytes = org.eclipse.jdt.internal.compiler.util.Util.getFileByteContent(f);
@@ -2199,12 +2211,20 @@ public void test041() throws Exception {
 		"initForEach");
 
 	String expectedOutput =
-		"  // Method descriptor #15 ([Ljava/lang/String;)V\n" +
-		"  // Stack: 1, Locals: 1\n" +
-		"  public static void main(java.lang.String[] args);\n" +
-		"    0  invokestatic X.initForEach() : int[] [16]\n" +
-		"    3  pop\n" +
-		"    4  return\n";
+			"  // Method descriptor #15 ([Ljava/lang/String;)V\n" +
+			"  // Stack: 2, Locals: 1\n" +
+			"  public static void main(java.lang.String[] args);\n" +
+			"    0  invokestatic X.initForEach() : int[] [16]\n" +
+			"    3  iconst_0\n" +
+			"    4  iaload\n" +
+			"    5  pop\n" +
+			"    6  return\n" +
+			"      Line numbers:\n" +
+			"        [pc: 0, line: 3]\n" +
+			"        [pc: 6, line: 5]\n" +
+			"      Local variable table:\n" +
+			"        [pc: 0, pc: 7] local: args index: 0 type: java.lang.String[]\n" +
+			"  \n";
 
 	File f = new File(OUTPUT_DIR + File.separator + "X.class");
 	byte[] classFileBytes = org.eclipse.jdt.internal.compiler.util.Util.getFileByteContent(f);
@@ -2305,15 +2325,18 @@ public void test043() throws Exception {
 		"initForEach");
 
 	String expectedOutput =
-		"  // Method descriptor #6 ()V\n" +
-		"  // Stack: 1, Locals: 0\n" +
-		"  public static void foo();\n" +
-		"    0  invokestatic X.initForEach() : int[] [21]\n" +
-		"    3  pop\n" +
-		"    4  return\n" +
-		"      Line numbers:\n" +
-		"        [pc: 0, line: 6]\n" +
-		"        [pc: 4, line: 8]\n";
+			"  // Method descriptor #6 ()V\n" +
+			"  // Stack: 2, Locals: 0\n" +
+			"  public static void foo();\n" +
+			"    0  invokestatic X.initForEach() : int[] [21]\n" +
+			"    3  iconst_0\n" +
+			"    4  iaload\n" +
+			"    5  pop\n" +
+			"    6  return\n" +
+			"      Line numbers:\n" +
+			"        [pc: 0, line: 6]\n" +
+			"        [pc: 6, line: 8]\n" +
+			"  \n";
 
 	File f = new File(OUTPUT_DIR + File.separator + "X.class");
 	byte[] classFileBytes = org.eclipse.jdt.internal.compiler.util.Util.getFileByteContent(f);
