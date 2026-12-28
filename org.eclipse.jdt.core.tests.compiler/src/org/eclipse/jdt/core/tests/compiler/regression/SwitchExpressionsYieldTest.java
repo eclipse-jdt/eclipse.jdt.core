@@ -10092,4 +10092,65 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				"false\n" +
 				"true");
 	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/6002
+	// VerifyError for a continue in a synchronized block in a while with a pattern variable, in a switch expression operand
+	public void testIssue6002() {
+		if (this.complianceLevel < ClassFileConstants.JDK16)
+			return;
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						public static void main(String[] args) {
+							Object o = "";
+							System.out.println(switch (1) {
+								default -> {
+									while (o instanceof Integer i) {
+										synchronized (o) {
+											continue;
+										}
+									}
+									yield 1;
+								}
+							});
+						}
+					}
+					"""
+				},
+				"1");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/6002
+	// VerifyError for a continue in a synchronized block in a while with a pattern variable, in a switch expression operand
+	public void testIssue6002_2() {
+		if (this.complianceLevel < ClassFileConstants.JDK16)
+			return;
+		Map<String, String> customOptions = getCompilerOptions();
+		customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						public static void main(String[] args) {
+							Object o = "";
+							System.out.println(switch (1) {
+								default -> {
+									while (o instanceof Integer i) {
+										synchronized (o) {
+											continue;
+										}
+									}
+									yield 1;
+								}
+							});
+						}
+					}
+					"""
+				},
+				"1",
+				customOptions);
+	}
 }
