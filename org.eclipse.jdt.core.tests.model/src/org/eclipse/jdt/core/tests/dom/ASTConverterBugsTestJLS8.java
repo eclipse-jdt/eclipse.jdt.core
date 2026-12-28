@@ -14,6 +14,7 @@
 package org.eclipse.jdt.core.tests.dom;
 
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.List;
 import junit.framework.Test;
 import junit.framework.TestSuite;
@@ -1253,5 +1254,62 @@ public void testGH4668() throws Exception {
 	assertProblems("unexpected problems",
 			"", // problem is reported against package-info, not NonNullByDefault
 			cu.getProblems(), nnbdSource.toCharArray());
+}
+public void testMissingEnumInValueOfMissingAnnotation() throws Exception {
+	try {
+		IJavaProject project = createJavaProject("P", new String[] { "src" }, new String[] { "CONVERTER_JCL18_LIB" }, "bin", "1.8", true);
+		String annotationJar = getWorkspacePath() + "P/annotation.jar";
+		String libraryJar = getWorkspacePath() + "P/library.jar";
+		createJar(new String[] {
+				"api/API.java",
+				"""
+				package api;
+				public @interface API {
+					Status status();
+					enum Status { STABLE }
+				}
+				"""
+			}, annotationJar, null, "1.8");
+		createJar(new String[] {
+				"lib/Lib.java",
+				"""
+				package lib;
+				import api.API;
+				public class Lib {
+					@API(status = API.Status.STABLE)
+					public static void foo() {}
+				}
+				"""
+			}, libraryJar, new String[] { annotationJar }, "1.8");
+		addLibraryEntry(project, libraryJar, false);
+		createFolder("/P/src/p");
+		createFile("/P/src/p/X.java", """
+				package p;
+				public class X {
+					void bar() {
+						lib.Lib.foo();
+					}
+				}
+				""");
+		ASTParser parser = createASTParser();
+		parser.setResolveBindings(true);
+		parser.setBindingsRecovery(true);
+		parser.setProject(project);
+		List<IAnnotationBinding> annotations = new ArrayList<>();
+		// a missing type is only fatal in the batch API, where no unit is available to report it to
+		parser.createASTs(new ICompilationUnit[] { getCompilationUnit("/P/src/p/X.java") }, new String[0], new ASTRequestor() {
+			@Override
+			public void acceptAST(ICompilationUnit source, CompilationUnit unit) {
+				ExpressionStatement statement = (ExpressionStatement) getASTNode(unit, 0, 0, 0);
+				IMethodBinding method = ((MethodInvocation) statement.getExpression()).resolveMethodBinding();
+				annotations.addAll(List.of(method.getAnnotations()));
+			}
+		}, null);
+		assertEquals("Unexpected number of annotations", 1, annotations.size());
+		assertEquals("API", annotations.get(0).getName());
+		assertTrue("Annotation should be recovered", annotations.get(0).isRecovered());
+	} finally {
+		deleteProject("P");
+	}
 }
 }
