@@ -3471,6 +3471,11 @@ public void getClass(TypeBinding baseType) {
 }
 
 public void goto_(BranchLabel label) {
+	/* A `goto` emitted just past an abruptly completing instruction with current bci not carrying any labels is unreachable in byte code.
+	   Optimize it away unless target location is "anchored" and so must be present in byte code.
+	*/
+	if (this.lastAbruptCompletion == this.position && this.countLabels == 0 && !label.isAnchored())
+		return;
 	if (this.wideMode) {
 		goto_w(label);
 		return;
@@ -3514,6 +3519,11 @@ public void goto_(BranchLabel label) {
 }
 
 public void goto_w(BranchLabel label) {
+	/* A `goto` emitted just past an abruptly completing instruction with current bci not carrying any labels is unreachable in byte code.
+	   Optimize it away unless target location is "anchored" and so must be present in byte code.
+	*/
+	if (this.lastAbruptCompletion == this.position && this.countLabels == 0 && !label.isAnchored())
+		return;
 	if (this.classFileOffset >= this.bCodeStream.length) {
 		resizeByteArray();
 	}
