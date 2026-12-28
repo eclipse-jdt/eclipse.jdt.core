@@ -3108,6 +3108,27 @@ public void testIssue5991() throws Exception {
 		"ok",
 		options);
 }
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/6001
+// Regression: EmptyStackException for a for-each with an empty body over a long[] or double[] since #5995
+public void testIssue6001() throws Exception {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+				public static void main(String[] args) {
+					for (long l : new long[1]) {
+					}
+					System.out.println("ok");
+				}
+			}
+			""",
+		},
+		"ok",
+		options);
+}
 public static Class testClass() {
 	return ForeachStatementTest.class;
 }

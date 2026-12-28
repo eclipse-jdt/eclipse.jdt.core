@@ -1391,6 +1391,27 @@ public void testIssue5992() {
 						} catch (ArithmeticException e) {
 							System.out.println("divide: ArithmeticException");
 						}
+						try {
+							int x = 1;
+							x /= (Character) (char) 0;
+							System.out.println("divide: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("divide: ArithmeticException");
+						}
+						try {
+							int x = 1;
+							x /= (Byte) (byte) 0;
+							System.out.println("divide: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("divide: ArithmeticException");
+						}
+						try {
+							int x = 1;
+							x /= (Short) (short) 0;
+							System.out.println("divide: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("divide: ArithmeticException");
+						}
 
 						try {
 							int x = 1;
@@ -1427,6 +1448,27 @@ public void testIssue5992() {
 						} catch (ArithmeticException e) {
 							System.out.println("modulus: ArithmeticException");
 						}
+						try {
+							int x = 1;
+							x %= (Character) (char) 0;
+							System.out.println("modulus: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("modulus: ArithmeticException");
+						}
+						try {
+							int x = 1;
+							x %= (Byte) (byte) 0;
+							System.out.println("modulus: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("modulus: ArithmeticException");
+						}
+						try {
+							int x = 1;
+							x %= (Short) (short) 0;
+							System.out.println("modulus: no exception");
+						} catch (ArithmeticException e) {
+							System.out.println("modulus: ArithmeticException");
+						}
 					}
 				}
 				""",
@@ -1436,6 +1478,12 @@ public void testIssue5992() {
 			"divide: ArithmeticException\n" +
 			"divide: ArithmeticException\n" +
 			"divide: ArithmeticException\n" +
+			"divide: ArithmeticException\n" +
+			"divide: ArithmeticException\n" +
+			"divide: ArithmeticException\n" +
+			"modulus: ArithmeticException\n" +
+			"modulus: ArithmeticException\n" +
+			"modulus: ArithmeticException\n" +
 			"modulus: ArithmeticException\n" +
 			"modulus: ArithmeticException\n" +
 			"modulus: ArithmeticException\n" +
