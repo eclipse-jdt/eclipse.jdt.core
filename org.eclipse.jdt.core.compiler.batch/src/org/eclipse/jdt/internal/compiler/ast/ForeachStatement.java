@@ -227,7 +227,7 @@ public class ForeachStatement extends Statement {
 				&& this.kind == ARRAY) {
 			this.collection.generateCode(this.scope, codeStream, true);
 			codeStream.arraylength();
-			codeStream.pop(this.collectionElementType);
+			codeStream.pop();
 			codeStream.exitUserScope(this.scope);
 			if (this.mergedInitStateIndex != -1) {
 				codeStream.removeNotDefinitelyAssignedVariables(currentScope, this.mergedInitStateIndex);

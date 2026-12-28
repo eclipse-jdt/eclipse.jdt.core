@@ -96,6 +96,9 @@ public FlowInfo analyseAssignment(BlockScope currentScope, FlowContext flowConte
 									case TypeIds.T_short:
 									case TypeIds.T_JavaLangInteger:
 									case TypeIds.T_JavaLangLong:
+									case TypeIds.T_JavaLangCharacter:
+									case TypeIds.T_JavaLangByte:
+									case TypeIds.T_JavaLangShort:
 										localBinding.useFlag = LocalVariableBinding.USED; // preserve side effects
 										break;
 								}
