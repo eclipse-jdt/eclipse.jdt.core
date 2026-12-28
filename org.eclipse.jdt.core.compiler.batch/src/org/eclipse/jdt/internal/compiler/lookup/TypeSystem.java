@@ -383,27 +383,20 @@ public class TypeSystem {
 	public WildcardBinding getWildcard(ReferenceBinding genericType, int rank, TypeBinding bound, TypeBinding[] otherBounds, int boundKind) {
 		if (genericType == null) // pseudo wildcard denoting composite bounds for lub computation
 			genericType = ReferenceBinding.LUB_GENERIC;
-		if (boundKind == Wildcard.EXTENDS && bound != null && bound.id == TypeIds.T_JavaLangObject && otherBounds == null) {
+		if (isExtendsObject(bound, otherBounds, boundKind)) {
 			boundKind = Wildcard.UNBOUND;
 			bound = null;
 		}
 
 		ReferenceBinding unannotatedGenericType = (ReferenceBinding) getUnannotatedType(genericType);
-		int otherBoundsLength = otherBounds == null ? 0: otherBounds.length;
-		TypeBinding [] unannotatedOtherBounds = otherBounds == null ? null : new TypeBinding[otherBoundsLength];
-		for (int i = 0; i < otherBoundsLength; i++) {
-			unannotatedOtherBounds[i] = getUnannotatedType(otherBounds[i]);
-		}
+		TypeBinding[] unannotatedOtherBounds = getUnannotatedTypes(otherBounds);
 		TypeBinding unannotatedBound = bound == null ? null : getUnannotatedType(bound);
 
-		boolean useDerivedTypesOfBound = unannotatedBound instanceof TypeVariableBinding || (unannotatedBound instanceof ParameterizedTypeBinding && !(unannotatedBound instanceof RawTypeBinding));
-		TypeBinding keyType = useDerivedTypesOfBound ? unannotatedBound : unannotatedGenericType;
+		TypeBinding keyType = getWildcardKeyType(unannotatedGenericType, unannotatedBound);
 		for (WildcardBinding derivedWildcard : getDerivedWildcards(keyType)) {
-			if (derivedWildcard.actualType() != unannotatedGenericType || derivedWildcard.hasTypeAnnotations()) //$IDENTITY-COMPARISON$
-				continue;
-			if (derivedWildcard.rank() != rank || derivedWildcard.boundKind() != boundKind || derivedWildcard.bound() != unannotatedBound) //$IDENTITY-COMPARISON$
-				continue;
-			if (Util.effectivelyEqual(derivedWildcard.additionalBounds(), unannotatedOtherBounds))
+			boolean isWantedWildcard = !derivedWildcard.hasTypeAnnotations()
+					&& derivedWildcard.isMadeOf(unannotatedGenericType, rank, unannotatedBound, unannotatedOtherBounds, boundKind);
+			if (isWantedWildcard)
 				return derivedWildcard;
 		}
 
@@ -415,6 +408,34 @@ public class TypeSystem {
 			System.arraycopy(this.types, 0, this.types = new TypeBinding[typesLength * 2][], 0, typesLength);
 		this.types[this.typeid] = new TypeBinding[1];
 		return (WildcardBinding) (this.types[wildcard.id = this.typeid++][0] = wildcard);
+	}
+
+	private TypeBinding[] getUnannotatedTypes(TypeBinding[] someTypes) {
+		if (someTypes == null)
+			return null;
+		TypeBinding[] unannotatedTypes = new TypeBinding[someTypes.length];
+		for (int i = 0; i < someTypes.length; i++) {
+			unannotatedTypes[i] = getUnannotatedType(someTypes[i]);
+		}
+		return unannotatedTypes;
+	}
+
+	// `? extends Object' is the same as `?'.
+	protected static boolean isExtendsObject(TypeBinding bound, TypeBinding[] otherBounds, int boundKind) {
+		return boundKind == Wildcard.EXTENDS && bound != null && bound.id == TypeIds.T_JavaLangObject && otherBounds == null;
+	}
+
+	// Answer the type which a wildcard is derived from: the one with the fewest wildcards to go through in getWildcard().
+	protected static TypeBinding getWildcardKeyType(ReferenceBinding genericType, TypeBinding bound) {
+		if (isBoundOfFewWildcards(bound))
+			return bound;
+		return genericType;
+	}
+
+	// A type variable or a parameterized type is the bound of few wildcards, whereas a type like String may be the bound of many.
+	private static boolean isBoundOfFewWildcards(TypeBinding bound) {
+		boolean isParameterized = bound instanceof ParameterizedTypeBinding && !(bound instanceof RawTypeBinding);
+		return isParameterized || bound instanceof TypeVariableBinding;
 	}
 
 	// No need for an override in ATS, since interning is position specific and either the wildcard there is annotated or not.

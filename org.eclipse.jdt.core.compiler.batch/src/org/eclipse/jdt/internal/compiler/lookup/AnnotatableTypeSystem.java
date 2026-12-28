@@ -189,18 +189,16 @@ public class AnnotatableTypeSystem extends TypeSystem {
 			throw new IllegalStateException();
 
 		long objectBoundNullTagBits = 0;
-		if (boundKind == Wildcard.EXTENDS && bound != null && bound.id == TypeIds.T_JavaLangObject && otherBounds == null) {
+		if (isExtendsObject(bound, otherBounds, boundKind)) {
 			objectBoundNullTagBits = bound.tagBits & TagBits.AnnotationNullMASK;
 			boundKind = Wildcard.UNBOUND;
 			bound = null;
 		}
 
 		WildcardBinding nakedType = null;
-		boolean useDerivedTypesOfBound = bound instanceof TypeVariableBinding || (bound instanceof ParameterizedTypeBinding && !(bound instanceof RawTypeBinding)) ;
-		for (WildcardBinding derivedWildcard : getDerivedWildcards(useDerivedTypesOfBound ? bound : genericType)) {
-			if (derivedWildcard.actualType() != genericType || derivedWildcard.rank() != rank) //$IDENTITY-COMPARISON$
-				continue;
-			if (derivedWildcard.boundKind() != boundKind || derivedWildcard.bound() != bound || !Util.effectivelyEqual(derivedWildcard.additionalBounds(), otherBounds)) //$IDENTITY-COMPARISON$
+		TypeBinding keyType = getWildcardKeyType(genericType, bound);
+		for (WildcardBinding derivedWildcard : getDerivedWildcards(keyType)) {
+			if (!derivedWildcard.isMadeOf(genericType, rank, bound, otherBounds, boundKind))
 				continue;
 			if (Util.effectivelyEqual(derivedWildcard.getTypeAnnotations(), annotations) && derivedWildcard.hasNullTagBits(objectBoundNullTagBits))
 				return derivedWildcard;
@@ -218,7 +216,7 @@ public class AnnotatableTypeSystem extends TypeSystem {
 		wildcard.id = nakedType.id;
 		wildcard.nullTagBitsFromErasedObjectBound = objectBoundNullTagBits;
 		wildcard.setTypeAnnotations(annotations, this.isAnnotationBasedNullAnalysisEnabled);
-		return (WildcardBinding) cacheDerivedType(useDerivedTypesOfBound ? bound : genericType, nakedType, wildcard);
+		return (WildcardBinding) cacheDerivedType(keyType, nakedType, wildcard);
 	}
 
 	@Override

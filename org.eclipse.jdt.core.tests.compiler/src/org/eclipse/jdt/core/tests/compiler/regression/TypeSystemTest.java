@@ -38,6 +38,7 @@ import org.eclipse.jdt.internal.compiler.lookup.ReferenceBinding;
 import org.eclipse.jdt.internal.compiler.lookup.SourceTypeBinding;
 import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
 import org.eclipse.jdt.internal.compiler.lookup.TypeConstants;
+import org.eclipse.jdt.internal.compiler.lookup.TypeIds;
 import org.eclipse.jdt.internal.compiler.lookup.TypeSystem;
 import org.eclipse.jdt.internal.compiler.lookup.WildcardBinding;
 
@@ -86,6 +87,22 @@ public class TypeSystemTest extends AbstractCompilerTest {
 		assertSame(extendsSetOfString, plain.getWildcard(this.list, 0, setOfString, null, Wildcard.EXTENDS));
 	}
 
+	public void testExtendsObjectIsTheUnboundWildcardWithoutAnnotationSupport() {
+		TypeSystem plain = new TypeSystem(this.environment);
+		ReferenceBinding object = createObjectType();
+		WildcardBinding unbound = plain.getWildcard(this.list, 0, null, null, Wildcard.UNBOUND);
+
+		assertSame(unbound, plain.getWildcard(this.list, 0, object, null, Wildcard.EXTENDS));
+	}
+
+	public void testWildcardWithoutGenericTypeIsReusedWithoutAnnotationSupport() {
+		TypeSystem plain = new TypeSystem(this.environment);
+		WildcardBinding wildcard = plain.getWildcard(null, 0, this.string, null, Wildcard.EXTENDS);
+
+		assertSame(ReferenceBinding.LUB_GENERIC, wildcard.genericType);
+		assertSame(wildcard, plain.getWildcard(null, 0, this.string, null, Wildcard.EXTENDS));
+	}
+
 	public void testDifferentWildcardsAreNotMixedUp() {
 		TypeBinding[] otherBounds = { this.number };
 		WildcardBinding wildcard = extendsWildcard(this.list, this.string);
@@ -97,6 +114,32 @@ public class TypeSystemTest extends AbstractCompilerTest {
 		assertNotSame("more bounds", wildcard, this.typeSystem.getWildcard(this.list, 0, this.string, otherBounds, Wildcard.EXTENDS));
 	}
 
+	public void testExtendsObjectIsTheUnboundWildcard() {
+		ReferenceBinding object = createObjectType();
+		WildcardBinding unbound = this.typeSystem.getWildcard(this.list, 0, null, null, Wildcard.UNBOUND);
+
+		assertSame(unbound, extendsWildcard(this.list, object));
+	}
+
+	/** The compiler creates such wildcards for the bounds that several types have in common. */
+	public void testWildcardWithoutGenericTypeIsReused() {
+		WildcardBinding wildcard = extendsWildcard(null, this.string);
+
+		assertSame(ReferenceBinding.LUB_GENERIC, wildcard.genericType);
+		assertSame(wildcard, extendsWildcard(null, this.string));
+	}
+
+	public void testOnlyAWildcardWithMoreBoundsIsAnIntersection() {
+		TypeBinding[] otherBounds = { this.number };
+		WildcardBinding wildcard = extendsWildcard(this.list, this.string);
+		WildcardBinding intersection = this.typeSystem.getWildcard(this.list, 0, this.string, otherBounds, Wildcard.EXTENDS);
+
+		assertNull(wildcard.otherBounds);
+		assertEquals(Binding.WILDCARD_TYPE, wildcard.kind());
+		assertEquals(Binding.INTERSECTION_TYPE, intersection.kind());
+		assertSame(intersection, this.typeSystem.getWildcard(this.list, 0, this.string, otherBounds, Wildcard.EXTENDS));
+	}
+
 	/** Such a wildcard is derived from its bound, not from its generic type. */
 	public void testWildcardBoundedByParameterizedTypeIsReused() {
 		ParameterizedTypeBinding setOfString = parameterize(this.set, this.string);
@@ -105,6 +148,7 @@ public class TypeSystemTest extends AbstractCompilerTest {
 
 		assertSame(wildcard, extendsWildcard(this.list, setOfString));
 		assertSame(annotated, annotatedExtendsWildcard(this.list, setOfString));
+		assertNotSame("other generic type", wildcard, extendsWildcard(this.set, setOfString));
 	}
 
 	public void testAnnotatedWildcardIsReused() {
@@ -173,6 +217,12 @@ public class TypeSystemTest extends AbstractCompilerTest {
 
 	private ParameterizedTypeBinding parameterize(ReferenceBinding genericType, TypeBinding argument) {
 		return this.typeSystem.getParameterizedType(genericType, new TypeBinding[] { argument }, null);
+	}
+
+	private ReferenceBinding createObjectType() {
+		ReferenceBinding object = createType("Object");
+		object.id = TypeIds.T_JavaLangObject;
+		return object;
 	}
 
 	private SourceTypeBinding createType(String name) {
