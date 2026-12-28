@@ -56,8 +56,8 @@ import org.eclipse.jdt.internal.core.search.indexing.IndexManager;
  * Tests that {@link ClassFileIndexingQueue} makes the same index as when the class files are indexed one after another
  * without it.
  * <p>
- * Most tests need no thread: the executor of the queue only puts the tasks, one for each class file to parse, in a
- * {@link #tasks list}, and the test runs them when it wants.
+ * Most tests need no thread: the parser of the queue only puts its tasks, one for each class file, in a
+ * {@link #tasks list}, and the test runs them when it wants. The entries go into the index at once.
  * </p>
  */
 public class ClassFileIndexingQueueTest extends TestCase {
@@ -96,8 +96,9 @@ public class ClassFileIndexingQueueTest extends TestCase {
 	public void testParsedByThreads() throws Exception {
 		List<ClassFile> library = allClassFiles();
 		for (int threads : new int[] { 1, 2, 4 }) {
-			try (ExecutorService executor = Executors.newFixedThreadPool(threads)) {
-				assertSameIndex(indexWithoutQueue(library), indexWithQueue(library, executor, 16));
+			try (ExecutorService parser = Executors.newFixedThreadPool(threads);
+					ExecutorService writer = Executors.newSingleThreadExecutor()) {
+				assertSameIndex(indexWithoutQueue(library), indexWithQueue(library, parser, writer, 16));
 			}
 		}
 	}
@@ -175,6 +176,25 @@ public class ClassFileIndexingQueueTest extends TestCase {
 
 		assertEquals(List.of(), parsed);
 		assertEquals(List.of(), documents(index));
+	}
+
+	/** The indexing thread gives up the write lock of the index after close(), so no other thread may write it then. */
+	public void testCloseWaitsForTheWriter() throws Exception {
+		BlockingDeque<Runnable> writes = new LinkedBlockingDeque<>();
+		Index index = newIndex();
+		ClassFileIndexingQueue queue = queue(PARTICIPANT, index, writes::add);
+		addAll(classFiles(2), queue);
+		this.tasks.remove().run(); // the first class file is parsed, the second one is not
+
+		Thread closing = new Thread(queue::close);
+		closing.start();
+		waitUntil(() -> closing.getState() == Thread.State.WAITING);
+		writes.remove().run();
+		closing.join(TimeUnit.SECONDS.toMillis(TIMEOUT_SECONDS));
+
+		assertFalse(closing.isAlive());
+		assertEquals(List.of(), List.copyOf(writes));
+		assertEquals(List.of(classFiles(1).get(0).name()), documents(index));
 	}
 
 	/** With a read-ahead of 2, the third class file is given to the executor, then the queue waits for the first one. */
@@ -334,9 +354,13 @@ public class ClassFileIndexingQueueTest extends TestCase {
 		return index;
 	}
 
-	private Index indexWithQueue(List<ClassFile> library, Executor executor, int readAhead) throws IOException {
+	private Index indexWithQueue(List<ClassFile> library, Executor parser, int readAhead) throws IOException {
+		return indexWithQueue(library, parser, Runnable::run, readAhead);
+	}
+
+	private Index indexWithQueue(List<ClassFile> library, Executor parser, Executor writer, int readAhead) throws IOException {
 		Index index = newIndex();
-		try (ClassFileIndexingQueue queue = new ClassFileIndexingQueue(PARTICIPANT, index, null, executor, readAhead)) {
+		try (ClassFileIndexingQueue queue = new ClassFileIndexingQueue(PARTICIPANT, index, null, parser, writer, readAhead)) {
 			addAll(library, queue);
 			queue.finish();
 		}
@@ -345,7 +369,11 @@ public class ClassFileIndexingQueueTest extends TestCase {
 
 	/** A queue whose class files are parsed when the test runs the {@link #tasks}. */
 	private ClassFileIndexingQueue queue(SearchParticipant participant, Index index) {
-		return new ClassFileIndexingQueue(participant, index, null, this.tasks::add, 10);
+		return queue(participant, index, Runnable::run);
+	}
+
+	private ClassFileIndexingQueue queue(SearchParticipant participant, Index index, Executor writer) {
+		return new ClassFileIndexingQueue(participant, index, null, this.tasks::add, writer, 10);
 	}
 
 	private static void addAll(List<ClassFile> library, ClassFileIndexingQueue queue) {

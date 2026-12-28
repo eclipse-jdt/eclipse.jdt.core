@@ -29,10 +29,15 @@ import org.eclipse.jdt.internal.core.search.JavaSearchDocument;
 
 /**
  * Indexes the class files of a library: an executor parses the class files and keeps their index entries,
- * while the thread that gives them to this queue puts their entries into the index, in the order it gave them.
+ * and another one puts these entries into the index, while the thread that uses this queue reads the next class files.
  * <p>
- * The index is written by that thread only, and receives the same entries in the same order as when the class
- * files are indexed one after another, so it does not depend on the number of threads that parse them.
+ * The entries of a class file go into the index once those of the class file before are there: the index has one
+ * writer at a time, and receives the same entries in the same order as when the class files are indexed one after
+ * another. So it does not depend on the threads.
+ * </p>
+ * <p>
+ * The thread that uses this queue must not use the index between the first {@link #add(String, byte[])} and the end of
+ * {@link #finish()} or {@link #close()}. After that, no other thread writes the index.
  * </p>
  * <p>
  * A queue is used by one thread, which gives it the class files, then calls {@link #finish()}, and always
@@ -42,7 +47,8 @@ import org.eclipse.jdt.internal.core.search.JavaSearchDocument;
 public final class ClassFileIndexingQueue implements AutoCloseable {
 
 	/**
-	 * The number of threads that parse class files for the indexing thread, 0 to parse them in the indexing thread.
+	 * The number of threads that parse class files for the indexing thread, beside the one that puts their entries into
+	 * the index. With 0, the indexing thread does everything.
 	 * By default 2, or the number of processors minus one if smaller. Set with the system property
 	 * {@value #THREADS_PROPERTY}, which is read once.
 	 */
@@ -53,11 +59,12 @@ public final class ClassFileIndexingQueue implements AutoCloseable {
 	/** Class files parsed ahead of the one whose entries go into the index next, for each thread. */
 	private static final int READ_AHEAD = 16;
 
-	private static final Executor EXECUTOR = THREADS == 0 ? Runnable::run : createPool(THREADS);
+	private static final Executor PARSER = THREADS == 0 ? Runnable::run : createPool(THREADS, "Java indexing class files "); //$NON-NLS-1$
+	private static final Executor WRITER = THREADS == 0 ? Runnable::run : createPool(1, "Java indexing entries "); //$NON-NLS-1$
 
-	private static Executor createPool(int threads) {
+	private static Executor createPool(int threads, String threadName) {
 		ThreadPoolExecutor pool = new ThreadPoolExecutor(threads, threads, 1, TimeUnit.MINUTES, new LinkedBlockingQueue<>(),
-				Thread.ofPlatform().name("Java indexing class files ", 1).daemon().factory()); //$NON-NLS-1$
+				Thread.ofPlatform().name(threadName, 1).daemon().factory());
 		pool.allowCoreThreadTimeOut(true);
 		return pool;
 	}
@@ -93,35 +100,43 @@ public final class ClassFileIndexingQueue implements AutoCloseable {
 		}
 	}
 
+	/** A class file given to {@link #add(String, byte[])}: its parsing, then the addition of its entries to the index. */
+	private record PendingClassFile(CompletableFuture<ClassFileEntries> parsed, CompletableFuture<Void> added) {}
+
 	private final SearchParticipant participant;
 	private final Index index;
 	private final IPath indexPath;
-	private final Executor executor;
+	private final Executor parser;
+	private final Executor writer;
 	private final int readAhead;
-	private final ArrayDeque<CompletableFuture<ClassFileEntries>> pending = new ArrayDeque<>();
+	private final ArrayDeque<PendingClassFile> pending = new ArrayDeque<>();
+	private CompletableFuture<Void> lastAdded = CompletableFuture.completedFuture(null);
 
 	/**
-	 * Returns a queue that gives the class files to the threads that the libraries share, or that indexes them
+	 * Returns a queue that uses the threads that the libraries share, or that indexes the class files
 	 * in the calling thread if {@link #THREADS} is 0.
 	 */
 	public static ClassFileIndexingQueue forLibrary(SearchParticipant participant, Index index) {
 		IPath indexPath = index.getIndexLocation().getIndexPath();
-		return new ClassFileIndexingQueue(participant, index, indexPath, EXECUTOR, THREADS * READ_AHEAD);
+		return new ClassFileIndexingQueue(participant, index, indexPath, PARSER, WRITER, THREADS * READ_AHEAD);
 	}
 
 	/**
 	 * @param participant indexes the class files: with an executor of several threads, its
 	 *            {@link SearchParticipant#indexDocument} is called by several threads at once, each with its own
 	 *            document, and must add the index entries through that document only
-	 * @param executor parses the class files
-	 * @param readAhead number of class files given to the executor whose entries are not in the index yet,
+	 * @param parser parses the class files
+	 * @param writer puts the entries into the index, for one class file at a time
+	 * @param readAhead number of class files given to the parser whose entries are not in the index yet,
 	 *            beyond which {@link #add(String, byte[])} waits for the oldest one
 	 */
-	public ClassFileIndexingQueue(SearchParticipant participant, Index index, IPath indexPath, Executor executor, int readAhead) {
+	public ClassFileIndexingQueue(SearchParticipant participant, Index index, IPath indexPath, Executor parser, Executor writer,
+			int readAhead) {
 		this.participant = participant;
 		this.index = index;
 		this.indexPath = indexPath;
-		this.executor = executor;
+		this.parser = parser;
+		this.writer = writer;
 		this.readAhead = readAhead;
 	}
 
@@ -134,43 +149,53 @@ public final class ClassFileIndexingQueue implements AutoCloseable {
 	public void add(String documentPath, byte[] contents) {
 		ClassFileEntries document = new ClassFileEntries(documentPath, contents, this.participant);
 		Thread indexingThread = Thread.currentThread();
-		this.pending.add(CompletableFuture.supplyAsync(() -> parse(document, indexingThread), this.executor));
-		while (isOldestParsed() || this.pending.size() > this.readAhead) {
-			addOldest();
+		CompletableFuture<ClassFileEntries> parsed = CompletableFuture.supplyAsync(() -> parse(document, indexingThread), this.parser);
+		this.lastAdded = this.lastAdded.thenAcceptBothAsync(parsed, (_, entries) -> addToIndex(entries, indexingThread), this.writer);
+		this.pending.add(new PendingClassFile(parsed, this.lastAdded));
+		while (isOldestAdded() || this.pending.size() > this.readAhead) {
+			waitForOldest();
 		}
 	}
 
 	private ClassFileEntries parse(ClassFileEntries document, Thread indexingThread) {
-		// a search that waits for the index raises the priority of the indexing thread
-		Thread.currentThread().setPriority(indexingThread.getPriority());
+		takePriorityOf(indexingThread);
 		this.participant.indexDocument(document, this.indexPath);
 		return document;
 	}
 
-	private boolean isOldestParsed() {
-		return !this.pending.isEmpty() && this.pending.peek().isDone();
+	private void addToIndex(ClassFileEntries entries, Thread indexingThread) {
+		takePriorityOf(indexingThread);
+		entries.addTo(this.index);
+	}
+
+	/** A search that waits for the index raises the priority of the indexing thread. */
+	private static void takePriorityOf(Thread indexingThread) {
+		Thread.currentThread().setPriority(indexingThread.getPriority());
+	}
+
+	private boolean isOldestAdded() {
+		return !this.pending.isEmpty() && this.pending.peek().added().isDone();
 	}
 
 	/**
-	 * Waits for the class files given to {@link #add(String, byte[])}, and puts their entries into the index.
+	 * Waits until the entries of the class files given to {@link #add(String, byte[])} are in the index.
 	 */
 	public void finish() {
 		while (!this.pending.isEmpty()) {
-			addOldest();
+			waitForOldest();
 		}
 	}
 
-	private void addOldest() {
-		ClassFileEntries document = waitFor(this.pending.peek());
+	private void waitForOldest() {
+		waitFor(this.pending.peek().added());
 		this.pending.poll();
-		document.addTo(this.index);
 	}
 
-	private static ClassFileEntries waitFor(CompletableFuture<ClassFileEntries> task) {
+	private static void waitFor(CompletableFuture<Void> added) {
 		try {
 			// as in ReadWriteMonitor and JobManager, an interrupt does not stop the indexing thread: join() keeps
 			// waiting, and leaves the thread interrupted
-			return task.join();
+			added.join();
 		} catch (CompletionException e) {
 			if (e.getCause() instanceof RuntimeException runtimeException)
 				throw runtimeException;
@@ -181,13 +206,14 @@ public final class ClassFileIndexingQueue implements AutoCloseable {
 	}
 
 	/**
-	 * Forgets the class files whose entries are not in the index yet.
+	 * Forgets the class files that are not parsed yet, and waits until no other thread writes the index.
 	 */
 	@Override
 	public void close() {
-		for (CompletableFuture<ClassFileEntries> task : this.pending) {
-			task.cancel(false);
+		for (PendingClassFile classFile : this.pending) {
+			classFile.parsed().cancel(false);
 		}
 		this.pending.clear();
+		this.lastAdded.handle((_, _) -> null).join();
 	}
 }
