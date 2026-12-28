@@ -19,7 +19,9 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.lookup;
 
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.Map;
 import java.util.function.Supplier;
 import org.eclipse.jdt.internal.compiler.ast.ASTNode;
 import org.eclipse.jdt.internal.compiler.ast.Wildcard;
@@ -199,9 +201,15 @@ public class TypeSystem {
 		}
 	}
 
+	private static final WildcardBinding[] NO_WILDCARDS = {};
+
 	private int typeid = TypeIds.T_LastWellKnownTypeId;
 	private TypeBinding [][] types;
 	protected HashedParameterizedTypes parameterizedTypes;  // auxiliary fast lookup table for parameterized types.
+	/* Wildcards and intersection types, by id of the type they are derived from. They are kept out of `types', where finding them among
+	   the parameterized types was slow: List may have tens of thousands of parameterizations, but it has few wildcards.
+	*/
+	private Map<Integer, WildcardBinding[]> wildcards;
 	private SimpleLookupTable annotationTypes; // cannot store in types, since AnnotationBinding is not a TypeBinding and we don't want types to operate at Binding level.
 	LookupEnvironment environment;
 
@@ -211,6 +219,7 @@ public class TypeSystem {
 		this.typeid = TypeIds.T_LastWellKnownTypeId;
 		this.types = new TypeBinding[TypeIds.T_LastWellKnownTypeId * 2][];
 		this.parameterizedTypes = new HashedParameterizedTypes();
+		this.wildcards = new HashMap<>();
 	}
 
 	// Given a type, answer its unannotated aka naked prototype. This is also a convenient way to "register" a type with TypeSystem and have it id stamped.
@@ -388,26 +397,18 @@ public class TypeSystem {
 		TypeBinding unannotatedBound = bound == null ? null : getUnannotatedType(bound);
 
 		boolean useDerivedTypesOfBound = unannotatedBound instanceof TypeVariableBinding || (unannotatedBound instanceof ParameterizedTypeBinding && !(unannotatedBound instanceof RawTypeBinding));
-		TypeBinding[] derivedTypes = this.types[useDerivedTypesOfBound ? unannotatedBound.id :unannotatedGenericType.id];  // by construction, cachedInfo != null now.
-
-		int i, length = derivedTypes.length;
-		for (i = 0; i < length; i++) {
-			TypeBinding derivedType = derivedTypes[i];
-			if (derivedType == null)
-				break;
-			if (!derivedType.isWildcard() || derivedType.actualType() != unannotatedGenericType || derivedType.hasTypeAnnotations()) //$IDENTITY-COMPARISON$
+		TypeBinding keyType = useDerivedTypesOfBound ? unannotatedBound : unannotatedGenericType;
+		for (WildcardBinding derivedWildcard : getDerivedWildcards(keyType)) {
+			if (derivedWildcard.actualType() != unannotatedGenericType || derivedWildcard.hasTypeAnnotations()) //$IDENTITY-COMPARISON$
 				continue;
-			if (derivedType.rank() != rank || derivedType.boundKind() != boundKind || derivedType.bound() != unannotatedBound) //$IDENTITY-COMPARISON$
+			if (derivedWildcard.rank() != rank || derivedWildcard.boundKind() != boundKind || derivedWildcard.bound() != unannotatedBound) //$IDENTITY-COMPARISON$
 				continue;
-			if (Util.effectivelyEqual(derivedType.additionalBounds(), unannotatedOtherBounds))
-				return (WildcardBinding) derivedType;
+			if (Util.effectivelyEqual(derivedWildcard.additionalBounds(), unannotatedOtherBounds))
+				return derivedWildcard;
 		}
 
-		if (i == length) {
-			System.arraycopy(derivedTypes, 0, derivedTypes = new TypeBinding[length * 2], 0, length);
-			this.types[useDerivedTypesOfBound ? unannotatedBound.id :unannotatedGenericType.id] = derivedTypes;
-		}
-		TypeBinding wildcard = derivedTypes[i] = new WildcardBinding(unannotatedGenericType, rank, unannotatedBound, unannotatedOtherBounds, boundKind, this.environment);
+		WildcardBinding wildcard = new WildcardBinding(unannotatedGenericType, rank, unannotatedBound, unannotatedOtherBounds, boundKind, this.environment);
+		cacheDerivedWildcard(keyType, wildcard);
 
 		int typesLength = this.types.length;
 		if (this.typeid == typesLength)
@@ -466,14 +467,33 @@ public class TypeSystem {
 		return type; // Nothing to do for plain vanilla type system.
 	}
 
+	// The wildcards derived from keyType are not included, see getDerivedWildcards().
 	protected final TypeBinding /* @NonNull */ [] getDerivedTypes(TypeBinding keyType) {
 		keyType = getUnannotatedType(keyType);
 		return this.types[keyType.id];
 	}
 
+	protected final WildcardBinding /* @NonNull */ [] getDerivedWildcards(TypeBinding keyType) {
+		keyType = getUnannotatedType(keyType);
+		return this.wildcards.getOrDefault(keyType.id, NO_WILDCARDS);
+	}
+
+	private void cacheDerivedWildcard(TypeBinding keyType, WildcardBinding wildcard) {
+		WildcardBinding[] derivedWildcards = this.wildcards.getOrDefault(keyType.id, NO_WILDCARDS);
+		int length = derivedWildcards.length;
+		derivedWildcards = Arrays.copyOf(derivedWildcards, length + 1);
+		derivedWildcards[length] = wildcard;
+		this.wildcards.put(keyType.id, derivedWildcards);
+	}
+
 	private TypeBinding cacheDerivedType(TypeBinding keyType, TypeBinding derivedType) {
 		if (keyType == null || derivedType == null || keyType.id == TypeIds.NoId)
 			throw new IllegalStateException();
+
+		if (derivedType.isWildcard() && derivedType.id != keyType.id) { // the annotated variants of a wildcard stay with their naked type
+			cacheDerivedWildcard(keyType, (WildcardBinding) derivedType);
+			return derivedType;
+		}
 
 		TypeBinding[] derivedTypes = this.types[keyType.id];
 		// binary search for the *earliest* slot with a null reference. By design and construction, a null value will never be followed by a valid derived type.
@@ -557,6 +577,7 @@ public class TypeSystem {
 		this.typeid = TypeIds.T_LastWellKnownTypeId;
 		this.types = new TypeBinding[TypeIds.T_LastWellKnownTypeId * 2][];
 		this.parameterizedTypes = new HashedParameterizedTypes();
+		this.wildcards = new HashMap<>();
 	}
 
 	public void updateCaches(UnresolvedReferenceBinding unresolvedType, ReferenceBinding resolvedType) {
