@@ -31,8 +31,16 @@ public class BranchLabel extends Label {
 	protected int targetStackDepth = -1;
 	public final static int WIDE = 1;
 	public final static int VALIDATE = 2;
-	public static final int ANCHORED = 4;  // Label must NOT be moved/merged: used to ensure backward branch targets stay fixed and don't evaporate due to optimizations
-	public static final int VOLATILE = 8;  // Some labels may never actually be "placed". Such should not assume delegateship
+
+	/** An ANCHORED label must NOT be moved or merged: This is to ensure that edges critical to stack map frame construction are preserved
+	 *  intact and don't evaporate due to optimizations in some pathological cases.
+	 */
+	public static final int ANCHORED = 4;
+
+	/** A VOLATILE label is marked so, to indicate that in some pathological cases it may never be "placed".
+	 *  As such, it should not assume delegateship for other labels at the same bci. */
+	public static final int VOLATILE = 8;
+
 	private OperandStack operandStack;
 
 
