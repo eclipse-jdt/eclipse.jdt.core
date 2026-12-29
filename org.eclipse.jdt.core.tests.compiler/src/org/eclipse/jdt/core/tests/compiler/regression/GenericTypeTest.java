@@ -31,6 +31,7 @@ import static java.util.stream.Collectors.toList;
 
 import java.io.File;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -50247,7 +50248,7 @@ protected void assertCompileTimes(final List<Duration> shortTimes, final double 
 	final double shortTimesAverage = minExcludingBoundaries(shortTimes);
 	final double longTimesAverage = minExcludingBoundaries(longTimes);
 	final String message = "Potential fluctuation of a performance test: minimum long compile time "
-			+ longTimesAverage + "ms should be less than " + factor + "x the minimum short compile time " + shortTimesAverage +"ms\n"
+			+ formatDurationMs(longTimesAverage) + " should be less than " + factor + "x the minimum short compile time " + formatDurationMs(shortTimesAverage) + "\n"
 			+ "long compile times: "+longTimes+"\n"
 			+ "short compile times: "+shortTimes;
 	if (PERFORMANCE_ASSERTS) {
@@ -50258,10 +50259,14 @@ protected void assertCompileTimes(final List<Duration> shortTimes, final double 
 	}
 }
 
+protected static String formatDurationMs(final double durationNs) {
+	return String.format(Locale.ROOT, "%.3fms", durationNs / 1_000_000.0);
+}
+
 protected double minExcludingBoundaries(final List<Duration> durations) {
 	return durations.stream()
 			.filter(duration -> !duration.isExcluded)
-			.mapToLong(duration -> duration.durationMs)
+			.mapToLong(duration -> duration.durationNs)
 			.min().orElse(-1);
 }
 
@@ -50292,10 +50297,10 @@ protected static IntFunction<Duration> duration(final Runnable runnable) {
 		long t0 = System.nanoTime();
 		runnable.run();
 		long t1 = System.nanoTime();
-		long tdiff = (t1 - t0) / 1000_000;
+		long tdiff = t1 - t0;
 		java.time.Duration s1 = ProcessHandle.current().info().totalCpuDuration().get();
 		java.time.Duration diff = s1.minus(s0);
-		long duration = diff.toMillis();
+		long duration = diff.toNanos();
 		// if more then one slice we better take the OS value:
 		duration = duration == 0 ? tdiff : Math.min(duration, tdiff);
 		return new Duration(index, duration);
@@ -50320,22 +50325,22 @@ protected static Consumer<Duration> markExcludedBoundaries(final int boundarySiz
 
 protected static class Duration implements Comparable<Duration> {
 	protected final int index;
-	protected final long durationMs;
+	protected final long durationNs;
 	protected boolean isExcluded = false;
 
-	public Duration(final int index, final long durationMs) {
+	public Duration(final int index, final long durationNs) {
 		this.index = index;
-		this.durationMs = durationMs;
+		this.durationNs = durationNs;
 	}
 
 	@Override
 	public int compareTo(Duration other) {
-		return (int)(this.durationMs - other.durationMs);
+		return Long.compare(this.durationNs, other.durationNs);
 	}
 
 	@Override
 	public String toString() {
-		return "#"+this.index + " " + this.durationMs + "ms" + (this.isExcluded?" (excluded)":"");
+		return "#"+this.index + " " + formatDurationMs(this.durationNs) + (this.isExcluded?" (excluded)":"");
 	}
 }
 
