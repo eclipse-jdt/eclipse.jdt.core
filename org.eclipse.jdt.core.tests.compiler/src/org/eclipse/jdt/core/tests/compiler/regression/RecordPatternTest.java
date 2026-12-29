@@ -5210,4 +5210,29 @@ public class RecordPatternTest extends AbstractRegressionTest9 {
 			},
 			"0");
 	}
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/6014
+	// Regression: ArrayIndexOutOfBoundsException for a record pattern in a try in a finally since #5959
+	public void testIssue6014() {
+		runConformTest(new String[] {
+			"X.java",
+			"""
+			public class X {
+				record R(int a) {
+				}
+
+				public static void main(String[] args) {
+					try {
+						System.out.println("ok");
+					} finally {
+						try {
+							boolean b = new R(1) instanceof R(int a);
+						} finally {
+						}
+					}
+				}
+			}
+			"""
+			},
+			"ok");
+	}
 }
