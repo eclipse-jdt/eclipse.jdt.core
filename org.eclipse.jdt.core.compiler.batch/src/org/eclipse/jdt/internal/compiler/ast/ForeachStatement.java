@@ -265,7 +265,7 @@ public class ForeachStatement extends Statement {
 				break;
 		}
 		// label management
-		BranchLabel actionLabel = new BranchLabel(codeStream);
+		BranchLabel actionLabel = new BranchLabel(codeStream, this.continueLabel == null ? 0 : BranchLabel.ANCHORED);
 		BranchLabel conditionLabel = new BranchLabel(codeStream);
 		this.breakLabel.initialize(codeStream);
 		if (this.continueLabel == null) {

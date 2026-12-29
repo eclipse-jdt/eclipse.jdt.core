@@ -3129,6 +3129,32 @@ public void testIssue6001() throws Exception {
 		"ok",
 		options);
 }
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/6012
+// VerifyError for a for-each over an array that starts with a do that only breaks
+public void testIssue6012() throws Exception {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			public class X {
+				public static void main(String[] args) {
+					for (String s : args) {
+						do
+							break;
+						while (true);
+					}
+					System.out.println("ok");
+				}
+			}
+			""",
+		},
+		"ok",
+		options);
+}
+
 public static Class testClass() {
 	return ForeachStatementTest.class;
 }
