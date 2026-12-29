@@ -278,6 +278,8 @@ private static Class[] getAllTestClasses() {
 
 		IrritantSetTest.class,
 
+		ToolFactoryTest.class,
+
 		// should always be the last one, to cleanup environment after messy tests
 		CleanupAfterSuiteTests.class
 	};
