@@ -14,10 +14,17 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.tests.compiler.regression;
 
+import java.io.File;
 import java.util.Map;
 import junit.framework.Test;
+import org.eclipse.jdt.core.ToolFactory;
+import org.eclipse.jdt.core.util.IClassFileAttribute;
+import org.eclipse.jdt.core.util.IClassFileReader;
+import org.eclipse.jdt.core.util.IConstantPool;
+import org.eclipse.jdt.core.util.IConstantPoolConstant;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
+import org.eclipse.jdt.internal.core.util.BootstrapMethodsAttribute;
 
 @SuppressWarnings({ "unchecked", "rawtypes" })
 public class LocalVariableTest extends AbstractRegressionTest {
@@ -1490,6 +1497,228 @@ public void testIssue5992() {
 			"modulus: ArithmeticException\n" +
 			"modulus: ArithmeticException",
 			options);
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5990
+// ECJ retains unused constant-pool entries after code-generation restarts
+public void testIssue5990_methodUnusedLocalsRestart() {
+	if (this.complianceLevel < ClassFileConstants.JDK1_8) {
+		return;
+	}
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+	this.runConformTest(
+			new String[] {
+				"Restart.java",
+				"""
+				import java.util.function.IntSupplier;
+				public class Restart {
+					static int run(int s) {
+						IntSupplier a = () -> 1;
+						IntSupplier b = () -> 2;
+						int n1 = 2;
+						while (n1-- > 0) {
+							s++;
+						}
+						int n2 = 2;
+						while (n2-- > 0) {
+							s++;
+						}
+						return s + a.getAsInt() + b.getAsInt();
+					}
+					public static void main(String[] args) {
+						System.out.println(run(1));
+					}
+				}
+				""",
+			},
+			"8",
+			options);
+	assertInvokeDynamicAndBootstrapCounts("Restart.class", 2, 2);
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5990
+public void testIssue5990_constructorClinitAndLambdaRestart() {
+	if (this.complianceLevel < ClassFileConstants.JDK1_8) {
+		return;
+	}
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+	this.runConformTest(
+			new String[] {
+				"RestartSites.java",
+				"""
+				import java.util.function.IntSupplier;
+				public class RestartSites {
+					static int staticResult;
+					final int ctorResult;
+					static {
+						IntSupplier a = () -> 1;
+						IntSupplier b = () -> 2;
+						int n1 = 2;
+						while (n1-- > 0) {
+							staticResult++;
+						}
+						int n2 = 2;
+						while (n2-- > 0) {
+							staticResult++;
+						}
+						staticResult += a.getAsInt() + b.getAsInt();
+					}
+					RestartSites(int s) {
+						IntSupplier a = () -> 3;
+						IntSupplier b = () -> 4;
+						int n1 = 2;
+						while (n1-- > 0) {
+							s++;
+						}
+						int n2 = 2;
+						while (n2-- > 0) {
+							s++;
+						}
+						this.ctorResult = s + a.getAsInt() + b.getAsInt();
+					}
+					static int inLambda() {
+						IntSupplier outer = () -> {
+							int s = 0;
+							IntSupplier a = () -> 5;
+							IntSupplier b = () -> 6;
+							int n1 = 2;
+							while (n1-- > 0) {
+								s++;
+							}
+							int n2 = 2;
+							while (n2-- > 0) {
+								s++;
+							}
+							return s + a.getAsInt() + b.getAsInt();
+						};
+						return outer.getAsInt();
+					}
+					public static void main(String[] args) {
+						System.out.println(staticResult + "," + new RestartSites(1).ctorResult + "," + inLambda());
+					}
+				}
+				""",
+			},
+			"7,12,15",
+			options);
+	int expected = this.complianceLevel >= ClassFileConstants.JDK9 ? 8 : 7;
+	assertInvokeDynamicAndBootstrapCounts("RestartSites.class", expected, expected);
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5990
+public void testIssue5990_wideModeRestart() {
+	if (this.complianceLevel < ClassFileConstants.JDK1_8) {
+		return;
+	}
+	StringBuilder src = new StringBuilder();
+	src.append("import java.util.function.IntSupplier;\n");
+	src.append("public class WideRestart {\n");
+	src.append("\tstatic int helper(int x) { return x + 1; }\n");
+	src.append("\tstatic int run(boolean flag, int s) {\n");
+	src.append("\t\tIntSupplier a = () -> 1;\n");
+	src.append("\t\tIntSupplier b = () -> 2;\n");
+	src.append("\t\tif (flag) {\n");
+	for (int i = 0; i < 7500; i++) {
+		src.append("\t\t\ts = helper(s);\n");
+	}
+	src.append("\t\t}\n");
+	src.append("\t\treturn s + a.getAsInt() + b.getAsInt();\n");
+	src.append("\t}\n");
+	src.append("\tpublic static void main(String[] args) {\n");
+	src.append("\t\tSystem.out.println(run(true, 0));\n");
+	src.append("\t\tSystem.out.println(run(false, 0));\n");
+	src.append("\t}\n");
+	src.append("}\n");
+	this.runConformTest(
+			new String[] {
+				"WideRestart.java",
+				src.toString(),
+			},
+			"7503\n3");
+	assertInvokeDynamicAndBootstrapCounts("WideRestart.class", 2, 2);
+}
+
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5990
+public void testIssue5990_preservesEarlierConstantPoolEntries() {
+	if (this.complianceLevel < ClassFileConstants.JDK1_8) {
+		return;
+	}
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+	this.runConformTest(
+			new String[] {
+				"SharedConstants.java",
+				"""
+				import java.util.function.IntSupplier;
+				public class SharedConstants {
+					static int val() {
+						return 42;
+					}
+					static String earlier() {
+						IntSupplier ref = SharedConstants::val;
+						int i = 100000;
+						long l = 9999999999L;
+						float f = 3.5f;
+						double d = 2.25;
+						return "shared" + i + l + f + d + ref.getAsInt();
+					}
+					static String restarting(int s) {
+						IntSupplier ref = SharedConstants::val;
+						IntSupplier a = () -> 1;
+						int i = 100000;
+						int j = 200000;
+						long l = 9999999999L;
+						long l2 = 8888888888L;
+						float f = 3.5f;
+						float f2 = 4.5f;
+						double d = 2.25;
+						double d2 = 5.75;
+						int n1 = 2;
+						while (n1-- > 0) {
+							s++;
+						}
+						int n2 = 2;
+						while (n2-- > 0) {
+							s++;
+						}
+						return "shared" + "local" + i + j + l + l2 + f + f2 + d + d2 + ref.getAsInt() + a.getAsInt() + s;
+					}
+					public static void main(String[] args) {
+						System.out.println(earlier());
+						System.out.println(restarting(1));
+					}
+				}
+				""",
+			},
+			"shared10000099999999993.52.2542\n" +
+			"sharedlocal100000200000999999999988888888883.54.52.255.754215",
+			options);
+	// ref is deduplicated between earlier() and restarting(), a is unique to restarting()
+	int expected = this.complianceLevel >= ClassFileConstants.JDK9 ? 4 : 2;
+	assertInvokeDynamicAndBootstrapCounts("SharedConstants.class", expected, expected);
+}
+
+private void assertInvokeDynamicAndBootstrapCounts(String classFileName, int expectedInvokeDynamic, int expectedBootstrapMethods) {
+	String filepath = OUTPUT_DIR + File.separator + classFileName;
+	IClassFileReader reader = ToolFactory.createDefaultClassFileReader(filepath, IClassFileReader.CLASSFILE_ATTRIBUTES);
+	assertNotNull("Could not read class file " + filepath, reader);
+	IConstantPool cp = reader.getConstantPool();
+	int invokeDynamicCount = 0;
+	for (int i = 1, max = cp.getConstantPoolCount(); i < max; i++) {
+		if (cp.getEntryKind(i) == IConstantPoolConstant.CONSTANT_InvokeDynamic) {
+			invokeDynamicCount++;
+		}
+	}
+	int bootstrapMethodsCount = 0;
+	for (IClassFileAttribute attr : reader.getAttributes()) {
+		if ("BootstrapMethods".equals(new String(attr.getAttributeName()))) {
+			bootstrapMethodsCount = ((BootstrapMethodsAttribute) attr).getBootstrapMethodsLength();
+		}
+	}
+	assertEquals("Unexpected CONSTANT_InvokeDynamic count in " + classFileName, expectedInvokeDynamic, invokeDynamicCount);
+	assertEquals("Unexpected BootstrapMethods count in " + classFileName, expectedBootstrapMethods, bootstrapMethodsCount);
 }
 
 public static Class testClass() {

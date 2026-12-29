@@ -390,6 +390,9 @@ public void generateCode(ClassScope classScope, ClassFile classFile) {
 			problemCount = unitResult.problemCount;
 		}
 	}
+	int savedConstantPoolIndex = classFile.constantPool.currentIndex;
+	int savedConstantPoolOffset = classFile.constantPool.currentOffset;
+	int savedBootstrapMethodsSize = classFile.bootstrapMethods == null ? 0 : classFile.bootstrapMethods.size();
 	do {
 		try {
 			problemResetPC = classFile.contentsOffset;
@@ -400,6 +403,8 @@ public void generateCode(ClassScope classScope, ClassFile classFile) {
 				// a branch target required a goto_w, restart code gen in wide mode.
 				classFile.contentsOffset = problemResetPC;
 				classFile.methodCount--;
+				classFile.constantPool.resetTo(savedConstantPoolIndex, savedConstantPoolOffset);
+				classFile.resetBootstrapMethods(savedBootstrapMethodsSize);
 				classFile.codeStream.resetInWideMode(); // request wide mode
 				// reset the problem count to prevent reporting the same warning twice
 				if (unitResult != null) {
@@ -409,6 +414,8 @@ public void generateCode(ClassScope classScope, ClassFile classFile) {
 			} else if (e.compilationResult == CodeStream.RESTART_CODE_GEN_FOR_UNUSED_LOCALS_MODE) {
 				classFile.contentsOffset = problemResetPC;
 				classFile.methodCount--;
+				classFile.constantPool.resetTo(savedConstantPoolIndex, savedConstantPoolOffset);
+				classFile.resetBootstrapMethods(savedBootstrapMethodsSize);
 				classFile.codeStream.resetForCodeGenUnusedLocals();
 				// reset the problem count to prevent reporting the same warning twice
 				if (unitResult != null) {

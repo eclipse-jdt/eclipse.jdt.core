@@ -122,6 +122,9 @@ public class Clinit extends AbstractMethodDeclaration {
 			}
 		}
 		boolean restart = false;
+		int savedConstantPoolIndex = classFile.constantPool.currentIndex;
+		int savedConstantPoolOffset = classFile.constantPool.currentOffset;
+		int savedBootstrapMethodsSize = classFile.bootstrapMethods == null ? 0 : classFile.bootstrapMethods.size();
 		do {
 			try {
 				clinitOffset = classFile.contentsOffset;
@@ -139,6 +142,8 @@ public class Clinit extends AbstractMethodDeclaration {
 					// a branch target required a goto_w, restart code gen in wide mode.
 					classFile.contentsOffset = clinitOffset;
 					classFile.methodCount--;
+					classFile.constantPool.resetTo(savedConstantPoolIndex, savedConstantPoolOffset);
+					classFile.resetBootstrapMethods(savedBootstrapMethodsSize);
 					classFile.codeStream.resetInWideMode(); // request wide mode
 					// reset the problem count to prevent reporting the same warning twice
 					if (unitResult != null) {
@@ -149,6 +154,8 @@ public class Clinit extends AbstractMethodDeclaration {
 				} else if (e.compilationResult == CodeStream.RESTART_CODE_GEN_FOR_UNUSED_LOCALS_MODE) {
 					classFile.contentsOffset = clinitOffset;
 					classFile.methodCount--;
+					classFile.constantPool.resetTo(savedConstantPoolIndex, savedConstantPoolOffset);
+					classFile.resetBootstrapMethods(savedBootstrapMethodsSize);
 					classFile.codeStream.resetForCodeGenUnusedLocals();
 					// reset the problem count to prevent reporting the same warning twice
 					if (unitResult != null) {
