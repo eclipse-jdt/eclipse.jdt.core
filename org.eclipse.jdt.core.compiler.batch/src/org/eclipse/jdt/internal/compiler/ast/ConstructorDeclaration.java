@@ -238,11 +238,6 @@ public void analyseCode(ClassScope classScope, InitializationFlowContext initial
 			}
 		}
 
-
-		if ((flowInfo.tagBits & FlowInfo.UNREACHABLE_OR_DEAD) == 0) { // don't fall through the constructor!
-			this.bits |= ASTNode.NeedFreeReturn;
-		}
-
 		if (this.isCompactConstructor()) {
 			for (FieldBinding field : this.binding.declaringClass.fields()) {
 				if (!field.isStatic()) {
@@ -532,19 +527,17 @@ private void internalGenerateCode(ClassScope classScope, ClassFile classFile) {
 		if (this.ignoreFurtherInvestigation) {
 			throw new AbortMethod(this.scope.referenceCompilationUnit().compilationResult, null);
 		}
-		if ((this.bits & ASTNode.NeedFreeReturn) != 0) {
-			if (this.isCompactConstructor()) {
-				// Note: the body of a compact constructor may not contain a return statement and so will need an injected return
-				for (RecordComponent rc : classScope.referenceContext.recordComponents) {
-					LocalVariableBinding parameter = this.scope.findVariable(rc.name);
-					FieldBinding field = classScope.referenceContext.binding.getField(rc.name, true).original();
-					codeStream.aload_0();
-					codeStream.load(parameter);
-					codeStream.fieldAccess(Opcodes.OPC_putfield, field, classScope.referenceContext.binding);
-				}
+		if (this.isCompactConstructor() && !codeStream.concludesAbruptly()) {
+			for (RecordComponent rc : classScope.referenceContext.recordComponents) {
+				LocalVariableBinding parameter = this.scope.findVariable(rc.name);
+				FieldBinding field = classScope.referenceContext.binding.getField(rc.name, true).original();
+				codeStream.aload_0();
+				codeStream.load(parameter);
+				codeStream.fieldAccess(Opcodes.OPC_putfield, field, classScope.referenceContext.binding);
 			}
-			codeStream.return_();
 		}
+		codeStream.conclude();
+
 		// See https://github.com/eclipse-jdt/eclipse.jdt.core/issues/1796#issuecomment-1933458054
 		codeStream.exitUserScope(this.scope, lvb -> !lvb.isParameter());
 		codeStream.handleRecordAccessorExceptions(this.scope);

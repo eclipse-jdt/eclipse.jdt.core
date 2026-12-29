@@ -83,6 +83,8 @@ public class CodeStream {
 	public int lastEntryPC; // last entry recorded
 	public int lastAbruptCompletion; // position of last instruction which abrupts completion: goto/return/athrow/{table/lookup}switch
 
+	public Stack<Integer> abruptCompletions;
+
 	public int[] lineSeparatorPositions;
 	// line number of the body start and the body end
 	public int lineNumberStart;
@@ -411,7 +413,7 @@ public void areturn() {
 	}
 	this.position++;
 	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_areturn;
-	this.lastAbruptCompletion = this.position;
+	this.lastAbruptCompletion = this.abruptCompletions.push(this.position);
 }
 
 public void arrayAt(int typeBindingID) {
@@ -590,7 +592,7 @@ public void athrow() {
 	}
 	this.position++;
 	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_athrow;
-	this.lastAbruptCompletion = this.position;
+	this.lastAbruptCompletion = this.abruptCompletions.push(this.position);
 }
 
 public void baload() {
@@ -975,7 +977,7 @@ public void dreturn() {
 	}
 	this.position++;
 	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_dreturn;
-	this.lastAbruptCompletion = this.position;
+	this.lastAbruptCompletion = this.abruptCompletions.push(this.position);
 }
 
 public void dstore(int iArg) {
@@ -1534,7 +1536,7 @@ public void freturn() {
 	}
 	this.position++;
 	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_freturn;
-	this.lastAbruptCompletion = this.position;
+	this.lastAbruptCompletion = this.abruptCompletions.push(this.position);
 }
 
 public void fstore(int iArg) {
@@ -3515,7 +3517,7 @@ public void goto_(BranchLabel label) {
 	this.position++;
 	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_goto;
 	label.branch();
-	this.lastAbruptCompletion = this.position;
+	this.lastAbruptCompletion = this.abruptCompletions.push(this.position);
 }
 
 public void goto_w(BranchLabel label) {
@@ -3530,7 +3532,7 @@ public void goto_w(BranchLabel label) {
 	this.position++;
 	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_goto_w;
 	label.branchWide();
-	this.lastAbruptCompletion = this.position;
+	this.lastAbruptCompletion = this.abruptCompletions.push(this.position);
 }
 
 public void i2b() {
@@ -4164,7 +4166,8 @@ public void init(ClassFile targetClassFile) {
 	this.exceptionLabelsCounter = 0;
 
 	this.countLabels = 0;
-	this.lastAbruptCompletion = -1;
+	this.abruptCompletions = new Stack<>();
+	this.lastAbruptCompletion = this.abruptCompletions.push(-1);
 
 	this.stackMax = 0;
 	this.stackDepth = 0;
@@ -5308,7 +5311,7 @@ public void ireturn() {
 	}
 	this.position++;
 	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_ireturn;
-	this.lastAbruptCompletion = this.position;
+	this.lastAbruptCompletion = this.abruptCompletions.push(this.position);
 }
 
 public boolean isDefinitelyAssigned(Scope scope, int initStateIndex, LocalVariableBinding local) {
@@ -6088,7 +6091,7 @@ public void lookupswitch(CaseLabel defaultLabel, int[] keys, int[] sortedIndexes
 		writeSignedWord(keys[sortedIndexes[i]]);
 		casesLabel[sortedIndexes[i]].branchWide();
 	}
-	this.lastAbruptCompletion = this.position; // multiway goto, with no fall through
+	this.lastAbruptCompletion = this.abruptCompletions.push(this.position); // multiway goto, with no fall through
 }
 
 public void lor() {
@@ -6124,7 +6127,7 @@ public void lreturn() {
 	}
 	this.position++;
 	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_lreturn;
-	this.lastAbruptCompletion = this.position;
+	this.lastAbruptCompletion = this.abruptCompletions.push(this.position);
 }
 
 public void lshl() {
@@ -6923,6 +6926,23 @@ private final void resizeByteArray() {
 	System.arraycopy(this.bCodeStream, 0, this.bCodeStream = new byte[requiredSize], 0, length);
 }
 
+public boolean concludesAbruptly() {
+	if (this.lastAbruptCompletion != this.position)
+		return false;
+
+	for (int i = 0; i < this.countLabels; i++) {
+		BranchLabel label = this.labels[i];
+		if (label.position == this.position && label.forwardReferenceCount() > 0)
+			return false;
+	}
+	return true;
+}
+public void conclude() {
+	if (concludesAbruptly())
+		return;
+	this.return_(); // don't fall off the land's end.
+}
+
 public void return_() {
 	this.countLabels = 0;
 	if (this.classFileOffset >= this.bCodeStream.length) {
@@ -6930,7 +6950,7 @@ public void return_() {
 	}
 	this.position++;
 	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_return;
-	this.lastAbruptCompletion = this.position;
+	this.lastAbruptCompletion = this.abruptCompletions.push(this.position);
 }
 
 public void saload() {
@@ -7255,7 +7275,7 @@ public void tableswitch(CaseLabel defaultLabel, int low, int high, int[] keys, i
 		}
 		i++;
 	}
-	this.lastAbruptCompletion = this.position; // multiway goto, with no fall through
+	this.lastAbruptCompletion = this.abruptCompletions.push(this.position); // multiway goto, with no fall through
 }
 
 public void throwAnyException(LocalVariableBinding anyExceptionVariable) {

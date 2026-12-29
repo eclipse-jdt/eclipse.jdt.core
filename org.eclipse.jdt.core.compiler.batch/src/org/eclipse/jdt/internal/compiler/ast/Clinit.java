@@ -64,11 +64,6 @@ public class Clinit extends AbstractMethodDeclaration {
 					this.scope,
 					FlowInfo.DEAD_END);
 
-			// check for missing returning path
-			if ((flowInfo.tagBits & FlowInfo.UNREACHABLE_OR_DEAD) == 0) {
-				this.bits |= ASTNode.NeedFreeReturn;
-			}
-
 			// check missing blank final field initializations
 			flowInfo = flowInfo.mergedWith(staticInitializerFlowContext.initsOnReturn);
 			FieldBinding[] fields = this.scope.enclosingSourceType().fields();
@@ -338,13 +333,11 @@ public class Clinit extends AbstractMethodDeclaration {
 			// reset the constant pool to its state before the clinit
 			constantPool.resetForClinit(constantPoolIndex, constantPoolOffset);
 		} else {
-			if ((this.bits & ASTNode.NeedFreeReturn) != 0) {
-				int before = codeStream.position;
-				codeStream.return_();
-				if (sourcePosition != -1) {
-					// expand the last initializer variables to include the trailing return
-					codeStream.recordPositionsFrom(before, sourcePosition);
-				}
+			int before = codeStream.position;
+			codeStream.conclude();
+			if (sourcePosition != -1) {
+				// expand the last initializer variables to include the trailing return
+				codeStream.recordPositionsFrom(before, sourcePosition);
 			}
 			// See https://github.com/eclipse-jdt/eclipse.jdt.core/issues/1796#issuecomment-1933458054
 			codeStream.handleRecordAccessorExceptions(this.scope);

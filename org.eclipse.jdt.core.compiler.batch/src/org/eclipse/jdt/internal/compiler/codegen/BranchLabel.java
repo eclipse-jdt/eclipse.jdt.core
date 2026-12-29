@@ -295,7 +295,8 @@ public void place() { // Currently lacking wide support.
 			isOptimizedBranch = (this.forwardReferences[this.forwardReferenceCount - 1] + 2 == this.position) && (this.codeStream.bCodeStream[this.codeStream.classFileOffset - 3] == Opcodes.OPC_goto);
 			if (isOptimizedBranch) {
 				if (this.codeStream.lastAbruptCompletion == this.position) {
-					this.codeStream.lastAbruptCompletion = -1;
+					this.codeStream.abruptCompletions.pop();
+					this.codeStream.lastAbruptCompletion = this.codeStream.abruptCompletions.peek();
 				}
 				this.codeStream.position = (this.position -= 3);
 				this.codeStream.classFileOffset -= 3;

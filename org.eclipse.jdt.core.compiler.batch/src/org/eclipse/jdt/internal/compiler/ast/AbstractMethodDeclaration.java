@@ -416,9 +416,7 @@ public abstract class AbstractMethodDeclaration
 			if (this.ignoreFurtherInvestigation) {
 				throw new AbortMethod(this.scope.referenceCompilationUnit().compilationResult, null);
 			}
-			if ((this.bits & ASTNode.NeedFreeReturn) != 0) {
-				codeStream.return_();
-			}
+			codeStream.conclude();
 			// See https://github.com/eclipse-jdt/eclipse.jdt.core/issues/1796#issuecomment-1933458054
 			codeStream.exitUserScope(this.scope, lvb -> !lvb.isParameter());
 			codeStream.handleRecordAccessorExceptions(this.scope);
