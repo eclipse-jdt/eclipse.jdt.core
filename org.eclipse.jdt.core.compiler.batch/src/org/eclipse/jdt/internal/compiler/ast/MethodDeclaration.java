@@ -172,11 +172,7 @@ public class MethodDeclaration extends AbstractMethodDeclaration {
 			}
 			// check for missing returning path
 			TypeBinding returnTypeBinding = this.binding.returnType;
-			if ((returnTypeBinding == TypeBinding.VOID) || isAbstract()) {
-				if ((flowInfo.tagBits & FlowInfo.UNREACHABLE_OR_DEAD) == 0) {
-					this.bits |= ASTNode.NeedFreeReturn;
-				}
-			} else {
+			if ((returnTypeBinding != TypeBinding.VOID) && !isAbstract()) {
 				if (flowInfo != FlowInfo.DEAD_END) {
 					this.scope.problemReporter().shouldReturn(returnTypeBinding, this);
 				}

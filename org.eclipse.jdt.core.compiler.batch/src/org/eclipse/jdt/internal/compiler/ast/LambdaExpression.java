@@ -593,11 +593,7 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 		// check for missing returning path for block body's ...
 		if (this.body instanceof Block) {
 			TypeBinding returnTypeBinding = expectedResultType();
-			if ((returnTypeBinding == TypeBinding.VOID)) {
-				if ((lambdaInfo.tagBits & FlowInfo.UNREACHABLE_OR_DEAD) == 0 || ((Block) this.body).statements == null) {
-					this.bits |= ASTNode.NeedFreeReturn;
-				}
-			} else {
+			if ((returnTypeBinding != TypeBinding.VOID)) {
 				if (lambdaInfo != FlowInfo.DEAD_END) {
 					this.scope.problemReporter().shouldReturn(returnTypeBinding, this);
 				}
@@ -1377,9 +1373,7 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 		try {
 			if (this.body instanceof Block) {
 				this.body.generateCode(this.scope, codeStream);
-				if ((this.bits & ASTNode.NeedFreeReturn) != 0) {
-					codeStream.return_();
-				}
+				codeStream.conclude();
 			} else {
 				Expression expression = (Expression) this.body;
 				expression.generateCode(this.scope, codeStream, true);

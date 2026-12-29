@@ -234,9 +234,6 @@ public abstract class ASTNode implements Location, TypeConstants, TypeIds {
 	// for initializer and method declaration
 	public static final int ErrorInSignature = Bit6;
 
-	// for abstract method declaration
-	public static final int NeedFreeReturn = Bit7; // abstract method declaration
-
 	// for constructor declaration
 	public static final int IsDefaultConstructor = Bit8;
 	public static final int IsCanonicalConstructor = Bit10; // record declaration

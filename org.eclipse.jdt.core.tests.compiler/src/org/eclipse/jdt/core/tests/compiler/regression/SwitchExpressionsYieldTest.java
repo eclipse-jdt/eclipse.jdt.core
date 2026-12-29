@@ -10153,4 +10153,45 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				"1",
 				customOptions);
 	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/6010
+	// Follow-up to #5929: VerifyError when the switch expression isn't in a return
+	public void testIssue6010() {
+		if (this.complianceLevel < ClassFileConstants.JDK16)
+			return;
+		Map<String, String> customOptions = getCompilerOptions();
+		customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						boolean foo(int x) {
+							if (x == 10) {
+								return true;
+							} else
+								return false;
+						}
+						private static void doit(String [] args) {
+							System.out.println(switch (1) {
+								default -> {
+									if (true)
+										throw new RuntimeException("ok");
+									yield 1;
+								}
+							});
+						}
+						public static void main(String[] args) {
+							try {
+								doit(args);
+							} catch (RuntimeException e) {
+								System.out.println("Caught");
+							}
+						}
+					}
+					"""
+				},
+				"Caught",
+				customOptions);
+	}
 }
