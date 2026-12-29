@@ -124,7 +124,7 @@ public class DefaultCodeFormatter extends CodeFormatter {
 	}
 
 	private void initOptions(DefaultCodeFormatterOptions defaultCodeFormatterOptions, Map<String, String> options) {
-		this.standalone = options != null && DefaultCodeFormatterConstants.TRUE.equals(options.get(OPTION_STANDALONE));
+		this.standalone = options != null && DefaultCodeFormatterConstants.TRUE.equals(options.get(DefaultCodeFormatterConstants.FORMATTER_STANDALONE));
 		if (options != null) {
 			this.originalOptions = new DefaultCodeFormatterOptions(options);
 			this.workingOptions = new DefaultCodeFormatterOptions(options);
@@ -255,7 +255,7 @@ public class DefaultCodeFormatter extends CodeFormatter {
 			return result;
 
 		CommentsPreparator commentsPreparator = new CommentsPreparator(this.tokenManager, this.workingOptions,
-				this.sourceLevel);
+				this.sourceLevel, this.standalone);
 		CommentWrapExecutor commentWrapper = new CommentWrapExecutor(this.tokenManager, this.workingOptions);
 		switch (kind) {
 			case K_JAVA_DOC:
@@ -437,7 +437,7 @@ public class DefaultCodeFormatter extends CodeFormatter {
 
 	private void prepareComments() {
 		CommentsPreparator commentsPreparator = new CommentsPreparator(this.tokenManager, this.workingOptions,
-				this.sourceLevel);
+				this.sourceLevel, this.standalone);
 		List<Comment> comments = ((CompilationUnit) this.astRoot.getRoot()).getCommentList();
 		for (Comment comment : comments) {
 			comment.accept(commentsPreparator);

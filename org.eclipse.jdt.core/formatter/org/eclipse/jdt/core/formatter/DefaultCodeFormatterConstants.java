@@ -34,6 +34,21 @@ public class DefaultCodeFormatterConstants {
 
 	/**
 	 * <pre>
+	 * FORMATTER / Option to parse raw source without initializing a Java model or workspace
+	 *     - option id:         "org.eclipse.jdt.core.formatter.standalone"
+	 *     - possible values:   { TRUE, FALSE }
+	 *     - default:           FALSE
+	 * </pre>
+	 * This option can also be supplied to ASTRewrite.rewriteAST.
+	 * @see #TRUE
+	 * @see #FALSE
+	 * @since 3.49
+	 */
+	public static final String FORMATTER_STANDALONE = JavaCore.PLUGIN_ID + ".formatter.standalone"; //$NON-NLS-1$
+
+
+	/**
+	 * <pre>
 	 * FORMATTER / Value to set a brace location at the end of a line.
 	 * </pre>
 	 * @see #FORMATTER_BRACE_POSITION_FOR_ANONYMOUS_TYPE_DECLARATION

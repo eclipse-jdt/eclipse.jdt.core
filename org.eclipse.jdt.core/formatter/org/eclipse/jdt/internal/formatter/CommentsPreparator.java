@@ -114,6 +114,7 @@ public class CommentsPreparator extends ASTVisitor {
 	private final TokenManager tm;
 	private final DefaultCodeFormatterOptions options;
 	private final String sourceLevel;
+	private final boolean standalone;
 	private final String formatDisableTag;
 	private final String formatEnableTag;
 
@@ -135,8 +136,9 @@ public class CommentsPreparator extends ASTVisitor {
 	private DefaultCodeFormatter preTagCodeFormatter;
 	private DefaultCodeFormatter snippetCodeFormatter;
 
-	public CommentsPreparator(TokenManager tm, DefaultCodeFormatterOptions options, String sourceLevel) {
+	public CommentsPreparator(TokenManager tm, DefaultCodeFormatterOptions options, String sourceLevel, boolean standalone) {
 		this.tm = tm;
+		this.standalone = standalone;
 		this.options = options;
 		this.sourceLevel = sourceLevel;
 		this.formatDisableTag = options.disabling_tag != null ? new String(options.disabling_tag) : null;
@@ -1649,6 +1651,9 @@ public class CommentsPreparator extends ASTVisitor {
 			options2.put(DefaultCodeFormatterConstants.FORMATTER_LINE_SPLIT,
 					String.valueOf(this.options.page_width - this.commentIndent - COMMENT_LINE_SEPARATOR_LENGTH));
 			options2.put(CompilerOptions.OPTION_Source, this.sourceLevel);
+			if (this.standalone) {
+				options2.put(DefaultCodeFormatterConstants.FORMATTER_STANDALONE, DefaultCodeFormatterConstants.TRUE);
+			}
 			this.preTagCodeFormatter = new DefaultCodeFormatter(options2);
 		}
 		return this.preTagCodeFormatter;
@@ -1665,6 +1670,9 @@ public class CommentsPreparator extends ASTVisitor {
 			options2.put(DefaultCodeFormatterConstants.FORMATTER_LINE_SPLIT,
 					String.valueOf(this.options.page_width - this.commentIndent - COMMENT_LINE_SEPARATOR_LENGTH));
 			options2.put(CompilerOptions.OPTION_Source, this.sourceLevel);
+			if (this.standalone) {
+				options2.put(DefaultCodeFormatterConstants.FORMATTER_STANDALONE, DefaultCodeFormatterConstants.TRUE);
+			}
 			this.snippetCodeFormatter = new DefaultCodeFormatter(options2);
 		}
 		return this.snippetCodeFormatter;

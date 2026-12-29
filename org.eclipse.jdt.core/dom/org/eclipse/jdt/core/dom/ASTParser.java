@@ -422,7 +422,8 @@ public class ASTParser {
 	 * {@link #setSource(ICompilationUnit)},
 	 * and {@link #setProject(IJavaProject)} reset the compiler options
 	 * based on the Java project. In other cases, compiler options default
-	 * to {@link JavaCore#getOptions()}. In either case, and especially
+	 * to {@link JavaCore#getOptions()}, or to the compiler defaults for parsers
+	 * created with {@link #newStandaloneParser(int)}. In either case, and especially
 	 * in the latter, the caller should carefully weight the consequences of
 	 * allowing compiler options to be defaulted as opposed to being
 	 * explicitly specified for the {@link ASTParser} instance.
@@ -433,7 +434,7 @@ public class ASTParser {
 	 * identifier. So this particular setting has a major bearing on what is
 	 * considered syntactically legal. By explicitly specifying the setting,
 	 * the client control exactly how the parser works. On the other hand,
-	 * allowing default settings means the parsing behaves like other JDT tools.
+	 * allowing default settings means the parsing uses the defaults described above.
 	 * </p>
 	 *
 	 * @param options the table of options (key type: <code>String</code>;
@@ -871,7 +872,7 @@ public class ASTParser {
 			throw new IllegalStateException("Operation not supported in standalone mode"); //$NON-NLS-1$
 		}
 	    if (owner == null) {
-			this.workingCopyOwner = this.standalone ? null : DefaultWorkingCopyOwner.PRIMARY;
+			this.workingCopyOwner = DefaultWorkingCopyOwner.PRIMARY;
 		} else {
 			this.workingCopyOwner = owner;
 	 	}
