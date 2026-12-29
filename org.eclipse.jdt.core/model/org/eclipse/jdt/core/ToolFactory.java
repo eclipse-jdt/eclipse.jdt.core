@@ -416,12 +416,14 @@ public class ToolFactory {
 		// use default workspace compliance
 		long complianceLevelValue = CompilerOptions.versionToJdkLevel(JavaCore.getOption(JavaCore.COMPILER_COMPLIANCE));
 		if (complianceLevelValue == 0) complianceLevelValue = CompilerOptions.getFirstSupportedJdkLevel(); // fault-tolerance
+		long sourceLevelValue = CompilerOptions.versionToJdkLevel(JavaCore.getOption(JavaCore.COMPILER_SOURCE));
+		if (sourceLevelValue == 0) sourceLevelValue = CompilerOptions.getFirstSupportedJdkLevel(); // fault-tolerance
 		PublicScanner scanner =
 			new PublicScanner(
 				tokenizeComments,
 				tokenizeWhiteSpace,
 				false/*nls*/,
-				CompilerOptions.getFirstSupportedJdkLevel()/*sourceLevel*/,
+				sourceLevelValue,
 				complianceLevelValue,
 				null/*taskTags*/,
 				null/*taskPriorities*/,
