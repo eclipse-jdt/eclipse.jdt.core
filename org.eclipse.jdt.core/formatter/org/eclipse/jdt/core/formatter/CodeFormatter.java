@@ -27,6 +27,17 @@ import org.eclipse.text.edits.TextEdit;
 public abstract class CodeFormatter {
 
 	/**
+	 * Formatter option enabling raw-source parsing without a Java model or
+	 * workspace. Set to {@link DefaultCodeFormatterConstants#TRUE} in the
+	 * options supplied to the formatter or to ASTRewrite. The default is
+	 * {@link DefaultCodeFormatterConstants#FALSE}.
+	 *
+	 * @since 3.49
+	 */
+	public static final String OPTION_STANDALONE = "org.eclipse.jdt.core.formatter.standalone"; //$NON-NLS-1$
+
+
+	/**
 	 * Unknown kind
 	 *<p>
 	 * <b>Since 3.6</b>, if the corresponding comment options are set to
