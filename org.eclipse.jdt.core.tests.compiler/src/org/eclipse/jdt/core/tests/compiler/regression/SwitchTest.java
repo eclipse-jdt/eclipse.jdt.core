@@ -3358,6 +3358,35 @@ public void testDuplicateCaseCharVsInt() {
 	"Duplicate case\n" +
 	"----------\n");
 }
+// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/6013
+// NullPointerException in the compiler for a while (true) with a continue and a labeled break in a switch
+public void testIssue6013() {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+	this.runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				public class X {
+					public static void main(String[] args) {
+						a:
+						while (true) {
+							switch (args.length) {
+								case 1:
+									continue;
+								case 2:
+									break a;
+							}
+							break;
+						}
+						System.out.println("ok");
+					}
+				}
+				""",
+			},
+			"ok",
+			options);
+}
 public static Class testClass() {
 	return SwitchTest.class;
 }
