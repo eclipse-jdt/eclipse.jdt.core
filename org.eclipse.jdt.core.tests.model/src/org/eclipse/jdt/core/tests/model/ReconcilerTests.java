@@ -5629,4 +5629,33 @@ public void testBug564613_001() throws CoreException, IOException, InterruptedEx
 			deleteProject(project15);
 	}
 }
+public void testIncompleteMethodHeaderAfterJavadoc() throws CoreException {
+	String contents =
+		"""
+		package p1;
+		public class X {
+			/** Doc of field. */
+			int field;
+
+			void first() {
+			}
+
+			public void test(
+			public void second() {
+			}
+		}
+		""";
+	setWorkingCopyContents(contents);
+	org.eclipse.jdt.core.dom.CompilationUnit ast = this.workingCopy.reconcile(
+			JLS_LATEST,
+			ICompilationUnit.FORCE_PROBLEM_DETECTION | ICompilationUnit.ENABLE_STATEMENTS_RECOVERY,
+			this.wcOwner,
+			null);
+	assertNotNull("No AST", ast);
+	assertTrue("Syntax error expected", this.problemRequestor.problemCount > 0);
+
+	IType type = this.workingCopy.getType("X");
+	assertEquals("Wrong start of test()", contents.indexOf("public void test("), type.getMethod("test", new String[0]).getSourceRange().getOffset());
+	assertEquals("Wrong start of second()", contents.indexOf("public void second("), type.getMethod("second", new String[0]).getSourceRange().getOffset());
+}
 }

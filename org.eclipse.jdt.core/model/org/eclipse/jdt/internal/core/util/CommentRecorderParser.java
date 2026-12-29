@@ -228,10 +228,30 @@ public class CommentRecorderParser extends Parser {
 						currentStart = this.scanner.currentPosition;
 					if (start > currentStart)
 						return -1;
+					//     - separated from the current declaration by other code
+					if (!isLeadingComment(lastComment))
+						return -1;
 				}
 			}
 		}
 		return lastComment;
+	}
+
+	/*
+	 * Answer whether no other declaration starts or ends between the comment and the current declaration.
+	 */
+	private boolean isLeadingComment(int commentIndex) {
+		int declarationStart = this.modifiersSourceStart >= 0 ? this.modifiersSourceStart : this.scanner.startPosition;
+		int end = Math.min(declarationStart, this.scanner.source.length);
+		for (int i = Math.abs(this.scanner.commentStops[commentIndex]); i < end; i++) {
+			switch (this.scanner.source[i]) {
+				case ';', '{', '}':
+					return false;
+				default:
+					break;
+			}
+		}
+		return true;
 	}
 
 	/*
