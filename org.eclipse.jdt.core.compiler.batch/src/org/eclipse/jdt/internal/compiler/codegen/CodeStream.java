@@ -7505,7 +7505,7 @@ public void handleRecordAccessorExceptions(BlockScope scope) {
 		return;
 
 	pushExceptionOnStack(TypeBinding.wellKnownType(scope, TypeIds.T_JavaLangThrowable));
-	patternExceptionLabels.forEach(ExceptionLabel::place);
+	patternExceptionLabels.stream().filter(label -> label.position == Label.POS_NOT_SET).forEach(ExceptionLabel::place);
 
 	newJavaLangMatchException(); // [Throwable, MatchException]
 	dup_x1();                    // [MatchException, Throwable, MatchException]
