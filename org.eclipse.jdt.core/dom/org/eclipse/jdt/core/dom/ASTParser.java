@@ -134,6 +134,22 @@ public class ASTParser {
 	}
 
 	/**
+	 * Creates a parser for raw source and an explicit classpath, without a Java model
+	 * or workspace. Compiler defaults come from the compiler rather than workspace
+	 * preferences. Use {@link #setSource(char[])} and {@link #createAST(IProgressMonitor)}
+	 * with a null monitor. Java model operations and batch parsing are not supported.
+	 *
+	 * @param level the AST API level
+	 * @return new standalone parser
+	 * @since 3.49
+	 */
+	public static ASTParser newStandaloneParser(int level) {
+		return new ASTParser(level, true);
+	}
+
+	private final boolean standalone;
+
+	/**
 	 * Level of AST API desired.
 	 */
 	private final int apiLevel;
@@ -181,7 +197,7 @@ public class ASTParser {
     /**
      * Working copy owner. Defaults to primary owner.
      */
-	private WorkingCopyOwner workingCopyOwner = DefaultWorkingCopyOwner.PRIMARY;
+	private WorkingCopyOwner workingCopyOwner;
 
     /**
 	 * Java project used to resolve names, or <code>null</code> if none.
@@ -227,9 +243,14 @@ public class ASTParser {
 	 * declared on {@link AST} or {@link AST#getJLSLatest()}
 	 */
 	ASTParser(int level) {
+		this(level, false);
+	}
+
+	private ASTParser(int level, boolean standalone) {
 		DOMASTUtil.checkASTLevel(level);
+		this.standalone = standalone;
 		this.apiLevel = level;
-		this.unitResolver = CompilationUnitResolverDiscovery.getInstance();
+		this.unitResolver = standalone ? CompilationUnitResolver.getInstance() : CompilationUnitResolverDiscovery.getInstance();
 		initializeDefaults();
 	}
 
@@ -311,6 +332,10 @@ public class ASTParser {
 				throw new IllegalStateException("Missing system library", exception); //$NON-NLS-1$
 		}
 	}
+	private Map<String, String> defaultCompilerOptions() {
+		return this.standalone ? new CompilerOptions().getMap() : JavaCore.getOptions();
+	}
+
 	/**
 	 * Sets all the setting to their default values.
 	 */
@@ -321,13 +346,13 @@ public class ASTParser {
 		this.bits = 0;
 		this.sourceLength = -1;
 		this.sourceOffset = 0;
-		this.workingCopyOwner = DefaultWorkingCopyOwner.PRIMARY;
+		this.workingCopyOwner = this.standalone ? null : DefaultWorkingCopyOwner.PRIMARY;
 		this.unitName = null;
 		this.project = null;
 		this.classpaths = null;
 		this.sourcepaths = null;
 		this.sourcepathsEncodings = null;
-		Map<String, String> options = JavaCore.getOptions();
+		Map<String, String> options = defaultCompilerOptions();
 		options.remove(JavaCore.COMPILER_TASK_TAGS); // no need to parse task tags
 		this.compilerOptions = options;
 	}
@@ -417,7 +442,7 @@ public class ASTParser {
 	 */
 	public void setCompilerOptions(Map<String, String> options) {
 		if (options == null) {
-			options = JavaCore.getOptions();
+			options = defaultCompilerOptions();
 		} else {
 			// copy client's options so as to not do any side effect on them
 			options = new HashMap<>(options);
@@ -714,6 +739,9 @@ public class ASTParser {
 	 * @since 3.3
 	 */
 	public void setSource(ITypeRoot source) {
+		if (this.standalone) {
+			throw new IllegalStateException("Operation not supported in standalone mode"); //$NON-NLS-1$
+		}
 		this.typeRoot = source;
 		// clear the raw source
 		this.rawSource = null;
@@ -754,6 +782,9 @@ public class ASTParser {
 	 * @since 3.27
 	 */
 	public void setSource(ITypeRoot source, int astLevel) {
+		if (this.standalone) {
+			throw new IllegalStateException("Operation not supported in standalone mode"); //$NON-NLS-1$
+		}
 		this.typeRoot = source;
 		// clear the raw source
 		this.rawSource = null;
@@ -836,8 +867,11 @@ public class ASTParser {
 	 *   compilation units, or <code>null</code> if the primary owner should be used
      */
 	public void setWorkingCopyOwner(WorkingCopyOwner owner) {
+		if (this.standalone) {
+			throw new IllegalStateException("Operation not supported in standalone mode"); //$NON-NLS-1$
+		}
 	    if (owner == null) {
-			this.workingCopyOwner = DefaultWorkingCopyOwner.PRIMARY;
+			this.workingCopyOwner = this.standalone ? null : DefaultWorkingCopyOwner.PRIMARY;
 		} else {
 			this.workingCopyOwner = owner;
 	 	}
@@ -897,6 +931,9 @@ public class ASTParser {
 	 *    <code>null</code> if none
 	 */
 	public void setProject(IJavaProject project) {
+		if (this.standalone) {
+			throw new IllegalStateException("Operation not supported in standalone mode"); //$NON-NLS-1$
+		}
 		this.project = project;
 		if (project != null) {
 			Map<String, String> options = project.getOptions(true);
@@ -924,13 +961,16 @@ public class ASTParser {
 	 * are insufficient, contradictory, or otherwise unsupported
 	 */
 	public ASTNode createAST(IProgressMonitor monitor) {
-		SubMonitor subMonitor = SubMonitor.convert(monitor, 1);
+		if (this.standalone && monitor != null) {
+			throw new IllegalStateException("Standalone parsing requires a null progress monitor"); //$NON-NLS-1$
+		}
+		SubMonitor subMonitor = this.standalone ? null : SubMonitor.convert(monitor, 1);
 		ASTNode result = null;
 		try {
 			if (this.rawSource == null && this.typeRoot == null) {
 				throw new IllegalStateException("source not specified"); //$NON-NLS-1$
 			}
-			result = internalCreateAST(subMonitor.split(1));
+			result = internalCreateAST(subMonitor == null ? null : subMonitor.split(1));
 		} finally {
 			// reset to defaults to allow reuse (and avoid leaking)
 			initializeDefaults();
@@ -1002,6 +1042,9 @@ public class ASTParser {
 	 * @since 3.1
 	 */
 	public void createASTs(ICompilationUnit[] compilationUnits, String[] bindingKeys, ASTRequestor requestor, IProgressMonitor monitor) {
+		if (this.standalone) {
+			throw new IllegalStateException("Operation not supported in standalone mode"); //$NON-NLS-1$
+		}
 		try {
 			int flags = 0;
 			if ((this.bits & CompilationUnitResolver.STATEMENT_RECOVERY) != 0) {
@@ -1104,6 +1147,9 @@ public class ASTParser {
 	 */
 	public void createASTs(String[] sourceFilePaths, String[] encodings, String[] bindingKeys,
 			FileASTRequestor requestor, IProgressMonitor monitor) {
+		if (this.standalone) {
+			throw new IllegalStateException("Operation not supported in standalone mode"); //$NON-NLS-1$
+		}
 		try {
 			int flags = 0;
 			if ((this.bits & CompilationUnitResolver.STATEMENT_RECOVERY) != 0) {
@@ -1169,6 +1215,9 @@ public class ASTParser {
 	 * @since 3.1
 	 */
 	public IBinding[] createBindings(IJavaElement[] elements, IProgressMonitor monitor) {
+		if (this.standalone) {
+			throw new IllegalStateException("Operation not supported in standalone mode"); //$NON-NLS-1$
+		}
 		try {
 			if (this.project == null)
 				throw new IllegalStateException("project or classpath not specified"); //$NON-NLS-1$
@@ -1288,7 +1337,7 @@ public class ASTParser {
 	}
 
 	private ASTNode internalCreateAST(IProgressMonitor monitor) {
-		return JavaModelManager.cacheZipFiles(() -> internalCreateASTCached(monitor));
+		return this.standalone ? internalCreateASTCached(monitor) : JavaModelManager.cacheZipFiles(() -> internalCreateASTCached(monitor));
 	}
 	private ASTNode internalCreateASTCached(IProgressMonitor monitor) {
 		boolean needToResolveBindings = (this.bits & CompilationUnitResolver.RESOLVE_BINDING) != 0;
