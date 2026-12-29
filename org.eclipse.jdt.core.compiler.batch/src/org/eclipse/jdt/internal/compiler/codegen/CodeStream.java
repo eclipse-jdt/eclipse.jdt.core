@@ -33,6 +33,7 @@ import static org.eclipse.jdt.internal.compiler.codegen.VerificationTypeInfo.ITE
 import static org.eclipse.jdt.internal.compiler.codegen.VerificationTypeInfo.ITEM_UNINITIALIZED_THIS;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -3510,7 +3511,15 @@ public void goto_(BranchLabel label) {
 			for (int i = 0, max = label.forwardReferenceCount(); i < max; i++) {
 				this.writePosition(label, forwardRefs[i]);
 			}
-			this.countLabels = 0; // backward jump, no further chaining allowed
+			// backward jump, no further chaining allowed. To inhibit chaining, clear branch labels.
+			if (this.countLabels > 0) {
+				CaseLabel[] caseLabels = Arrays.stream(this.labels, 0, this.countLabels)
+				        .filter(CaseLabel.class::isInstance)
+				        .toArray(CaseLabel[]::new);
+				this.countLabels = caseLabels.length;
+				if (this.countLabels > 0)
+					System.arraycopy(caseLabels, 0, this.labels, 0, this.countLabels);
+			}
 		}
 		return;
 	}
