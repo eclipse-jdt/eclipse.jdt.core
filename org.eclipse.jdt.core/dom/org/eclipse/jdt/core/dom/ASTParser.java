@@ -195,7 +195,8 @@ public class ASTParser {
 	private int sourceLength = -1;
 
     /**
-     * Working copy owner. Defaults to primary owner.
+     * Working copy owner. Defaults to the primary owner in workspace mode,
+     * or <code>null</code> in standalone mode.
      */
 	private WorkingCopyOwner workingCopyOwner;
 
