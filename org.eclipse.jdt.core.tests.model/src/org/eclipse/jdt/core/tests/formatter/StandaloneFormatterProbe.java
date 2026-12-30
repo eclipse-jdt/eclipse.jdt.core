@@ -20,6 +20,8 @@ import org.eclipse.jdt.core.dom.rewrite.ASTRewrite;
 import org.eclipse.jdt.core.formatter.CodeFormatter;
 import org.eclipse.jdt.core.formatter.DefaultCodeFormatterConstants;
 import org.eclipse.jface.text.Document;
+import org.eclipse.text.edits.MultiTextEdit;
+import org.eclipse.text.edits.ReplaceEdit;
 import org.eclipse.text.edits.TextEdit;
 
 /** Entry point for the formatter test's isolated JVM. */
@@ -29,6 +31,8 @@ public class StandaloneFormatterProbe {
 		requireAbsent("org.eclipse.core.runtime.Platform");
 		Map<String, String> options = new HashMap<>(DefaultCodeFormatterConstants.getEclipseDefaultSettings());
 		options.put(DefaultCodeFormatterConstants.FORMATTER_STANDALONE, DefaultCodeFormatterConstants.TRUE);
+		// A saved formatter selection must not trigger the extension registry.
+		options.put(JavaCore.JAVA_FORMATTER, "org.eclipse.jdt.core.defaultJavaFormatter");
 		options.put(JavaCore.COMPILER_SOURCE, JavaCore.VERSION_25);
 		options.put(JavaCore.COMPILER_COMPLIANCE, JavaCore.VERSION_25);
 		options.put(DefaultCodeFormatterConstants.FORMATTER_COMMENT_FORMAT_SOURCE, DefaultCodeFormatterConstants.TRUE);
@@ -47,12 +51,16 @@ public class StandaloneFormatterProbe {
 		}
 		if (args.length == 0) {
 			requireAbsent("org.osgi.framework.BundleActivator");
-			format(options, CodeFormatter.K_COMPILATION_UNIT, "class A{int a;}");
-			format(options, CodeFormatter.K_MODULE_INFO, "module m{requires java.base;}");
+			format(options, CodeFormatter.K_COMPILATION_UNIT, "class A{int a;}", "class A {\n\tint a;\n}");
+			format(options, CodeFormatter.K_MODULE_INFO, "module m{requires java.base;}", "module m {\n\trequires java.base;\n}");
 			format(options, CodeFormatter.K_COMPILATION_UNIT | CodeFormatter.F_INCLUDE_COMMENTS,
-					"/**\n * <pre>\n * int x=1;\n * </pre>\n */\nclass A {}");
+					"/**\n * <pre>\n * int x=1;\n * </pre>\n */\nclass A {}",
+					"/**\n * <pre>\n * int x = 1;\n * </pre>\n */\nclass A {\n}");
 			format(options, CodeFormatter.K_COMPILATION_UNIT | CodeFormatter.F_INCLUDE_COMMENTS,
-					"/**\n * {@snippet :\n * int y=2;\n * }\n */\nclass A {}");
+					"/**\n * {@snippet :\n * int y=2;\n * }\n */\nclass A {}",
+					"/**\n * {@snippet :\n * int y = 2;\n * }\n */\nclass A {\n}");
+			options.put(JavaCore.JAVA_FORMATTER, "unavailable.formatter");
+			format(options, CodeFormatter.K_COMPILATION_UNIT, "class A{int a;}", "class A {\n\tint a;\n}");
 		} else {
 			// Until Eclipse Text can run without OSGi, its tracing activator
 			// requires the OSGi API. No workspace or runtime bundle is present.
@@ -79,10 +87,29 @@ public class StandaloneFormatterProbe {
 		}
 	}
 
-	private static void format(Map<String, String> options, int kind, String source) {
+	private static void format(Map<String, String> options, int kind, String source, String expected) {
 		TextEdit edit = ToolFactory.createCodeFormatter(options).format(kind, source, 0, source.length(), 0, "\n");
-		if (edit == null || !edit.hasChildren()) {
+		if (edit == null) {
 			throw new AssertionError("No formatting edits: " + source);
+		}
+		// Avoid Document: the currently published Eclipse Text activates OSGi when editing it.
+		StringBuilder formatted = new StringBuilder(source);
+		applyFormattingEdits(edit, formatted);
+		if (!expected.contentEquals(formatted)) {
+			throw new AssertionError("Expected:\n" + expected + "\nActual:\n" + formatted);
+		}
+	}
+
+	private static void applyFormattingEdits(TextEdit edit, StringBuilder source) {
+		if (edit instanceof MultiTextEdit) {
+			TextEdit[] children = edit.getChildren();
+			for (int i = children.length - 1; i >= 0; i--) {
+				applyFormattingEdits(children[i], source);
+			}
+		} else if (edit instanceof ReplaceEdit replace) {
+			source.replace(replace.getOffset(), replace.getExclusiveEnd(), replace.getText());
+		} else {
+			throw new AssertionError("Unexpected formatting edit: " + edit);
 		}
 	}
 }

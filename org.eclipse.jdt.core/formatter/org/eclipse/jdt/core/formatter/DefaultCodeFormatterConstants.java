@@ -39,6 +39,8 @@ public class DefaultCodeFormatterConstants {
 	 *     - possible values:   { TRUE, FALSE }
 	 *     - default:           FALSE
 	 * </pre>
+	 * When enabled, {@link ToolFactory#createCodeFormatter(Map)} uses the built-in formatter
+	 * without looking up formatter extensions, regardless of the formatter id in the options.
 	 * This option can also be supplied to ASTRewrite.rewriteAST.
 	 * @see #TRUE
 	 * @see #FALSE
