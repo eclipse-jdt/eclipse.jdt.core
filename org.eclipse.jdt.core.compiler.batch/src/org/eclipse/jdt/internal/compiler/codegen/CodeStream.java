@@ -6328,7 +6328,7 @@ public void new_(TypeBinding typeBinding) {
 public void new_(TypeReference typeReference, TypeBinding typeBinding) {
 	this.countLabels = 0;
 	this.stackDepth++;
-	this.operandStack.push((this.position << 4) | ITEM_UNINITIALIZED, typeBinding);
+	this.operandStack.push((this.position << 4) | ITEM_UNINITIALIZED, this.classFile.referenceBinding.scope.environment().convertToRawType(typeBinding, true)); // working with erased constant pool names, drop generics
 	if (this.stackDepth > this.stackMax)
 		this.stackMax = this.stackDepth;
 	if (this.classFileOffset + 3 >= this.bCodeStream.length) {
