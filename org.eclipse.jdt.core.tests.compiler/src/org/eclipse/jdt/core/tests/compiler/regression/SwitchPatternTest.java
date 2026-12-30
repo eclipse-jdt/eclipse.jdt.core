@@ -12593,4 +12593,62 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
 				},
 				"ok");
 	}
+
+    // https://github.com/eclipse-jdt/eclipse.jdt.core/issues/6006
+    // Regression: VerifyError or NullPointerException when a jump out of a switch is followed by the same jump, since #5978
+    public void testIssue6006() {
+    	Map<String, String> customOptions = getCompilerOptions();
+		customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+        runConformTest(
+                new String[] {
+                    "X.java",
+                    """
+					public class X {
+						public static void main(String[] args) {
+							for (Object o : args) {
+								switch (o) {
+									case Integer n:
+										break;
+									default:
+										continue;
+								}
+								continue;
+							}
+							System.out.println("ok");
+						}
+					}
+                    """
+                },
+                "ok",
+                customOptions); //$NON-NLS-1$
+    }
+
+    // https://github.com/eclipse-jdt/eclipse.jdt.core/issues/6006
+    // Regression: VerifyError or NullPointerException when a jump out of a switch is followed by the same jump, since #5978
+    public void testIssue6006_2() {
+    	Map<String, String> customOptions = getCompilerOptions();
+		customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+        runConformTest(
+                new String[] {
+                    "X.java",
+                    """
+					public class X {
+						public static void main(String[] args) {
+							a:
+							while (true)
+								if (args != null)
+									switch (args.length) {
+										case 1:
+											break a;
+										default:
+											break a;
+									}
+							System.out.println("ok");
+						}
+					}
+                    """
+                },
+                "ok",
+                customOptions); //$NON-NLS-1$
+    }
 }
