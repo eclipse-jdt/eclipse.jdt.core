@@ -260,7 +260,8 @@ public void generateCode(BlockScope currentScope, CodeStream codeStream) {
 		generateStoreSaveValueIfNecessary(currentScope, codeStream);
 	}
 	// output the suitable return bytecode or wrap the value inside a descriptor for doits
-	generateReturnBytecode(codeStream);
+	if (codeStream.reachable(true)) // return itself is reachable, but does evaluation of expression complete abruptly ?
+		generateReturnBytecode(codeStream);
 	if (this.saveValueVariable != null) {
 		codeStream.removeVariable(this.saveValueVariable);
 	}

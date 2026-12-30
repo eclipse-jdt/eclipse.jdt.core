@@ -12489,6 +12489,65 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
                 customOptions); //$NON-NLS-1$
     }
 
+    // https://github.com/eclipse-jdt/eclipse.jdt.core/issues/6007
+    // Regression: VerifyError for a try with only a break in a String switch expression since #5978
+    public void testIssue6007() {
+    	Map<String, String> customOptions = getCompilerOptions();
+		customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+        runConformTest(
+                new String[] {
+                    "X.java",
+                    """
+					public class X {
+						public static void main(String[] args) {
+							System.out.println(switch ("b") {
+								case "a":
+									yield 1;
+								case "b":
+									a:
+									{
+										try {
+											break a;
+										} catch (RuntimeException e) {
+										}
+										System.out.println("no");
+									}
+								default:
+									yield 2;
+							});
+						}
+					}
+                    """
+                },
+                "2",
+                customOptions); //$NON-NLS-1$
+    }
+
+    // https://github.com/eclipse-jdt/eclipse.jdt.core/issues/6008
+    // Regression: VerifyError for a pattern guard c ? false : false since #5978
+    public void testIssue6008() {
+    	Map<String, String> customOptions = getCompilerOptions();
+		customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+        runConformTest(
+                new String[] {
+                    "X.java",
+                    """
+					public class X {
+						public static void main(String[] args) {
+							Object o = 1;
+							switch (o) {
+								case Integer i when args == null ? false : false -> System.out.println("no");
+								default -> System.out.println("ok");
+							}
+						}
+					}
+                    """
+                },
+                "ok",
+                customOptions); //$NON-NLS-1$
+    }
+
+
     public void testIssue5730() {
 		runNegativeTest(
 				new String[] {

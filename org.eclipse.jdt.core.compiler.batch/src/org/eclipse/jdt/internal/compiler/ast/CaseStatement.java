@@ -325,11 +325,10 @@ public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext, Fl
 
 @Override
 public void generateCode(BlockScope currentScope, CodeStream codeStream) {
-	if ((this.bits & ASTNode.IsReachable) == 0)
+	if ((this.bits & ASTNode.IsReachable) == 0) // how is this possible ??
 		return;
 
 	int pc = codeStream.position;
-	this.targetLabel.place();
 
 	/* If we reached `pc` via an indy typeswitch, we may still need additional "code" to be emitted for the CaseStatement itself.
 	   Such code may have duties such as binding pattern variables, ascertaining the guard expression evaluates to true and (if not
@@ -339,7 +338,7 @@ public void generateCode(BlockScope currentScope, CodeStream codeStream) {
 				(!pattern.isUnguarded() || pattern.containsPatternVariable(true) || pattern.nestsPattern())) {
 
 		// Case statement calls for additional code generation. In fact we may be entirely in the wrong case!
-		BranchLabel patternMatchLabel = new BranchLabel(codeStream, BranchLabel.ANCHORED);
+		BranchLabel patternMatchLabel = new BranchLabel(codeStream, BranchLabel.ANCHORED | BranchLabel.FORWARD_ONLY);
 		BranchLabel matchFailLabel = new BranchLabel(codeStream);
 
 		codeStream.load(this.swich.selector);
