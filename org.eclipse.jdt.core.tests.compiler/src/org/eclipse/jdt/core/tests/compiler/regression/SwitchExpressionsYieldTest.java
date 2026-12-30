@@ -10194,4 +10194,67 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				"Caught",
 				customOptions);
 	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/6028
+	// Regression: VerifyError for new ArrayList<>(...) with a loop in a switch expression as argument since #5948
+	public void testIssue6028() {
+		if (this.complianceLevel < ClassFileConstants.JDK16)
+			return;
+		Map<String, String> customOptions = getCompilerOptions();
+		customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					import java.util.ArrayList;
+
+					public class X {
+						public static void main(String[] args) {
+							new ArrayList<String>(switch (args.length) {
+								default -> {
+									for (int i = 0; i < 3; i++) {
+									}
+									yield 10;
+								}
+							});
+						}
+					}
+					"""
+				},
+				"",
+				customOptions);
+	}
+
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/6028
+	// Regression: VerifyError for new ArrayList<>(...) with a loop in a switch expression as argument since #5948
+	public void testIssue6028_2() {
+		if (this.complianceLevel < ClassFileConstants.JDK16)
+			return;
+		Map<String, String> customOptions = getCompilerOptions();
+		customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					import java.util.*;
+
+					public class X {
+						public static void main(String[] args) {
+							Map<String, Integer> map = new HashMap<>(switch (args.length) {
+									case 0 -> 1;
+									default -> {
+										int size = 0;
+										for (String arg : args)
+											size += arg.length();
+										yield size;
+									}
+								});
+						}
+					}
+					"""
+				},
+				"",
+				customOptions);
+	}
 }
