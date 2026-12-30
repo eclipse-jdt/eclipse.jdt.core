@@ -13553,4 +13553,81 @@ public void testIssue33_withArguments() {
 		"	, BAR\n" +
 		"}");
 }
+
+/**
+ * https://github.com/eclipse-jdt/eclipse.jdt.ui/issues/2643
+ * The block of an "else if" must follow the indentation of a wrapped lambda.
+ */
+public void testIssue2643_wrappedLambda() {
+	this.formatterPrefs.join_wrapped_lines = false;
+	this.formatterPrefs.brace_position_for_block = DefaultCodeFormatterConstants.NEXT_LINE;
+	this.formatterPrefs.keep_else_statement_on_same_line = true;
+	String source =
+		"""
+		class Test {
+			void foo() {
+				bar(
+						x -> {
+							if (x)
+							{
+								a();
+							} else if (y)
+							{
+								b();
+							}
+						});
+			}
+		}
+		""";
+	formatSource(source);
+}
+
+/**
+ * https://github.com/eclipse-jdt/eclipse.jdt.ui/issues/2643
+ * With shifted braces, the block of an "else if" must not get extra indentation.
+ */
+public void testIssue2643_shiftedBraces() {
+	this.formatterPrefs.brace_position_for_block = DefaultCodeFormatterConstants.NEXT_LINE_SHIFTED;
+	this.formatterPrefs.keep_else_statement_on_same_line = true;
+	String source =
+		"""
+		class Test {
+			void foo() {
+				if (x)
+					{
+						a();
+					} else if (y)
+					{
+						b();
+					}
+			}
+		}
+		""";
+	formatSource(source);
+}
+
+/**
+ * https://github.com/eclipse-jdt/eclipse.jdt.ui/issues/2643
+ * The block must follow an "if" that is on its own line after "else".
+ */
+public void testIssue2643_ifOnOwnLine() {
+	this.formatterPrefs.join_wrapped_lines = false;
+	this.formatterPrefs.brace_position_for_block = DefaultCodeFormatterConstants.NEXT_LINE;
+	this.formatterPrefs.keep_else_statement_on_same_line = true;
+	String source =
+		"""
+		class Test {
+			void foo() {
+				if (x)
+					a();
+				else
+					if (y)
+					{
+						b();
+					}
+			}
+		}
+		""";
+	formatSource(source);
+}
 }

@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2014, 2025 Mateusz Matela and others.
+ * Copyright (c) 2014, 2026 Mateusz Matela and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -847,7 +847,10 @@ public class WrapPreparator extends ASTVisitor {
 			body.accept(new ASTVisitor() {
 				@Override
 				public boolean visit(Block node) {
-					forceContinuousWrapping(node, WrapPreparator.this.tm.firstIndexIn(node, ANY));
+					//the token before the brace always ends up in the line that the block should follow
+					int parentIndex = WrapPreparator.this.tm.firstIndexIn(node, ANY) - 1;
+					int lineStart = WrapPreparator.this.tm.findFirstTokenInLine(parentIndex);
+					forceContinuousWrapping(node, parentIndex, WrapPreparator.this.tm.get(lineStart).getIndent());
 					return false;
 				}
 			});
@@ -1155,7 +1158,14 @@ public class WrapPreparator extends ASTVisitor {
 	 * wrap executor will fix their indentation if necessary.
 	 */
 	void forceContinuousWrapping(ASTNode node, int parentIndex) {
-		int parentIndent = this.tm.get(parentIndex).getIndent();
+		forceContinuousWrapping(node, parentIndex, this.tm.get(parentIndex).getIndent());
+	}
+
+	/**
+	 * Same as {@link #forceContinuousWrapping(ASTNode, int)}, but with an explicit parent indent
+	 * for when the parent token's own indent differs from that of the line it is in.
+	 */
+	void forceContinuousWrapping(ASTNode node, int parentIndex, int parentIndent) {
 		int indentChange = -parentIndent;
 		int lineStart = this.tm.findFirstTokenInLine(parentIndex);
 		for (int i = parentIndex; i >= lineStart; i--) {
