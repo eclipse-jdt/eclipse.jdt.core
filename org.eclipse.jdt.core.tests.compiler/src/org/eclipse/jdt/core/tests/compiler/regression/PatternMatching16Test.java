@@ -5075,4 +5075,59 @@ public class PatternMatching16Test extends AbstractRegressionTest {
 				true,
 				options);
 	}
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/6040
+	public void testIssue6040() {
+		this.runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						public static void main(String[] args) {
+							Object o = "a";
+							assert !(o instanceof Integer i) || o instanceof Byte b : o == null ? 1 : 2;
+							System.out.println("ok");
+						}
+					}
+					""",
+				},
+				"ok");
+	}
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/6040
+	public void testIssue6040_ea() {
+		this.runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						public static void main(String[] args) {
+							try {
+								Object o = 42;
+								assert !(o instanceof Integer i) || o instanceof Byte b : o == null ? 1 : 2;
+								System.out.println("unexpected");
+							} catch (AssertionError e) {
+								System.out.println(e.getMessage());
+							}
+							try {
+								Object o = 42;
+								assert !(o instanceof Integer i) || o instanceof Byte b : o == null ? 1 : o;
+								System.out.println("unexpected");
+							} catch (AssertionError e) {
+								System.out.println(e.getMessage());
+							}
+							try {
+								Object o = 42;
+								assert !(o instanceof Integer i) || (o instanceof Byte b && b > 0) : o == null ? 1 : 2;
+								System.out.println("unexpected");
+							} catch (AssertionError e) {
+								System.out.println(e.getMessage());
+							}
+						}
+					}
+					""",
+				},
+				"2\n42\n2",
+				null,
+				true,
+				new String[] { "-ea" });
+	}
 }

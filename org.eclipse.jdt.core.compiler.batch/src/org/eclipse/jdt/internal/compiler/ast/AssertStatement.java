@@ -39,6 +39,7 @@ public class AssertStatement extends Statement {
 
 	// for local variable attribute
 	int preAssertInitStateIndex = -1;
+	int assertFalseInitStateIndex = -1;
 	private FieldBinding assertionSyntheticFieldBinding;
 
 public AssertStatement(	Expression exceptionArgument, Expression assertExpression, int startPosition) {
@@ -74,6 +75,7 @@ public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext, Fl
 	}
 
 	if (this.exceptionArgument != null) {
+		this.assertFalseInitStateIndex = currentScope.methodScope().recordInitializationStates(assertInfo);
 		// only gets evaluated when escaping - results are not taken into account
 		FlowInfo exceptionInfo = this.exceptionArgument.analyseCode(currentScope, flowContext, assertInfo.copy());
 
@@ -127,6 +129,10 @@ public void generateCode(BlockScope currentScope, CodeStream codeStream) {
 
 		BranchLabel falseLabel;
 		this.assertExpression.generateOptimizedBoolean(currentScope, codeStream, (falseLabel = new BranchLabel(codeStream)), null , true);
+		if (this.assertFalseInitStateIndex != -1) {
+			codeStream.removeNotDefinitelyAssignedVariables(currentScope, this.assertFalseInitStateIndex);
+			codeStream.addDefinitelyAssignedVariables(currentScope, this.assertFalseInitStateIndex);
+		}
 		codeStream.newJavaLangAssertionError();
 		codeStream.dup();
 		if (this.exceptionArgument != null) {
