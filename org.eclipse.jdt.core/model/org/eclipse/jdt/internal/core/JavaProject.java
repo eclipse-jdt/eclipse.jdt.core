@@ -2164,6 +2164,18 @@ public class JavaProject
 		} catch (JavaModelException | BackingStoreException e) {
 			projectOptions = new Hashtable();
 		}
+		// Take a private snapshot: perProjectInfo.options is a live, shared cache that
+		// another thread may concurrently rebuild/mutate; iterating or returning it
+		// directly can throw ConcurrentModificationException or leak a mutable
+		// reference to the shared cache. See https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5520
+		// The Hashtable copy constructor is itself not an atomic snapshot -- it iterates
+		// the source table -- so a concurrent put/remove on the source can still throw
+		// CME from inside the constructor. Hashtable's own mutator methods synchronize on
+		// the instance itself, so synchronizing on the source table here serializes the
+		// copy against any such concurrent mutation.
+		synchronized (projectOptions) {
+			projectOptions = new Hashtable(projectOptions);
+		}
 
 		// Inherit from JavaCore options if specified
 		if (inheritJavaCoreOptions) {
