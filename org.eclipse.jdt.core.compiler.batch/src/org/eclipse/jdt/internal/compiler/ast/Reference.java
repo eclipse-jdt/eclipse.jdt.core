@@ -251,7 +251,7 @@ static void reportOnlyUselesslyReadLocal(BlockScope currentScope, LocalVariableB
 			MethodBinding method = ((AbstractMethodDeclaration)methodScope.referenceContext()).binding;
 
 			boolean shouldReport = !method.isMain();
-			if (method.isImplementing()) {
+			if (method.isImplementing() || method.isUsedAsMethodReference()) {
 				shouldReport &= currentScope.compilerOptions().reportUnusedParameterWhenImplementingAbstract;
 			} else if (method.isOverriding()) {
 				shouldReport &= currentScope.compilerOptions().reportUnusedParameterWhenOverridingConcrete;
