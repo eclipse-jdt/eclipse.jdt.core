@@ -13748,4 +13748,238 @@ public void testIssue5389() throws Exception {
 		fail("MyMap should not declare a synthetic bridge method for reversed()");
 	}
 }
+public void testIssue5764() {
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			abstract class Init<C> { abstract void init(C c); }
+			abstract class Factory<C extends Number> extends Init<C> {
+				@Override void init(C c) { System.out.print("Factory "); }
+			}
+			@SuppressWarnings("rawtypes")
+			class Sub extends Factory {
+				@Override void init(Object c) { System.out.print("Sub "); }
+			}
+			public class X {
+				@SuppressWarnings({"rawtypes", "unchecked"})
+				public static void main(String[] args) {
+					Init i = new Sub();
+					i.init("s");
+					Factory f = new Sub();
+					f.init(1);
+				}
+			}
+			"""
+		},
+		"Sub Factory");
+}
+public void testIssue5764_superinterface() {
+	if (this.complianceLevel < ClassFileConstants.JDK1_6) return;
+	this.runConformTest(
+		new String[] {
+			"X.java",
+			"""
+			abstract class Base<E extends Base<E>> implements Comparable<E> {
+				public int compareTo(E o) { return 0; }
+			}
+			public class X {
+				@SuppressWarnings({"rawtypes", "unchecked"})
+				public static void main(String[] args) {
+					Base b = new Base() {
+						@Override public int compareTo(Object o) { return 1; }
+					};
+					Comparable c = b;
+					System.out.print(c.compareTo("s"));
+				}
+			}
+			"""
+		},
+		"1");
+}
+public void testIssue5764_incompatible() {
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"""
+			abstract class Init<C> { public abstract C init(C c); }
+			abstract class Factory<C extends Number> extends Init<C> {
+				@Override public C init(C c) { return c; }
+			}
+			@SuppressWarnings("rawtypes")
+			class Sub1 extends Factory {
+				@Override protected Object init(Object c) { return c; }
+			}
+			@SuppressWarnings("rawtypes")
+			class Sub2 extends Factory {
+				@Override public int init(Object c) { return 0; }
+			}
+			@SuppressWarnings("rawtypes")
+			class Sub3 extends Factory {
+				@Override public Object init(Object c) throws Exception { return c; }
+			}
+			"""
+		},
+		"----------\n" +
+		"1. ERROR in X.java (at line 7)\n" +
+		"	@Override protected Object init(Object c) { return c; }\n" +
+		"	                           ^^^^^^^^^^^^^^\n" +
+		"Cannot reduce the visibility of the inherited method from Init\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 11)\n" +
+		"	@Override public int init(Object c) { return 0; }\n" +
+		"	                 ^^^\n" +
+		"The return type is incompatible with Init.init(Object)\n" +
+		"----------\n" +
+		"3. ERROR in X.java (at line 15)\n" +
+		"	@Override public Object init(Object c) throws Exception { return c; }\n" +
+		"	                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
+		"Exception Exception is not compatible with throws clause in Init.init(Object)\n" +
+		"----------\n");
+}
+public void testIssue5764_alsoMatchesInheritedMethod() {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_ReportMissingOverrideAnnotation, CompilerOptions.IGNORE);
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"""
+			abstract class Init<C> { abstract String init(C c); }
+			abstract class Factory<C extends Number> extends Init<C> { String init(C c) { return "F"; } }
+			interface K { Object init(Object o); }
+			@SuppressWarnings("rawtypes")
+			class Sub extends Factory implements K { public Object init(Object c) { return c; } }
+			"""
+		},
+		"----------\n" +
+		"1. ERROR in X.java (at line 5)\n" +
+		"	class Sub extends Factory implements K { public Object init(Object c) { return c; } }\n" +
+		"	                                                ^^^^^^\n" +
+		"The return type is incompatible with Init.init(Object)\n" +
+		"----------\n",
+		null, true, options);
+}
+public void testIssue5764_overriddenTwice() {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_ReportMissingOverrideAnnotation, CompilerOptions.IGNORE);
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"""
+			abstract class Init<C> { abstract void init(C c) throws Exception; }
+			interface J<C> { void init(C c); }
+			abstract class Factory<C extends Number> extends Init<C> implements J<C> { public void init(C c) {} }
+			@SuppressWarnings("rawtypes")
+			class Sub extends Factory { public void init(Object c) throws Exception { } }
+			"""
+		},
+		"----------\n" +
+		"1. ERROR in X.java (at line 5)\n" +
+		"	class Sub extends Factory { public void init(Object c) throws Exception { } }\n" +
+		"	                                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
+		"Exception Exception is not compatible with throws clause in J.init(Object)\n" +
+		"----------\n",
+		null, true, options);
+}
+public void testIssue5764_nameClash() {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_ReportMissingOverrideAnnotation, CompilerOptions.IGNORE);
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"""
+			abstract class Init<C> { abstract void init(C c); }
+			abstract class Factory<C extends Number> extends Init<C> { void init(C c) {} }
+			@SuppressWarnings("rawtypes")
+			class Sub<T> extends Factory { void init(T c) {} }
+			@SuppressWarnings("rawtypes")
+			class Sub2 extends Factory { <T> void init(T c) {} }
+			"""
+		},
+		"----------\n" +
+		"1. ERROR in X.java (at line 4)\n" +
+		"	class Sub<T> extends Factory { void init(T c) {} }\n" +
+		"	                                    ^^^^^^^^^\n" +
+		"Name clash: The method init(T) of type Sub<T> has the same erasure as init(Object) of type Init but does not override it\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 6)\n" +
+		"	class Sub2 extends Factory { <T> void init(T c) {} }\n" +
+		"	                                      ^^^^^^^^^\n" +
+		"Name clash: The method init(T) of type Sub2 has the same erasure as init(Object) of type Init but does not override it\n" +
+		"----------\n",
+		null, true, options);
+}
+public void testIssue5764_overriddenChain() {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_ReportMissingOverrideAnnotation, CompilerOptions.IGNORE);
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"""
+			class Top<X> { void m(X x) {} }
+			class Init<C> extends Top<C> { void m(C c) {} }
+			class Factory<C extends Number> extends Init<C> { void m(C c) {} }
+			@SuppressWarnings("rawtypes")
+			class Sub extends Factory { <T> void m(T t) {} }
+			@SuppressWarnings("rawtypes")
+			class Sub2 extends Factory { int m(Object t) { return 0; } }
+			"""
+		},
+		"----------\n" +
+		"1. ERROR in X.java (at line 5)\n" +
+		"	class Sub extends Factory { <T> void m(T t) {} }\n" +
+		"	                                     ^^^^^^\n" +
+		"Name clash: The method m(T) of type Sub has the same erasure as m(Object) of type Init but does not override it\n" +
+		"----------\n" +
+		"2. ERROR in X.java (at line 7)\n" +
+		"	class Sub2 extends Factory { int m(Object t) { return 0; } }\n" +
+		"	                             ^^^\n" +
+		"The return type is incompatible with Init.m(Object)\n" +
+		"----------\n",
+		null, true, options);
+}
+public void testIssue5764_nameClashReportedOnce() {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_ReportMissingOverrideAnnotation, CompilerOptions.IGNORE);
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"""
+			import java.util.List;
+			abstract class Init<C> { abstract void init(List<C> c, C d); }
+			abstract class Factory<C extends Number> extends Init<C> { void init(List<C> c, C d) {} }
+			@SuppressWarnings("rawtypes")
+			class Sub extends Factory { void init(List<String> c, Object d) {} }
+			"""
+		},
+		"----------\n" +
+		"1. ERROR in X.java (at line 5)\n" +
+		"	class Sub extends Factory { void init(List<String> c, Object d) {} }\n" +
+		"	                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n" +
+		"Name clash: The method init(List<String>, Object) of type Sub has the same erasure as init(List, Object) of type Init but does not override it\n" +
+		"----------\n",
+		null, true, options);
+}
+public void testIssue5764_classAndItsInterface() {
+	Map options = getCompilerOptions();
+	options.put(CompilerOptions.OPTION_ReportMissingOverrideAnnotation, CompilerOptions.IGNORE);
+	this.runNegativeTest(
+		new String[] {
+			"X.java",
+			"""
+			interface I<C> { Object init(C c); }
+			abstract class Init<C> implements I<C> { public Object init(C c) { return null; } }
+			abstract class Factory<C extends Number> extends Init<C> { public Object init(C c) { return null; } }
+			@SuppressWarnings("rawtypes")
+			class Sub extends Factory { public int init(Object c) { return 0; } }
+			"""
+		},
+		"----------\n" +
+		"1. ERROR in X.java (at line 5)\n" +
+		"	class Sub extends Factory { public int init(Object c) { return 0; } }\n" +
+		"	                                   ^^^\n" +
+		"The return type is incompatible with Init.init(Object)\n" +
+		"----------\n",
+		null, true, options);
+}
 }

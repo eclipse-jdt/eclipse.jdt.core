@@ -37,6 +37,8 @@ package org.eclipse.jdt.internal.compiler.lookup;
 
 
 import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Set;
 import org.eclipse.jdt.internal.compiler.ast.ASTNode;
 import org.eclipse.jdt.internal.compiler.ast.AbstractMethodDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.Argument;
@@ -50,6 +52,8 @@ import org.eclipse.jdt.internal.compiler.util.SimpleSet;
 import org.eclipse.jdt.internal.compiler.util.Sorting;
 
 class MethodVerifier15 extends MethodVerifier {
+private record NameClash(MethodBinding current, MethodBinding inherited) {}
+private Set<NameClash> reportedNameClashes;
 
 MethodVerifier15(LookupEnvironment environment) {
 	super(environment);
@@ -593,7 +597,15 @@ void checkMethods() {
 						}
 					}
 				}
-				if (index >= 0) {
+				MethodBinding[] overriddenElsewhere = overriddenWithOtherErasure(currentMethod);
+				if (overriddenElsewhere.length > 0) {
+					MethodBinding[] matching = new MethodBinding[index + 1 + overriddenElsewhere.length];
+					System.arraycopy(matchingInherited, 0, matching, 0, index + 1);
+					System.arraycopy(overriddenElsewhere, 0, matching, index + 1, overriddenElsewhere.length);
+					matching = withoutOverriddenByAnother(matching);
+					checkAgainstInheritedMethods(currentMethod, matching, matching.length, nonMatchingInherited);
+					while (index >= 0) matchingInherited[index--] = null;
+				} else if (index >= 0) {
 					// see addtional comments in https://bugs.eclipse.org/bugs/show_bug.cgi?id=122881
 					// if (index > 0 && currentMethod.declaringClass.isInterface()) // only check when inherited methods are from interfaces
 					//	checkInheritedReturnTypes(matchingInherited, index + 1);
@@ -801,6 +813,47 @@ void checkTypeVariableMethods(TypeParameter typeParameter) {
 		}
 	}
 }
+MethodBinding[] overriddenWithOtherErasure(MethodBinding currentMethod) {
+	MethodBinding[] overridden = this.overriddenWithOtherErasure == null ? null
+			: (MethodBinding[]) this.overriddenWithOtherErasure.get(currentMethod.selector);
+	if (overridden == null)
+		return Binding.NO_METHODS;
+	MethodBinding[] matching = new MethodBinding[overridden.length];
+	int count = 0;
+	for (MethodBinding overriddenMethod : overridden) {
+		if (overriddenMethod.isDefault() && currentMethod.declaringClass.getPackage() != overriddenMethod.declaringClass.getPackage())
+			continue;
+		MethodBinding inheritedMethod = computeSubstituteMethod(overriddenMethod, currentMethod);
+		if (inheritedMethod == null)
+			continue;
+		if (isSubstituteParameterSubsignature(currentMethod, inheritedMethod))
+			matching[count++] = inheritedMethod;
+		else if (!isOverriddenByAnother(overriddenMethod, overridden))
+			checkForNameClash(currentMethod, inheritedMethod);
+	}
+	if (count < matching.length)
+		System.arraycopy(matching, 0, matching = new MethodBinding[count], 0, count);
+	return matching;
+}
+private MethodBinding[] withoutOverriddenByAnother(MethodBinding[] methods) {
+	MethodBinding[] kept = new MethodBinding[methods.length];
+	int count = 0;
+	for (MethodBinding method : methods)
+		if (!isOverriddenByAnother(method, methods))
+			kept[count++] = method;
+	if (count < kept.length)
+		System.arraycopy(kept, 0, kept = new MethodBinding[count], 0, count);
+	return kept;
+}
+private boolean isOverriddenByAnother(MethodBinding method, MethodBinding[] others) {
+	for (MethodBinding other : others) {
+		if (other != method && TypeBinding.notEquals(other.declaringClass.erasure(), method.declaringClass.erasure())
+				&& other.declaringClass.findSuperTypeOriginatingFrom(method.declaringClass.erasure()) != null
+				&& other.areParameterErasuresEqual(method))
+			return true;
+	}
+	return false;
+}
 boolean detectInheritedNameClash(MethodBinding inherited, MethodBinding otherInherited) {
 	if (!inherited.areParameterErasuresEqual(otherInherited))
 		return false;
@@ -845,6 +898,10 @@ boolean detectNameClash(MethodBinding current, MethodBinding inherited, boolean 
 	if (!current.areParameterErasuresEqual(original))
 		return false;
 	original = inherited.original();  // For error reporting use, inherited.original()
+	if (this.reportedNameClashes == null)
+		this.reportedNameClashes = new HashSet<>();
+	if (!this.reportedNameClashes.add(new NameClash(current, original)))
+		return true;
 	problemReporter(current).methodNameClash(current, inherited.declaringClass.isRawType() ? inherited : original, severity);
 	if (severity == ProblemSeverities.Warning) return false;
 	return true;
@@ -1001,10 +1058,15 @@ boolean reportIncompatibleReturnTypeError(MethodBinding currentMethod, MethodBin
 }
 @Override
 void verify() {
+	this.reportedNameClashes = null;
 	if (this.type.isAnnotationType())
 		this.type.detectAnnotationCycle();
 
-	super.verify();
+	try {
+		super.verify();
+	} finally {
+		this.reportedNameClashes = null;
+	}
 
 	reportRawReferences();
 

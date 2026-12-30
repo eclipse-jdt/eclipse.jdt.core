@@ -49,6 +49,7 @@ public abstract class MethodVerifier extends ImplicitNullAnnotationVerifier {
 	 * hierarchy - notably for bridge method generation
 	 */
 	HashtableOfObject inheritedOverriddenMethods;
+	HashtableOfObject overriddenWithOtherErasure;
 	/*
 Binding creation is responsible for reporting all problems with types:
 	- all modifier problems (duplicates & multiple visibility modifiers + incompatible combinations - abstract/final)
@@ -72,6 +73,7 @@ MethodVerifier(LookupEnvironment environment) {
 	this.inheritedMethods = null;
 	this.currentMethods = null;
 	this.inheritedOverriddenMethods = null;
+	this.overriddenWithOtherErasure = null;
 }
 boolean areMethodsCompatible(MethodBinding one, MethodBinding two) {
 	return areMethodsCompatible(one, two, this.environment);
@@ -208,6 +210,19 @@ void checkAgainstInheritedMethods(MethodBinding currentMethod, MethodBinding[] m
 				checkForBridgeMethod(currentMethod, inheritedMethod, allInheritedMethods);
 		}
 	}
+}
+void addOverriddenWithOtherErasure(MethodBinding overriddenMethod) {
+	if (this.overriddenWithOtherErasure == null)
+		this.overriddenWithOtherErasure = new HashtableOfObject(3);
+	MethodBinding[] existing = (MethodBinding[]) this.overriddenWithOtherErasure.get(overriddenMethod.selector);
+	if (existing == null) {
+		existing = new MethodBinding[] {overriddenMethod};
+	} else {
+		int length = existing.length;
+		System.arraycopy(existing, 0, existing = new MethodBinding[length + 1], 0, length);
+		existing[length] = overriddenMethod;
+	}
+	this.overriddenWithOtherErasure.put(overriddenMethod.selector, existing);
 }
 void addBridgeMethodCandidate(MethodBinding overriddenMethod) {
 	MethodBinding[] existing = (MethodBinding[])this.inheritedOverriddenMethods.get(overriddenMethod.selector);
@@ -535,6 +550,7 @@ void computeInheritedMethods(ReferenceBinding superclass, ReferenceBinding[] sup
 	this.inheritedMethods = new HashtableOfObject(51); // maps method selectors to an array of methods... must search to match paramaters & return type
 
 	this.inheritedOverriddenMethods = new HashtableOfObject(11);
+	this.overriddenWithOtherErasure = null;
 	ReferenceBinding superType = superclass;
 	HashtableOfObject nonVisibleDefaultMethods = new HashtableOfObject(3); // maps method selectors to an array of methods
 
@@ -563,6 +579,8 @@ void computeInheritedMethods(ReferenceBinding superclass, ReferenceBinding[] sup
 								areReturnTypesCompatible(existingMethod, inheritedMethod)) {
 							addBridgeMethodCandidate(inheritedMethod);
 						}
+						if (!existingMethod.areParameterErasuresEqual(inheritedMethod))
+							addOverriddenWithOtherErasure(inheritedMethod);
 						continue nextMethod;
 					}
 				}
@@ -653,8 +671,11 @@ void computeInheritedMethods(ReferenceBinding superclass, ReferenceBinding[] sup
 								// for bridge method
 								addBridgeMethodCandidate(inheritedMethod);
 							}
-							if (!canOverridingMethodDifferInErasure(existingMethods[e], inheritedMethod))
+							if (!canOverridingMethodDifferInErasure(existingMethods[e], inheritedMethod)) {
+								if (!existingMethods[e].areParameterErasuresEqual(inheritedMethod))
+									addOverriddenWithOtherErasure(inheritedMethod);
 								continue nextMethod;
+							}
 						}
 					}
 					System.arraycopy(existingMethods, 0, existingMethods = new MethodBinding[length + 1], 0, length);
@@ -1022,6 +1043,7 @@ void verify(SourceTypeBinding someType) {
 			verify();
 		} finally {
 			this.type = null;
+			this.overriddenWithOtherErasure = null;
 		}
 	} else {
 		this.environment.newMethodVerifier().verify(someType);
