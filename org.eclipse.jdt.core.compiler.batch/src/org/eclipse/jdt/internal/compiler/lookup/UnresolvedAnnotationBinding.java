@@ -56,10 +56,10 @@ public ElementValuePair[] getElementValuePairs() {
 			if (methods != null && methods.length == 1) {
 				pair.setMethodBinding(methods[0]);
 			} // else silently leave a null there
-			Object value = pair.getValue();
 			boolean wasToleratingMissingTypeProcessingAnnotations = this.env.mayTolerateMissingType;
 			this.env.mayTolerateMissingType = true; // https://bugs.eclipse.org/bugs/show_bug.cgi?id=360164
 			try {
+				Object value = pair.getValue();
 				if (value instanceof UnresolvedReferenceBinding) {
 					pair.setValue(((UnresolvedReferenceBinding) value).
 							resolve(this.env, false));
