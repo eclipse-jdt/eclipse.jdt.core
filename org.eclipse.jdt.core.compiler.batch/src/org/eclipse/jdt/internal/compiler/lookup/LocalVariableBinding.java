@@ -223,7 +223,9 @@ public class LocalVariableBinding extends VariableBinding {
 
 	public void recordInitializationEndPC(int pc) {
 
-		if (this.initializationPCs[((this.initializationCount - 1) << 1) + 1] == -1)
+		if (this.initializationPCs[((this.initializationCount - 1) << 1)] == pc)  // empty interval
+			this.initializationCount--;
+		else if (this.initializationPCs[((this.initializationCount - 1) << 1) + 1] == -1)
 			this.initializationPCs[((this.initializationCount - 1) << 1) + 1] = pc;
 	}
 
