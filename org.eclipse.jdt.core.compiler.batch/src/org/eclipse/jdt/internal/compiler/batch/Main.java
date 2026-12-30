@@ -3420,6 +3420,9 @@ public FileSystem getLibraryAccess() {
 					this.annotationsFromClasspath && CompilerOptions.ENABLED.equals(this.options.get(CompilerOptions.OPTION_AnnotationBasedNullAnalysis)),
 					this.limitedModules, this.err);
 	nameEnvironment.module = this.module;
+	nameEnvironment.addUnnamedModuleReads(this.rootModules);
+	if (CompilerOptions.versionToJdkLevel(this.options.get(CompilerOptions.OPTION_Source)) < ClassFileConstants.JDK9)
+		nameEnvironment.unnamedModuleReadsAllObservableModules();
 	processAddonModuleOptions(nameEnvironment);
 	return nameEnvironment;
 }

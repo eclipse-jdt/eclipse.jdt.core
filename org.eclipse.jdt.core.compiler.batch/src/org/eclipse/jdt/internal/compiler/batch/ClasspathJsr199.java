@@ -26,6 +26,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import javax.tools.JavaFileManager;
 import javax.tools.JavaFileObject;
@@ -324,6 +325,17 @@ public class ClasspathJsr199 extends ClasspathLocation {
 	@Override
 	public boolean hasAnnotationFileFor(String qualifiedTypeName) {
 		return false;
+	}
+
+	public boolean hasSystemModules() {
+		return this.jrt != null;
+	}
+
+	@Override
+	public Collection<String> getObservableModuleNames(Collection<String> limitModules, Function<String, IModule> getModule) {
+		if (this.jrt != null)
+			return this.jrt.getObservableModuleNames(limitModules, getModule);
+		return getModuleNames(limitModules, getModule);
 	}
 
 	@Override
