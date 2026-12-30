@@ -226,9 +226,11 @@ private LinkedHashSet<ClasspathLocation> computeClasspathLocations(JavaProject j
 }
 
 private void indexPackageNames(ClasspathLocation cp, IPackageFragmentRoot root) throws JavaModelException {
-	for (IJavaElement c : root.getChildren()) {
-		String qualifiedPackageName = c.getElementName().replace('.', '/');
-		addPackageNameToIndex(cp, qualifiedPackageName);
+	if (!(cp instanceof ClasspathExternalDirectory)) { // the root cannot be opened without its linked folder
+		for (IJavaElement c : root.getChildren()) {
+			String qualifiedPackageName = c.getElementName().replace('.', '/');
+			addPackageNameToIndex(cp, qualifiedPackageName);
+		}
 	}
 	/* In theory IPackageFragmentRoot#getChildren should contain all. It always returns
 	 * the default package (no matter what). However, for some reason only JarPackageFragmentRoot#getChildren
@@ -287,6 +289,8 @@ private ClasspathLocation mapToClassPathLocation(JavaModelManager manager, Packa
 			if (target != null) {
 				if (root.getKind() == IPackageFragmentRoot.K_SOURCE) {
 					cp = new ClasspathSourceDirectory((IContainer)target, root.fullExclusionPatternChars(), root.fullInclusionPatternChars());
+				} else if (root.isExternal() && !JavaModelManager.getExternalManager().isLinked(path)) {
+					cp = new ClasspathExternalDirectory(path, ((ClasspathEntry) root.getRawClasspathEntry()).getAccessRuleSet());
 				} else {
 					ClasspathEntry rawClasspathEntry = (ClasspathEntry) root.getRawClasspathEntry();
 					cp = ClasspathLocation.forBinaryFolder((IContainer) target, false, rawClasspathEntry.getAccessRuleSet(),
