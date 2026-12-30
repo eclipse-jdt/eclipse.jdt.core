@@ -142,16 +142,25 @@ public abstract class ClasspathLocation implements FileSystem.Classpath,
 	}
 	@Override
 	public Collection<String> getModuleNames(Collection<String> limitModules) {
-		return getModuleNames(limitModules, m -> getModule(m.toCharArray()));
+		return getRootModulesAndDependencies(limitModules, m -> getModule(m.toCharArray()));
 	}
 	@Override
-	public Collection<String> getModuleNames(Collection<String> limitModules, Function<String,IModule> getModule) {
+	public Collection<String> getRootModulesAndDependencies(Collection<String> limitModules, Function<String,IModule> getModule) {
 		if (this.module != null) {
 			String name = String.valueOf(this.module.name());
 			return selectModules(Collections.singleton(name), limitModules, getModule);
 		}
 		return Collections.emptyList();
 	}
+	@Override
+	public Collection<String> getObservableModuleNames(Collection<String> limitModules, Function<String,IModule> getModule) {
+		return getRootModulesAndDependencies(limitModules, getModule);
+	}
+	/**
+	 * Selects the root modules from the given modules, then adds the transitive closure of their required modules.
+	 * When {@code limitModules} is not null, the roots are the given modules intersected with {@code limitModules};
+	 * otherwise they are selected by {@link #defaultRootModules(Iterable, Function, Function)}.
+	 */
 	protected Collection<String> selectModules(Set<String> modules, Collection<String> limitModules, Function<String,IModule> getModule) {
 		Collection<String> rootModules;
 		if (limitModules != null) {
@@ -159,7 +168,7 @@ public abstract class ClasspathLocation implements FileSystem.Classpath,
 			result.retainAll(limitModules);
 			rootModules = result;
 		} else {
-			rootModules = allModules(modules, s -> s, m -> getModule(m.toCharArray()));
+			rootModules = defaultRootModules(modules, s -> s, m -> getModule(m.toCharArray()));
 		}
 		Set<String> allModules = new HashSet<>(rootModules);
 		for (String mod : rootModules)
@@ -180,7 +189,12 @@ public abstract class ClasspathLocation implements FileSystem.Classpath,
 			}
 		}
 	}
-	protected <T> List<String> allModules(Iterable<T> allSystemModules, Function<T,String> getModuleName, Function<T,IModule> getModule) {
+	/**
+	 * Selects the default root modules of this location from the given modules. For a system image these are the
+	 * modules that the unnamed module reads by default; the default implementation answers all given modules,
+	 * which suits a location holding a single module. Subclasses may restrict the roots.
+	 */
+	protected <T> List<String> defaultRootModules(Iterable<T> allSystemModules, Function<T,String> getModuleName, Function<T,IModule> getModule) {
 		List<String> result = new ArrayList<>();
 		for (T mod : allSystemModules) {
 			String moduleName = getModuleName.apply(mod);

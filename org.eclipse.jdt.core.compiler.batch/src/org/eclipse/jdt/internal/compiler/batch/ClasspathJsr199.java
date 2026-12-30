@@ -26,6 +26,7 @@ import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import javax.tools.JavaFileManager;
 import javax.tools.JavaFileObject;
@@ -326,14 +327,22 @@ public class ClasspathJsr199 extends ClasspathLocation {
 		return false;
 	}
 
+	public boolean hasSystemModules() {
+		return this.jrt != null;
+	}
+
 	@Override
-	public Collection<String> getModuleNames(Collection<String> limitModules) {
+	public Collection<String> getObservableModuleNames(Collection<String> limitModules, Function<String, IModule> getModule) {
 		if (this.jrt != null)
-			return this.jrt.getModuleNames(limitModules);
-		if (this.module != null) {
-			return Collections.singletonList(String.valueOf(this.module.name()));
-		}
-		return Collections.emptyList();
+			return this.jrt.getObservableModuleNames(limitModules, getModule);
+		return super.getObservableModuleNames(limitModules, getModule);
+	}
+
+	@Override
+	public Collection<String> getRootModulesAndDependencies(Collection<String> limitModules, Function<String, IModule> getModule) {
+		if (this.jrt != null)
+			return this.jrt.getRootModulesAndDependencies(limitModules, getModule);
+		return super.getRootModulesAndDependencies(limitModules, getModule);
 	}
 
 	@Override

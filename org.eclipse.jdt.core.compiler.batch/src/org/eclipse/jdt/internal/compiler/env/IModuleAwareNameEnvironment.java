@@ -74,7 +74,7 @@ public interface IModuleAwareNameEnvironment extends INameEnvironment {
 
 		/** Get the lookup strategy corresponding to the given module name. */
 		public static LookupStrategy get(char[] moduleName) {
-			if (moduleName == ModuleBinding.ANY)
+			if (moduleName == ModuleBinding.ANY || moduleName == ModuleBinding.FROM_UNNAMED)
 				return Any;
 			if (moduleName == ModuleBinding.ANY_NAMED)
 				return AnyNamed;
@@ -82,7 +82,7 @@ public interface IModuleAwareNameEnvironment extends INameEnvironment {
 				return Unnamed;
 			return Named;
 		}
-		/** If 'moduleName' is none of the special names (ANY, ANY_NAMED, UNNAMED) return the string converted name, else {@code null}. */
+		/** If 'moduleName' is none of the special names (ANY, ANY_NAMED, UNNAMED, FROM_UNNAMED) return the string converted name, else {@code null}. */
 		public static String getStringName(char[] moduleName) {
 			switch (get(moduleName)) {
 				case Named : return String.valueOf(moduleName);
@@ -105,7 +105,7 @@ public interface IModuleAwareNameEnvironment extends INameEnvironment {
 	}
 
 	NameEnvironmentAnswer findType(char[][] compoundName, char[] moduleName);
-	/** Answer a type identified by the given names. moduleName may be one of the special names from ModuleBinding (ANY, ANY_NAMED, UNNAMED). */
+	/** Answer a type identified by the given names. moduleName may be one of the special names from ModuleBinding (ANY, ANY_NAMED, UNNAMED, FROM_UNNAMED). */
 	NameEnvironmentAnswer findType(char[] typeName, char[][] packageName, char[] moduleName);
 	char[][] getModulesDeclaringPackage(char[][] packageName, char[] moduleName);
 	default char[][] getUniqueModulesDeclaringPackage(char[][] packageName, char[] moduleName) {

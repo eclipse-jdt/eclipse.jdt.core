@@ -55,6 +55,7 @@ public class ModuleBinding extends Binding implements IUpdatableModule {
 	public static final char[] ALL_UNNAMED = "ALL-UNNAMED".toCharArray(); //$NON-NLS-1$
 	/** Module name for package/type lookup that doesn't care about modules. */
 	public static final char[] ANY = "".toCharArray(); //$NON-NLS-1$
+	public static final char[] FROM_UNNAMED = new char[0];
 	/** Module name for package/type lookup that should look into all named modules. */
 	public static final char[] ANY_NAMED = "".toCharArray(); //$NON-NLS-1$
 	/** Module name for an unobservable module */
@@ -115,7 +116,7 @@ public class ModuleBinding extends Binding implements IUpdatableModule {
 		}
 		@Override
 		public char[] nameForLookup() {
-			return ANY;
+			return FROM_UNNAMED;
 		}
 		@Override
 		public char[] nameForCUCheck() {
@@ -488,7 +489,7 @@ public class ModuleBinding extends Binding implements IUpdatableModule {
 
 	/**
 	 * Answer the name of this module as it should be used for package or type lookup.
-	 * Unnamed and automatic modules answer {@link #ANY} or {@link #ANY_NAMED} resp.,
+	 * Unnamed and automatic modules answer {@link #FROM_UNNAMED} or {@link #ANY_NAMED} resp.,
 	 * to signal that lookup should search in all accessible (named) modules.
 	 */
 	public char[] nameForLookup() {
