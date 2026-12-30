@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2025 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -14,6 +14,8 @@
 package org.eclipse.jdt.core.tests.dom;
 
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -1446,6 +1448,65 @@ public void testGH3047_2() throws Exception {
 	}
 	parser.createASTs(paths, null, new String[] {}, new MyFileASTRequestor() {}, null);
 	assertEquals(expectedProblems, actualProblems);
+}
+public void testGH4920JmodSystemLibrary() {
+	Path javaBase = Path.of(System.getProperty("java.home"), "jmods", "java.base.jmod");
+	if (!Files.isRegularFile(javaBase)) {
+		return; // Not all JDK distributions provide JMOD files.
+	}
+	checkGH4920SystemLibrary(javaBase);
+}
+public void testGH4920JrtSystemLibrary() {
+	Path jrt = Path.of(System.getProperty("java.home"), "lib", "jrt-fs.jar");
+	if (!Files.isRegularFile(jrt)) {
+		return;
+	}
+	checkGH4920SystemLibrary(jrt);
+}
+public void testGH4920MissingJavaBase() {
+	Path javaLogging = Path.of(System.getProperty("java.home"), "jmods", "java.logging.jmod");
+	if (!Files.isRegularFile(javaLogging)) {
+		return;
+	}
+	ASTParser parser = createGH4920Parser(javaLogging);
+	try {
+		parser.createAST(null);
+		fail("Expected exception was not thrown");
+	} catch (IllegalStateException ise) {
+		assertEquals("Missing system library", ise.getMessage());
+	}
+}
+private void checkGH4920SystemLibrary(Path library) {
+	CompilationUnit unit = (CompilationUnit) createGH4920Parser(library).createAST(null);
+	IProblem[] problems = unit.getProblems();
+	assertEquals(Arrays.toString(problems), 1, problems.length);
+	assertTrue(problems[0].isWarning());
+	assertEquals(IProblem.MissingOverrideAnnotation, problems[0].getID());
+	TypeDeclaration type = (TypeDeclaration) unit.types().get(0);
+	ITypeBinding binding = type.resolveBinding();
+	assertNotNull("Missing type binding", binding);
+	ITypeBinding superclass = binding.getSuperclass();
+	assertNotNull("Missing superclass binding", superclass);
+	assertFalse("Recovered superclass binding", superclass.isRecovered());
+	assertEquals("java.lang.Object", superclass.getQualifiedName());
+}
+private ASTParser createGH4920Parser(Path library) {
+	ASTParser parser = ASTParser.newParser(AST.getJLSLatest());
+	Hashtable<String, String> options = JavaCore.getDefaultOptions();
+	JavaCore.setComplianceOptions(JavaCore.VERSION_17, options);
+	options.put(JavaCore.COMPILER_PB_MISSING_OVERRIDE_ANNOTATION, JavaCore.WARNING);
+	parser.setCompilerOptions(options);
+	parser.setEnvironment(new String[] {library.toAbsolutePath().toString()}, null, null, false);
+	parser.setResolveBindings(true);
+	parser.setUnitName("Bean.java");
+	parser.setSource("""
+			public class Bean {
+				public String toString() {
+					return "Bean";
+				}
+			}
+			""".toCharArray());
+	return parser;
 }
 public void testGH3298() throws Exception {
 	Hashtable<String, String> options = JavaCore.getDefaultOptions();

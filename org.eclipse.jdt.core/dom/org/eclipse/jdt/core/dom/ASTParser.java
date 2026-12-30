@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2004, 2025 IBM Corporation and others.
+ * Copyright (c) 2004, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -15,6 +15,7 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.dom;
 
+import java.io.IOException;
 import java.io.PrintWriter;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -22,6 +23,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.zip.ZipFile;
 import org.eclipse.core.runtime.IProgressMonitor;
 import org.eclipse.core.runtime.SubMonitor;
 import org.eclipse.jdt.core.*;
@@ -30,10 +32,14 @@ import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.core.dom.CompilationUnitResolver.IntArrayList;
 import org.eclipse.jdt.internal.compiler.ast.ConstructorDeclaration;
 import org.eclipse.jdt.internal.compiler.ast.ExplicitConstructorCall;
+import org.eclipse.jdt.internal.compiler.batch.ClasspathJmod;
 import org.eclipse.jdt.internal.compiler.batch.FileSystem.Classpath;
 import org.eclipse.jdt.internal.compiler.batch.Main;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileReader;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFormatException;
 import org.eclipse.jdt.internal.compiler.env.IBinaryType;
+import org.eclipse.jdt.internal.compiler.env.IModule;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.lookup.TypeConstants;
 import org.eclipse.jdt.internal.compiler.parser.RecoveryScanner;
@@ -280,7 +286,7 @@ public class ASTParser {
 		Throwable exception = null;
 		String compliance = this.compilerOptions.get(JavaCore.COMPILER_COMPLIANCE);
 		if (CompilerOptions.versionToJdkLevel(compliance) >= ClassFileConstants.JDK9) {
-			hasSystemLibrary = allClasspaths.stream().anyMatch(cp -> cp.getModule(TypeConstants.JAVA_DOT_BASE) != null);
+			hasSystemLibrary = allClasspaths.stream().anyMatch(ASTParser::containsJavaBaseModule);
 			if (!hasSystemLibrary && this.project != null) {
 				// not found in allClasspaths, try this.project instead:
 				try {
@@ -310,6 +316,25 @@ public class ASTParser {
 			if (!hasSystemLibrary)
 				throw new IllegalStateException("Missing system library", exception); //$NON-NLS-1$
 		}
+	}
+	/**
+	 * A JMOD supplied on the classpath does not have a module assigned to it.
+	 * Read its descriptor without turning the classpath entry into a module path entry.
+	 */
+	private static boolean containsJavaBaseModule(Classpath classpath) {
+		if (classpath.getModule(TypeConstants.JAVA_DOT_BASE) != null) {
+			return true;
+		}
+		if (classpath instanceof ClasspathJmod) {
+			try (ZipFile zip = new ZipFile(classpath.getPath())) {
+				ClassFileReader reader = ClassFileReader.read(zip, "classes/" + IModule.MODULE_INFO_CLASS); //$NON-NLS-1$
+				IModule module = reader == null ? null : reader.getModuleDeclaration();
+				return module != null && CharOperation.equals(TypeConstants.JAVA_DOT_BASE, module.name());
+			} catch (ClassFormatException | IOException e) {
+				// No readable module descriptor.
+			}
+		}
+		return false;
 	}
 	/**
 	 * Sets all the setting to their default values.
