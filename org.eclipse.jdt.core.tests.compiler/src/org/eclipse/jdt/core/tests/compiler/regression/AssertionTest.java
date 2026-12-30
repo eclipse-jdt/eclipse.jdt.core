@@ -13,7 +13,10 @@
  *******************************************************************************/
 package org.eclipse.jdt.core.tests.compiler.regression;
 
+import java.util.Map;
 import junit.framework.Test;
+import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
+import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 
 @SuppressWarnings({ "rawtypes" })
 @RunJavac
@@ -716,5 +719,34 @@ public class AssertionTest extends AbstractRegressionTest {
 			This expression yields no value
 			----------
 			""");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/6041
+	// Regression: VerifyError for an assert with a loop in a switch expression as its message since #5878
+	public void testIssue5994() throws Exception {
+		if (this.complianceLevel < ClassFileConstants.JDK14)
+			return;
+		Map<String, String> customOptions = getCompilerOptions();
+		customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+		this.runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				public class X {
+					public static void main(String[] args) {
+						assert args != null : switch (1) {
+							default -> {
+								while (args == null)
+									args = null;
+								yield 1;
+							}
+						};
+						System.out.println("ok");
+					}
+				}
+				""",
+			},
+			"ok",
+			customOptions);
 	}
 }

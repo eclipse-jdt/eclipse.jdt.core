@@ -825,6 +825,12 @@ public class ExternalAnnotations17Test extends ExternalAnnotations18Test {
 				"}\n",
 				true, new NullProgressMonitor()).getWorkingCopy(new NullProgressMonitor());
 
+		unit = fragment.createCompilationUnit("AssertionError.java",
+				"package java.lang;\n" +
+				"public class AssertionError {\n" +
+				"}\n",
+				true, new NullProgressMonitor()).getWorkingCopy(new NullProgressMonitor());
+
 		createFileInProject("annots/java/util", "Iterator.eea",
 				"class java/util/Iterator\n" +
 				"\n" +

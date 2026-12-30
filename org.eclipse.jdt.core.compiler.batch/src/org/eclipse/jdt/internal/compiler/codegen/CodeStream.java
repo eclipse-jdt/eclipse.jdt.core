@@ -6403,7 +6403,7 @@ public void newJavaLangAssertionError() {
 	// new: java.lang.AssertionError
 	this.countLabels = 0;
 	this.stackDepth++;
-	this.operandStack.push(ConstantPool.JavaLangAssertionErrorConstantPoolName);
+	this.operandStack.push((this.position << 4) | ITEM_UNINITIALIZED, this.classFile.referenceBinding.scope.getJavaLangAssertionError());
 	if (this.stackDepth > this.stackMax)
 		this.stackMax = this.stackDepth;
 	if (this.classFileOffset + 2 >= this.bCodeStream.length) {
@@ -6467,26 +6467,12 @@ public void invokeJavaLangMatchExceptionConstructor() {
 			ConstantPool.JavaLangMatchExceptionNewInstanceSignature,
 			null);
 }
-public void newNoClassDefFoundError() {
-	// new: java.lang.NoClassDefFoundError
-	this.countLabels = 0;
-	this.stackDepth++;
-	this.operandStack.push(ConstantPool.JavaLangNoClassDefFoundErrorConstantPoolName);
-	if (this.stackDepth > this.stackMax)
-		this.stackMax = this.stackDepth;
-	if (this.classFileOffset + 2 >= this.bCodeStream.length) {
-		resizeByteArray();
-	}
-	this.position++;
-	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_new;
-	writeUnsignedShort(this.constantPool.literalIndexForType(ConstantPool.JavaLangNoClassDefFoundErrorConstantPoolName));
-}
 
 public void newStringContatenation() {
 	// new: java.lang.StringBuilder
 	this.countLabels = 0;
 	this.stackDepth++;
-	this.operandStack.push(ConstantPool.JavaLangStringBuilderConstantPoolName);
+	this.operandStack.push((this.position << 4) | ITEM_UNINITIALIZED, this.classFile.referenceBinding.scope.getJavaLangStringBuilder());
 	if (this.stackDepth > this.stackMax) {
 		this.stackMax = this.stackDepth;
 	}
@@ -6496,55 +6482,6 @@ public void newStringContatenation() {
 	this.position++;
 	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_new;
 	writeUnsignedShort(this.constantPool.literalIndexForType(ConstantPool.JavaLangStringBuilderConstantPoolName));
-}
-
-public void newWrapperFor(int typeID) {
-	this.countLabels = 0;
-	this.stackDepth++;
-	if (this.stackDepth > this.stackMax)
-		this.stackMax = this.stackDepth;
-	if (this.classFileOffset + 2 >= this.bCodeStream.length) {
-		resizeByteArray();
-	}
-	this.position++;
-	this.bCodeStream[this.classFileOffset++] = Opcodes.OPC_new;
-	switch (typeID) {
-		case TypeIds.T_int : // new: java.lang.Integer
-			writeUnsignedShort(this.constantPool.literalIndexForType(ConstantPool.JavaLangIntegerConstantPoolName));
-			this.operandStack.push(ConstantPool.JavaLangIntegerConstantPoolName);
-		break;
-		case TypeIds.T_boolean : // new: java.lang.Boolean
-			writeUnsignedShort(this.constantPool.literalIndexForType(ConstantPool.JavaLangBooleanConstantPoolName));
-			this.operandStack.push(ConstantPool.JavaLangBooleanConstantPoolName);
-			break;
-		case TypeIds.T_byte : // new: java.lang.Byte
-			writeUnsignedShort(this.constantPool.literalIndexForType(ConstantPool.JavaLangByteConstantPoolName));
-			this.operandStack.push(ConstantPool.JavaLangByteConstantPoolName);
-			break;
-		case TypeIds.T_char : // new: java.lang.Character
-			writeUnsignedShort(this.constantPool.literalIndexForType(ConstantPool.JavaLangCharacterConstantPoolName));
-			this.operandStack.push(ConstantPool.JavaLangCharacterConstantPoolName);
-			break;
-		case TypeIds.T_float : // new: java.lang.Float
-			writeUnsignedShort(this.constantPool.literalIndexForType(ConstantPool.JavaLangFloatConstantPoolName));
-			this.operandStack.push(ConstantPool.JavaLangFloatConstantPoolName);
-			break;
-		case TypeIds.T_double : // new: java.lang.Double
-			writeUnsignedShort(this.constantPool.literalIndexForType(ConstantPool.JavaLangDoubleConstantPoolName));
-			this.operandStack.push(ConstantPool.JavaLangDoubleConstantPoolName);
-			break;
-		case TypeIds.T_short : // new: java.lang.Short
-			writeUnsignedShort(this.constantPool.literalIndexForType(ConstantPool.JavaLangShortConstantPoolName));
-			this.operandStack.push(ConstantPool.JavaLangShortConstantPoolName);
-			break;
-		case TypeIds.T_long : // new: java.lang.Long
-			writeUnsignedShort(this.constantPool.literalIndexForType(ConstantPool.JavaLangLongConstantPoolName));
-			this.operandStack.push(ConstantPool.JavaLangLongConstantPoolName);
-			break;
-		case TypeIds.T_void : // new: java.lang.Void
-			writeUnsignedShort(this.constantPool.literalIndexForType(ConstantPool.JavaLangVoidConstantPoolName));
-			this.operandStack.push(ConstantPool.JavaLangVoidConstantPoolName);
-	}
 }
 
 public void nop() {
