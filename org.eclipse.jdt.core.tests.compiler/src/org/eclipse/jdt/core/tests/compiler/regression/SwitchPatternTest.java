@@ -12651,4 +12651,28 @@ public class SwitchPatternTest extends AbstractRegressionTest9 {
                 "ok",
                 customOptions); //$NON-NLS-1$
     }
+
+    // https://github.com/eclipse-jdt/eclipse.jdt.core/pull/6030#issuecomment-8217197242
+    public void testPull_6030_issuecomment_8217197242() {
+       	Map<String, String> customOptions = getCompilerOptions();
+    		customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+            runConformTest(
+                    new String[] {
+                        "X.java",
+                        """
+						public class X {
+							public static void main(String[] args) {
+								Object o = 1;
+								switch (o) {
+									case Integer i when o instanceof String s && false && false -> System.out.println("no");
+									default -> System.out.println("ok");
+								}
+							}
+						}
+                        """
+                    },
+                    "ok",
+                    customOptions); //$NON-NLS-1$
+    }
+
 }
