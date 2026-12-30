@@ -366,7 +366,7 @@ boolean checkInheritedDefaultMethods(MethodBinding[] methods, boolean[] isOverri
 				if (j == i || isOverridden[j]) continue findEquivalent;
 				if (isMethodSubsignature(methods[i], methods[j])) {
 					if (!doesMethodOverride(methods[i], methods[j]) && !doesMethodOverride(methods[j], methods[i])) {
-						problemReporter().inheritedDefaultMethodConflictsWithOtherInherited(this.type, methods[i], methods[j]);
+						problemReporter().inheritedDefaultMethodConflictsWithOtherInherited(this.type.scope.referenceContext, methods[i], methods[j]);
 						ok = false;
 						continue findDefaultMethod;
 					}
@@ -757,13 +757,30 @@ void checkTypeVariableMethods(TypeParameter typeParameter) {
 			if (inheritedMethod != null) {
 				matchingInherited[++index] = inheritedMethod;
 				for (int j = i + 1; j < length; j++) {
-					MethodBinding otherInheritedMethod = inherited[j];
-					if (canSkipInheritedMethods(inheritedMethod, otherInheritedMethod))
+					MethodBinding candidate = inherited[j];            // original, unsubstituted
+					if (canSkipInheritedMethods(inheritedMethod, candidate))
 						continue;
-					otherInheritedMethod = computeSubstituteMethod(otherInheritedMethod, inheritedMethod);
-					if (otherInheritedMethod != null && isSubstituteParameterSubsignature(inheritedMethod, otherInheritedMethod)) {
+					MethodBinding otherInheritedMethod = computeSubstituteMethod(candidate, inheritedMethod);
+					boolean overrideEquivalent = otherInheritedMethod != null && isSubstituteParameterSubsignature(inheritedMethod, otherInheritedMethod);
+					if (overrideEquivalent) {
 						matchingInherited[++index] = otherInheritedMethod;
 						inherited[j] = null; // do not want to find it again
+					}
+					if (inheritedMethod.isDefaultMethod() || candidate.isDefaultMethod()) {
+						// JLS 8.4.2: override-equivalent if either is a subsignature of the other
+						if (!overrideEquivalent) {
+							MethodBinding reverse = computeSubstituteMethod(inheritedMethod, candidate);
+							overrideEquivalent = reverse != null && isSubstituteParameterSubsignature(candidate, reverse);
+						}
+						if (overrideEquivalent) {
+							MethodBinding defaultMethod = inheritedMethod.isDefaultMethod() ? inheritedMethod : candidate;
+							MethodBinding otherMethod = defaultMethod == inheritedMethod ? candidate : inheritedMethod;
+							if (otherMethod.declaringClass.isInterface()
+									&& !doesMethodOverride(inheritedMethod, candidate)
+									&& !doesMethodOverride(candidate, inheritedMethod)) {
+								problemReporter().inheritedDefaultMethodConflictsWithOtherInherited(typeParameter, defaultMethod, otherMethod);
+							}
+						}
 					}
 				}
 			}
@@ -1008,8 +1025,23 @@ void verify() {
 
 	reportRawReferences();
 
-	for (int i = this.type.typeVariables.length; --i >= 0;) {
-		TypeVariableBinding var = this.type.typeVariables[i];
+	checkTypeVariableWellFormedness(this.type.scope.referenceContext.typeParameters);
+
+	if (this.type.scope.referenceContext.methods != null) {
+		for (AbstractMethodDeclaration method : this.type.scope.referenceContext.methods) {
+			TypeParameter[] typeParameters = method.typeParameters();
+			checkTypeVariableWellFormedness(typeParameters);
+		}
+	}
+}
+
+private void checkTypeVariableWellFormedness(TypeParameter [] typeVariables) {
+	if (typeVariables == null || typeVariables.length == 0)
+		return;
+	for (int i = typeVariables.length; --i >= 0;) {
+		TypeVariableBinding var = typeVariables[i].binding;
+		if (var == null)
+			continue;
 		// must verify bounds if the variable has more than 1
 		if (var.superInterfaces == Binding.NO_SUPERINTERFACES) continue;
 		if (var.superInterfaces.length == 1 && var.superclass.id == TypeIds.T_JavaLangObject) continue;
@@ -1026,7 +1058,7 @@ void verify() {
 				: itsInterfaces[j];
 		}
 		computeInheritedMethods(superclass, superInterfaces, true);
-		checkTypeVariableMethods(this.type.scope.referenceContext.typeParameters[i]);
+		checkTypeVariableMethods(typeVariables[i]);
 	}
 }
 }
