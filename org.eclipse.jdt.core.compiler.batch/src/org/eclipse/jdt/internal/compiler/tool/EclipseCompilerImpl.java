@@ -49,8 +49,10 @@ import org.eclipse.jdt.internal.compiler.batch.ClasspathJsr199;
 import org.eclipse.jdt.internal.compiler.batch.CompilationUnit;
 import org.eclipse.jdt.internal.compiler.batch.FileSystem;
 import org.eclipse.jdt.internal.compiler.batch.FileSystem.Classpath;
+import org.eclipse.jdt.internal.compiler.batch.FileSystem.Classpath.PathKind;
 import org.eclipse.jdt.internal.compiler.batch.Main;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
+import org.eclipse.jdt.internal.compiler.env.IModule;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.compiler.lookup.TypeConstants;
 import org.eclipse.jdt.internal.compiler.problem.AbortCompilationUnit;
@@ -399,6 +401,8 @@ public class EclipseCompilerImpl extends Main {
 		if (!((unitResult == null) || (unitResult.hasErrors() && !this.proceedOnError))) {
 			ClassFile[] classFiles = unitResult.getClassFiles();
 			boolean generateClasspathStructure = this.fileManager.hasLocation(StandardLocation.CLASS_OUTPUT);
+			char[] modName = unitResult.compilationUnit.getModuleName();
+			boolean moduleOutput = modName != null && this.fileManager.hasLocation(StandardLocation.MODULE_SOURCE_PATH);
 			File outputLocation = null;
 			String currentDestinationPath = unitResult.getCompilationUnit().getDestinationPath();
 			if (currentDestinationPath == null)
@@ -425,9 +429,8 @@ public class EclipseCompilerImpl extends Main {
 							}));
 				}
 				try {
-					char[] modName = unitResult.compilationUnit.getModuleName();
 					Location location = null;
-					if (modName == null) {
+					if (!moduleOutput) {
 						location = StandardLocation.CLASS_OUTPUT;
 					} else {
 						// TODO: Still possible to end up with a non-null module name without JDK 9 in build path
@@ -496,12 +499,102 @@ public class EclipseCompilerImpl extends Main {
 		validateClasspathOptions(bootclasspaths, endorsedDirClasspaths, extdirsClasspaths);
 	}
 	@Override
+	protected void handlePatchModule() {
+		if (this.modNames == null || this.compilationUnits == null || !this.fileManager.hasLocation(StandardLocation.PATCH_MODULE_PATH)) {
+			return;
+		}
+		for (int i = 0; i < this.modNames.length && i < this.compilationUnits.size(); i++) {
+			if (this.modNames[i] == null) {
+				try {
+					Location location = this.fileManager.getLocationForModule(StandardLocation.PATCH_MODULE_PATH, this.compilationUnits.get(i));
+					if (location != null) {
+						this.modNames[i] = this.fileManager.inferModuleName(location);
+					}
+				} catch (IOException e) {
+					throw new IllegalArgumentException(e);
+				} catch (UnsupportedOperationException e) {
+					return;
+				}
+			}
+		}
+	}
+	@Override
+	protected List<FileSystem.Classpath> handlePatchModuleClasspaths(List<FileSystem.Classpath> knownClasspaths) {
+		List<FileSystem.Classpath> result = new ArrayList<>();
+		try {
+			if (!this.fileManager.hasLocation(StandardLocation.PATCH_MODULE_PATH)) {
+				return result;
+			}
+			Iterable<Set<Location>> allLocations = this.fileManager.listLocationsForModules(StandardLocation.PATCH_MODULE_PATH);
+			if (allLocations == null) {
+				return result;
+			}
+			for (Set<Location> locations : allLocations) {
+				if (locations == null) {
+					continue;
+				}
+				for (Location location : locations) {
+					String moduleName;
+					try {
+						moduleName = this.fileManager.inferModuleName(location);
+					} catch (RuntimeException e) {
+						continue;
+					}
+					if (moduleName == null) {
+						continue;
+					}
+					try {
+						IModule patchedModule = findPatchModule(moduleName, knownClasspaths);
+						if (patchedModule == null) {
+							continue;
+						}
+						if (this.fileManager instanceof StandardJavaFileManager standardManager) {
+							Iterable<? extends Path> paths;
+							try {
+								paths = standardManager.getLocationAsPaths(location);
+							} catch (RuntimeException e) {
+								continue;
+							}
+							if (paths != null) {
+								for (Path path : paths) {
+									Classpath classpath = patchModuleClasspath(path.toFile(), patchedModule);
+									if (classpath != null) {
+										result.add(classpath);
+									}
+								}
+							}
+						} else {
+							Classpath classpath = new ClasspathJsr199(this.fileManager, location,
+									this.compilationUnits == null ? null : new HashSet<>(this.compilationUnits), this::getNewParser,
+									EnumSet.of(JavaFileObject.Kind.CLASS, JavaFileObject.Kind.SOURCE));
+							classpath.acceptModule(patchedModule);
+							classpath.setPathKind(PathKind.PATCH_MODULE);
+							result.add(classpath);
+						}
+					} catch (RuntimeException e) {
+						this.logger.logException(e);
+						continue;
+					}
+				}
+			}
+		} catch (IOException e) {
+			throw new IllegalArgumentException(e);
+		} catch (UnsupportedOperationException e) {
+			return result;
+		} catch (RuntimeException e) {
+			this.logger.logException(e);
+			return result;
+		}
+		return result;
+	}
+	@Override
 	protected void handleSingleModuleCompilation() {
 		if (!this.fileManager.hasLocation(StandardLocation.MODULE_SOURCE_PATH)) {
 			super.handleSingleModuleCompilation();
 		}
 	}
 	protected void handleLocations() {
+		handlePatchModule();
 		ArrayList<FileSystem.Classpath> fileSystemClasspaths = new ArrayList<>();
 		EclipseFileManager eclipseJavaFileManager = null;
 		StandardJavaFileManager standardJavaFileManager = null;
@@ -728,10 +821,6 @@ public class EclipseCompilerImpl extends Main {
 			if (this.fileManager.hasLocation(StandardLocation.UPGRADE_MODULE_PATH)) {
 				classpath = new ClasspathJsr199(this.fileManager, StandardLocation.UPGRADE_MODULE_PATH);
 			}
-			if (this.fileManager.hasLocation(StandardLocation.PATCH_MODULE_PATH)) {
-				classpath = new ClasspathJsr199(this.fileManager, StandardLocation.PATCH_MODULE_PATH);
-				fileSystemClasspaths.add(classpath);
-			}
 			if (this.fileManager.hasLocation(StandardLocation.MODULE_SOURCE_PATH)) {
 				try {
 					for (Set<Location> locs: this.fileManager.listLocationsForModules(StandardLocation.MODULE_SOURCE_PATH)) {
@@ -768,6 +857,7 @@ public class EclipseCompilerImpl extends Main {
 			if (!havePlatformPaths) fileSystemClasspaths.addAll(this.handleBootclasspath(null, null));
 			if (!haveClassPaths) fileSystemClasspaths.addAll(this.handleClasspath(null, null));
 		}
+		fileSystemClasspaths.addAll(handlePatchModuleClasspaths(fileSystemClasspaths));
 		fileSystemClasspaths = FileSystem.ClasspathNormalizer.normalize(fileSystemClasspaths);
 		final int size = fileSystemClasspaths.size();
 		if (size != 0) {

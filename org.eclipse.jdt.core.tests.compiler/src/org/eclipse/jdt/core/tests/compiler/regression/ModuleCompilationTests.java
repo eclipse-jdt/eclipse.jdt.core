@@ -15,12 +15,17 @@ package org.eclipse.jdt.core.tests.compiler.regression;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
+import java.util.stream.Stream;
 import junit.framework.Test;
 import org.eclipse.jdt.core.JavaCore;
 import org.eclipse.jdt.core.ToolFactory;
@@ -5780,6 +5785,479 @@ public void testBug521362_emptyFile() {
 			.append(" -9 ")
 			.append(" -proc:none ")
 			.append(" --patch-module mod.one=\"").append(src2).append("\" ")
+			.append(" --module-path \"")
+			.append(Util.getJavaClassLibsAsString())
+			.append(File.pathSeparatorChar)
+			.append(out1)
+			.append("\" ");
+		runConformModuleTest(
+				files,
+				buffer,
+				"",
+				"");
+	}
+
+	public void testPatchModuleClassDirectory() {
+		File outputDirectory = new File(OUTPUT_DIR);
+		Util.flushDirectoryContent(outputDirectory);
+		String out1 = OUTPUT_DIR + File.separator + "bin1";
+		String src1 = OUTPUT_DIR + File.separator + "src1";
+		List<String> files = new ArrayList<>();
+		writeFileCollecting(files, src1 + File.separator + "demo" + File.separator + "lib",
+				"Base.java",
+				"package demo.lib;\n" +
+				"public class Base {}");
+		StringBuilder buffer = new StringBuilder();
+		buffer.append("-d " + out1 )
+			.append(" -9 ")
+			.append(" -proc:none ")
+			.append(" -classpath \"")
+			.append(Util.getJavaClassLibsAsString())
+			.append("\" ");
+		runConformModuleTest(
+				files,
+				buffer,
+				"",
+				"");
+
+		files.clear();
+		String src2 = OUTPUT_DIR + File.separator + "src2";
+		writeFileCollecting(files, src2,
+				"module-info.java",
+				"module demo.lib {\n" +
+				"	exports demo.lib;\n" +
+				"}");
+		writeFileCollecting(files, src2 + File.separator + "demo" + File.separator + "lib",
+				"Overlay.java",
+				"package demo.lib;\n" +
+				"class Overlay {\n" +
+				"	Base base = new Base();\n" +
+				"}");
+		buffer = new StringBuilder();
+		buffer.append("-d " + OUTPUT_DIR + File.separator + "bin2" )
+			.append(" -9 ")
+			.append(" -proc:none ")
+			.append(" --patch-module demo.lib=\"").append(out1).append("\" ")
+			.append(" --module-path \"")
+			.append(Util.getJavaClassLibsAsString())
+			.append("\" ");
+		runConformModuleTest(
+				files,
+				buffer,
+				"",
+				"");
+		assertTrue("module-info.class not written", Files.exists(Paths.get(OUTPUT_DIR, "bin2", "module-info.class")));
+		assertTrue("Overlay.class not written", Files.exists(Paths.get(OUTPUT_DIR, "bin2", "demo", "lib", "Overlay.class")));
+	}
+
+	public void testPatchModuleClassDirectorySymbolicLink() throws IOException {
+		File outputDirectory = new File(OUTPUT_DIR);
+		Util.flushDirectoryContent(outputDirectory);
+		String out1 = OUTPUT_DIR + File.separator + "bin1";
+		String src1 = OUTPUT_DIR + File.separator + "src1";
+		List<String> files = new ArrayList<>();
+		writeFileCollecting(files, src1 + File.separator + "demo" + File.separator + "lib",
+				"Base.java",
+				"package demo.lib;\n" +
+				"public class Base {}");
+		StringBuilder buffer = new StringBuilder();
+		buffer.append("-d " + out1 )
+			.append(" -9 ")
+			.append(" -proc:none ")
+			.append(" -classpath \"")
+			.append(Util.getJavaClassLibsAsString())
+			.append("\" ");
+		runConformModuleTest(
+				files,
+				buffer,
+				"",
+				"");
+
+		Path link = Paths.get(OUTPUT_DIR, "link1");
+		try {
+			Files.createSymbolicLink(link, Paths.get(out1));
+		} catch (IOException | UnsupportedOperationException e) {
+			return;
+		}
+		files.clear();
+		String src2 = OUTPUT_DIR + File.separator + "src2";
+		writeFileCollecting(files, src2,
+				"module-info.java",
+				"module demo.lib {\n" +
+				"	exports demo.lib;\n" +
+				"}");
+		writeFileCollecting(files, src2 + File.separator + "demo" + File.separator + "lib",
+				"Overlay.java",
+				"package demo.lib;\n" +
+				"class Overlay {\n" +
+				"	Base base = new Base();\n" +
+				"}");
+		buffer = new StringBuilder();
+		buffer.append("-d " + OUTPUT_DIR + File.separator + "bin2" )
+			.append(" -9 ")
+			.append(" -proc:none ")
+			.append(" --patch-module demo.lib=\"").append(link.toString()).append("\" ")
+			.append(" --module-path \"")
+			.append(Util.getJavaClassLibsAsString())
+			.append("\" ");
+		runConformModuleTest(
+				files,
+				buffer,
+				"",
+				"");
+	}
+
+	public void testPatchModuleClassDirectoryModuleInfo() {
+		File outputDirectory = new File(OUTPUT_DIR);
+		Util.flushDirectoryContent(outputDirectory);
+		String out1 = OUTPUT_DIR + File.separator + "bin1";
+		String src1 = OUTPUT_DIR + File.separator + "src1";
+		List<String> files = new ArrayList<>();
+		writeFileCollecting(files, src1 + File.separator + "demo" + File.separator + "lib",
+				"Base.java",
+				"package demo.lib;\n" +
+				"public class Base {}");
+		StringBuilder buffer = new StringBuilder();
+		buffer.append("-d " + out1 )
+			.append(" -9 ")
+			.append(" -proc:none ")
+			.append(" -classpath \"")
+			.append(Util.getJavaClassLibsAsString())
+			.append("\" ");
+		runConformModuleTest(
+				files,
+				buffer,
+				"",
+				"");
+
+		files.clear();
+		String src2 = OUTPUT_DIR + File.separator + "src2";
+		writeFileCollecting(files, src2,
+				"module-info.java",
+				"module demo.lib {\n" +
+				"	exports demo.lib;\n" +
+				"}");
+		buffer = new StringBuilder();
+		buffer.append("-d " + OUTPUT_DIR + File.separator + "bin2" )
+			.append(" -9 ")
+			.append(" -proc:none ")
+			.append(" --patch-module demo.lib=\"").append(out1).append("\" ")
+			.append(" --module-path \"")
+			.append(Util.getJavaClassLibsAsString())
+			.append("\" ");
+		runConformModuleTest(
+				files,
+				buffer,
+				"",
+				"");
+		assertTrue("module-info.class not written", Files.exists(Paths.get(OUTPUT_DIR, "bin2", "module-info.class")));
+	}
+
+	public void testPatchModuleClassDirectoryOnModulePath() {
+		File outputDirectory = new File(OUTPUT_DIR);
+		Util.flushDirectoryContent(outputDirectory);
+		String out1 = OUTPUT_DIR + File.separator + "bin1";
+		String src1 = OUTPUT_DIR + File.separator + "src1";
+		List<String> files = new ArrayList<>();
+		writeFileCollecting(files, src1,
+				"module-info.java",
+				"module demo.lib {\n" +
+				"	exports demo.lib;\n" +
+				"}");
+		writeFileCollecting(files, src1 + File.separator + "demo" + File.separator + "lib",
+				"A.java",
+				"package demo.lib;\n" +
+				"public class A {}");
+		StringBuilder buffer = new StringBuilder();
+		buffer.append("-d " + out1 )
+			.append(" -9 ")
+			.append(" -proc:none ")
+			.append(" -classpath \"")
+			.append(Util.getJavaClassLibsAsString())
+			.append("\" ");
+		runConformModuleTest(
+				files,
+				buffer,
+				"",
+				"");
+
+		files.clear();
+		String patchOut = OUTPUT_DIR + File.separator + "binPatch";
+		String srcPatch = OUTPUT_DIR + File.separator + "srcPatch";
+		writeFileCollecting(files, srcPatch + File.separator + "demo" + File.separator + "lib",
+				"B.java",
+				"package demo.lib;\n" +
+				"public class B {}");
+		buffer = new StringBuilder();
+		buffer.append("-d " + patchOut )
+			.append(" -9 ")
+			.append(" -proc:none ")
+			.append(" -classpath \"")
+			.append(Util.getJavaClassLibsAsString())
+			.append("\" ");
+		runConformModuleTest(
+				files,
+				buffer,
+				"",
+				"");
+
+		files.clear();
+		String src2 = OUTPUT_DIR + File.separator + "src2";
+		writeFileCollecting(files, src2,
+				"module-info.java",
+				"module other {\n" +
+				"	requires demo.lib;\n" +
+				"}");
+		writeFileCollecting(files, src2 + File.separator + "test",
+				"Use.java",
+				"package test;\n" +
+				"import demo.lib.A;\n" +
+				"import demo.lib.B;\n" +
+				"class Use {\n" +
+				"	A a;\n" +
+				"	B b;\n" +
+				"}");
+		buffer = new StringBuilder();
+		buffer.append("-d " + OUTPUT_DIR + File.separator + "bin2" )
+			.append(" -9 ")
+			.append(" -proc:none ")
+			.append(" --patch-module demo.lib=\"").append(patchOut).append("\" ")
+			.append(" --module-path \"")
+			.append(Util.getJavaClassLibsAsString())
+			.append(File.pathSeparatorChar)
+			.append(out1)
+			.append("\" ");
+		runConformModuleTest(
+				files,
+				buffer,
+				"",
+				"");
+	}
+
+	public void testPatchModuleSourceDirectory() {
+		File outputDirectory = new File(OUTPUT_DIR);
+		Util.flushDirectoryContent(outputDirectory);
+		String out1 = OUTPUT_DIR + File.separator + "bin1";
+		String src1 = OUTPUT_DIR + File.separator + "src1";
+		List<String> files = new ArrayList<>();
+		writeFileCollecting(files, src1,
+				"module-info.java",
+				"module demo.lib {\n" +
+				"	exports demo.lib;\n" +
+				"}");
+		writeFileCollecting(files, src1 + File.separator + "demo" + File.separator + "lib",
+				"A.java",
+				"package demo.lib;\n" +
+				"public class A {}");
+		StringBuilder buffer = new StringBuilder();
+		buffer.append("-d " + out1 )
+			.append(" -9 ")
+			.append(" -proc:none ")
+			.append(" -classpath \"")
+			.append(Util.getJavaClassLibsAsString())
+			.append("\" ");
+		runConformModuleTest(
+				files,
+				buffer,
+				"",
+				"");
+
+		files.clear();
+		String srcPatch = OUTPUT_DIR + File.separator + "srcPatch";
+		writeFileCollecting(files, srcPatch + File.separator + "demo" + File.separator + "lib",
+				"B.java",
+				"package demo.lib;\n" +
+				"public class B {}");
+		writeFileCollecting(files, srcPatch + File.separator + "demo" + File.separator + "lib",
+				"C.java",
+				"package demo.lib;\n" +
+				"class C {\n" +
+				"	A a;\n" +
+				"	B b;\n" +
+				"}");
+		files.remove(srcPatch + File.separator + "demo" + File.separator + "lib" + File.separator + "B.java");
+		buffer = new StringBuilder();
+		buffer.append("-d " + OUTPUT_DIR + File.separator + "bin2" )
+			.append(" -9 ")
+			.append(" -proc:none ")
+			.append(" --patch-module demo.lib=\"").append(srcPatch).append("\" ")
+			.append(" --module-path \"")
+			.append(Util.getJavaClassLibsAsString())
+			.append(File.pathSeparatorChar)
+			.append(out1)
+			.append("\" ");
+		runConformModuleTest(
+				files,
+				buffer,
+				"",
+				"");
+		assertTrue("B.class not written", Files.exists(Paths.get(OUTPUT_DIR, "bin2", "demo", "lib", "B.class")));
+		assertTrue("C.class not written", Files.exists(Paths.get(OUTPUT_DIR, "bin2", "demo", "lib", "C.class")));
+	}
+
+	public void testPatchModuleClassDirectoryOverridesModuleClass() {
+		File outputDirectory = new File(OUTPUT_DIR);
+		Util.flushDirectoryContent(outputDirectory);
+		String out1 = OUTPUT_DIR + File.separator + "bin1";
+		String src1 = OUTPUT_DIR + File.separator + "src1";
+		List<String> files = new ArrayList<>();
+		writeFileCollecting(files, src1,
+				"module-info.java",
+				"module demo.lib {\n" +
+				"	exports demo.lib;\n" +
+				"}");
+		writeFileCollecting(files, src1 + File.separator + "demo" + File.separator + "lib",
+				"A.java",
+				"package demo.lib;\n" +
+				"public class A {\n" +
+				"	public String a() { return \"a\"; }\n" +
+				"}");
+		StringBuilder buffer = new StringBuilder();
+		buffer.append("-d " + out1 )
+			.append(" -9 ")
+			.append(" -proc:none ")
+			.append(" -classpath \"")
+			.append(Util.getJavaClassLibsAsString())
+			.append("\" ");
+		runConformModuleTest(
+				files,
+				buffer,
+				"",
+				"");
+
+		files.clear();
+		String patchOut = OUTPUT_DIR + File.separator + "binPatch";
+		String srcPatch = OUTPUT_DIR + File.separator + "srcPatch";
+		writeFileCollecting(files, srcPatch + File.separator + "demo" + File.separator + "lib",
+				"A.java",
+				"package demo.lib;\n" +
+				"public class A {\n" +
+				"	public String aNew() { return \"new\"; }\n" +
+				"}");
+		buffer = new StringBuilder();
+		buffer.append("-d " + patchOut )
+			.append(" -9 ")
+			.append(" -proc:none ")
+			.append(" -classpath \"")
+			.append(Util.getJavaClassLibsAsString())
+			.append("\" ");
+		runConformModuleTest(
+				files,
+				buffer,
+				"",
+				"");
+
+		files.clear();
+		String src2 = OUTPUT_DIR + File.separator + "src2";
+		writeFileCollecting(files, src2,
+				"module-info.java",
+				"module other {\n" +
+				"	requires demo.lib;\n" +
+				"}");
+		writeFileCollecting(files, src2 + File.separator + "test",
+				"UseA.java",
+				"package test;\n" +
+				"import demo.lib.A;\n" +
+				"class UseA {\n" +
+				"	String s = new A().aNew();\n" +
+				"}");
+		buffer = new StringBuilder();
+		buffer.append("-d " + OUTPUT_DIR + File.separator + "bin2" )
+			.append(" -9 ")
+			.append(" -proc:none ")
+			.append(" --patch-module demo.lib=\"").append(patchOut).append("\" ")
+			.append(" --module-path \"")
+			.append(Util.getJavaClassLibsAsString())
+			.append(File.pathSeparatorChar)
+			.append(out1)
+			.append("\" ");
+		runConformModuleTest(
+				files,
+				buffer,
+				"",
+				"");
+	}
+
+	public void testPatchModuleJarFile() throws IOException {
+		File outputDirectory = new File(OUTPUT_DIR);
+		Util.flushDirectoryContent(outputDirectory);
+		String out1 = OUTPUT_DIR + File.separator + "bin1";
+		String src1 = OUTPUT_DIR + File.separator + "src1";
+		List<String> files = new ArrayList<>();
+		writeFileCollecting(files, src1,
+				"module-info.java",
+				"module demo.lib {\n" +
+				"	exports demo.lib;\n" +
+				"}");
+		writeFileCollecting(files, src1 + File.separator + "demo" + File.separator + "lib",
+				"A.java",
+				"package demo.lib;\n" +
+				"public class A {}");
+		StringBuilder buffer = new StringBuilder();
+		buffer.append("-d " + out1 )
+			.append(" -9 ")
+			.append(" -proc:none ")
+			.append(" -classpath \"")
+			.append(Util.getJavaClassLibsAsString())
+			.append("\" ");
+		runConformModuleTest(
+				files,
+				buffer,
+				"",
+				"");
+
+		files.clear();
+		String patchOut = OUTPUT_DIR + File.separator + "binPatch";
+		String srcPatch = OUTPUT_DIR + File.separator + "srcPatch";
+		writeFileCollecting(files, srcPatch + File.separator + "demo" + File.separator + "lib",
+				"B.java",
+				"package demo.lib;\n" +
+				"public class B {}");
+		buffer = new StringBuilder();
+		buffer.append("-d " + patchOut )
+			.append(" -9 ")
+			.append(" -proc:none ")
+			.append(" -classpath \"")
+			.append(Util.getJavaClassLibsAsString())
+			.append("\" ");
+		runConformModuleTest(
+				files,
+				buffer,
+				"",
+				"");
+
+		Path patchOutPath = Paths.get(patchOut);
+		Path jarPath = Paths.get(OUTPUT_DIR, "patch.jar");
+		try (JarOutputStream jar = new JarOutputStream(Files.newOutputStream(jarPath));
+				Stream<Path> entries = Files.walk(patchOutPath)) {
+			for (Path entry : entries.filter(Files::isRegularFile).toList()) {
+				jar.putNextEntry(new JarEntry(patchOutPath.relativize(entry).toString().replace(File.separatorChar, '/')));
+				Files.copy(entry, jar);
+				jar.closeEntry();
+			}
+		}
+
+		files.clear();
+		String src2 = OUTPUT_DIR + File.separator + "src2";
+		writeFileCollecting(files, src2,
+				"module-info.java",
+				"module other {\n" +
+				"	requires demo.lib;\n" +
+				"}");
+		writeFileCollecting(files, src2 + File.separator + "test",
+				"Use.java",
+				"package test;\n" +
+				"import demo.lib.A;\n" +
+				"import demo.lib.B;\n" +
+				"class Use {\n" +
+				"	A a;\n" +
+				"	B b;\n" +
+				"}");
+		buffer = new StringBuilder();
+		buffer.append("-d " + OUTPUT_DIR + File.separator + "bin2" )
+			.append(" -9 ")
+			.append(" -proc:none ")
+			.append(" --patch-module demo.lib=\"").append(jarPath.toString()).append("\" ")
 			.append(" --module-path \"")
 			.append(Util.getJavaClassLibsAsString())
 			.append(File.pathSeparatorChar)

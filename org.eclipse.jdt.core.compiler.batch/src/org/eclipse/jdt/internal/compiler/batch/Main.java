@@ -3521,6 +3521,58 @@ protected void handlePatchModule() {
 		}
 	}
 }
+protected List<FileSystem.Classpath> handlePatchModuleClasspaths(List<FileSystem.Classpath> knownClasspaths) {
+	List<FileSystem.Classpath> result = new ArrayList<>();
+	if (this.patchModules != null) {
+		for (Entry<String, String> entry : this.patchModules.entrySet()) {
+			IModule patchedModule = findPatchModule(entry.getKey(), knownClasspaths);
+			if (patchedModule == null) {
+				continue;
+			}
+			StringTokenizer tokenizer = new StringTokenizer(entry.getValue(), File.pathSeparator);
+			while (tokenizer.hasMoreTokens()) {
+				Classpath classpath = patchModuleClasspath(new File(tokenizer.nextToken()), patchedModule);
+				if (classpath != null) {
+					result.add(classpath);
+				}
+			}
+		}
+	}
+	return result;
+}
+protected IModule findPatchModule(String moduleName, List<FileSystem.Classpath> knownClasspaths) {
+	if (this.module != null && CharOperation.equals(moduleName.toCharArray(), this.module.name())) {
+		return this.module;
+	}
+	for (FileSystem.Classpath classpath : knownClasspaths) {
+		IModule patchedModule = classpath.getModule(moduleName.toCharArray());
+		if (patchedModule == null && (classpath instanceof ClasspathJrt || classpath instanceof ClasspathJsr199)) {
+			try {
+				classpath.initialize();
+			} catch (IOException e) {
+				continue;
+			}
+			patchedModule = classpath.getModule(moduleName.toCharArray());
+		}
+		if (patchedModule != null) {
+			return patchedModule;
+		}
+	}
+	return null;
+}
+protected FileSystem.Classpath patchModuleClasspath(File file, IModule patchedModule) {
+	FileSystem.Classpath classpath = null;
+	if (file.isDirectory()) {
+		classpath = new ClasspathDirectory(file, null, ClasspathLocation.SOURCE | ClasspathLocation.BINARY, null, null, this.options);
+	} else {
+		classpath = FileSystem.getClasspath(file.getAbsolutePath(), null, null, this.options, this.releaseVersion);
+	}
+	if (classpath != null) {
+		classpath.acceptModule(patchedModule);
+		classpath.setPathKind(PathKind.PATCH_MODULE);
+	}
+	return classpath;
+}
 
 protected ArrayList<FileSystem.Classpath> handleModulepath(String arg) {
 	ArrayList<String> modulePaths = processModulePathEntries(arg);
@@ -4657,10 +4709,13 @@ public void outputClassFiles(CompilationResult unitResult) {
 			if (compilationUnit.module != null) {
 				// correlate patch-module to the corresponding destination path
 				for (Classpath classpath : this.checkedClasspaths) {
-					if (classpath.servesModule(compilationUnit.module)) {
-						currentDestinationPath = classpath.getDestinationPath();
-						generateClasspathStructure = true;
-						break findDestination;
+					if (classpath.getPathKind() != PathKind.PATCH_MODULE && classpath.servesModule(compilationUnit.module)) {
+						String classpathDestinationPath = classpath.getDestinationPath();
+						if (classpathDestinationPath != null) {
+							currentDestinationPath = classpathDestinationPath;
+							generateClasspathStructure = true;
+							break findDestination;
+						}
 					}
 				}
 			}
@@ -5248,6 +5303,12 @@ protected void setPaths(ArrayList<String> bootclasspaths,
 
 	List<FileSystem.Classpath> msp = handleModuleSourcepath(moduleSourcepath);
 
+	ArrayList<FileSystem.Classpath> knownClasspaths = new ArrayList<>(allPaths);
+	knownClasspaths.addAll(cp);
+	knownClasspaths.addAll(mp);
+	knownClasspaths.addAll(msp);
+	List<FileSystem.Classpath> patchClasspaths = handlePatchModuleClasspaths(knownClasspaths);
+
 	ArrayList<FileSystem.Classpath> sourcepaths = new ArrayList<>();
 	if (sourcepathClasspathArg != null) {
 		processPathEntries(DEFAULT_SIZE_CLASSPATH, sourcepaths,
@@ -5276,6 +5337,7 @@ protected void setPaths(ArrayList<String> bootclasspaths,
 	allPaths.addAll(extdirs);
 	allPaths.addAll(sourcepaths);
 	allPaths.addAll(cp);
+	allPaths.addAll(patchClasspaths);
 	allPaths.addAll(mp);
 	allPaths.addAll(msp);
 	allPaths = FileSystem.ClasspathNormalizer.normalize(allPaths);

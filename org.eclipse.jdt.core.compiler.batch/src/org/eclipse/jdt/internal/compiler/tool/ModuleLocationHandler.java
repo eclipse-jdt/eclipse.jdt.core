@@ -20,6 +20,7 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -98,8 +99,21 @@ public class ModuleLocationHandler {
 			}
 		} else {
 			wrapper.setPaths(paths);
+			if (wrapper instanceof ModuleLocationWrapper) {
+				container.remove(wrapper);
+				for (Path path : paths) {
+					container.put(path, wrapper);
+				}
+			}
 		}
 		container.put(moduleName, wrapper);
+	}
+	static Path realPath(Path path) {
+		try {
+			return path.toRealPath();
+		} catch (IOException e) {
+			return path.toAbsolutePath().normalize();
+		}
 	}
 	public Iterable<Set<Location>> listLocationsForModules(Location location) {
 		LocationContainer locationContainer = this.containers.get(location);
@@ -132,8 +146,12 @@ public class ModuleLocationHandler {
 		}
 
 		void put(Path path, LocationWrapper impl) {
-			this.locationPaths.put(path, impl);
+			this.locationPaths.put(realPath(path), impl);
 			this.paths = null;
+		}
+
+		void remove(LocationWrapper impl) {
+			this.locationPaths.values().removeIf(wrapper -> wrapper == impl);
 		}
 
 		Location get(Path path) {
@@ -149,7 +167,13 @@ public class ModuleLocationHandler {
 		public Iterable<? extends Path> getPaths() {
 			if (this.paths != null)
 				return this.paths;
-			return this.locationPaths.keySet();
+			Set<Path> modulePaths = new LinkedHashSet<>();
+			for (LocationWrapper wrapper : this.locationNames.values()) {
+				if (wrapper instanceof ModuleLocationWrapper && wrapper.paths != null) {
+					modulePaths.addAll(wrapper.paths);
+				}
+			}
+			return modulePaths;
 		}
 
 		public void clear() {
@@ -169,7 +193,7 @@ public class ModuleLocationHandler {
 				ModuleLocationWrapper wrapper = new ModuleLocationWrapper(loc, mod, false,
 						Collections.singletonList(path));
 				this.locationNames.put(mod, wrapper);
-				this.locationPaths.put(path, wrapper);
+				this.locationPaths.put(realPath(path), wrapper);
 			}
 		}
 	}
@@ -186,7 +210,7 @@ public class ModuleLocationHandler {
 
 		@Override
 		void put(Path path, LocationWrapper impl) {
-			this.locationPaths.put(path, impl);
+			this.locationPaths.put(realPath(path), impl);
 		}
 	}
 
