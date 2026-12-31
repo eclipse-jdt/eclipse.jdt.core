@@ -2775,6 +2775,8 @@ void updateScanContext(TerminalToken token) {
 		case TokenNameAT:
 		case TokenNameAT308:
 		case TokenNameCOMMA:
+		case TokenNameLPAREN:
+		case TokenNameEQUAL:
 			this.scanContext = ScanContext.EXPECTING_IDENTIFIER;
 			break;
 		case TokenNameimport:
