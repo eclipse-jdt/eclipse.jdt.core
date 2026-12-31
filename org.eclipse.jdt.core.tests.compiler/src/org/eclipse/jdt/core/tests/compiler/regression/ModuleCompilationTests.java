@@ -6227,4 +6227,21 @@ public void testBug521362_emptyFile() {
 					1 problem (1 warning)
 					""");
 	}
+	public void testRestrictedKeywordAsAnnotationElementOnModule() {
+		Util.flushDirectoryContent(new File(OUTPUT_DIR));
+		String directory = OUTPUT_DIR + File.separator + "src";
+		String moduleLoc = directory + File.separator + "m";
+		List<String> files = new ArrayList<>();
+		writeFileCollecting(files, moduleLoc, "module-info.java",
+				"@a.Ann(module = \"\")\n" +
+				"module m {}");
+		writeFileCollecting(files, moduleLoc + File.separator + "a", "Ann.java",
+				"package a;\n" +
+				"public @interface Ann { String module(); }");
+		StringBuilder buffer = new StringBuilder();
+		buffer.append("-d " + OUTPUT_DIR + File.separator + "bin")
+			.append(" -9 ")
+			.append(" --module-source-path \"" + directory + "\"");
+		runConformModuleTest(files, buffer, "", "");
+	}
 }
