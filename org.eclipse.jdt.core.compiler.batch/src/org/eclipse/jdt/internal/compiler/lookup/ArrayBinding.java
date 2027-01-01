@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2019 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -499,6 +499,31 @@ public TypeBinding withoutToplevelNullAnnotation() {
 	AnnotationBinding[] newAnnotations = this.environment.filterNullTypeAnnotations(this.typeAnnotations);
 	return this.environment.createArrayType(this.leafComponentType, this.dimensions, newAnnotations);
 }
+
+/**
+ * Answer the type annotations of all but the outermost dimension of the given array type,
+ * in the serialized form expected by {@link LookupEnvironment#createAnnotatedType(TypeBinding, AnnotationBinding[])}
+ * (i.e., with an empty first dimension).
+ */
+public AnnotationBinding[] innerDimensionsAnnotations() {
+	AnnotationBinding[] annotations = getTypeAnnotations();
+	int start = 0;
+	while (start < annotations.length && annotations[start] != null)
+		start++; // skip annotations of the outermost dimension
+	boolean hasInner = false;
+	for (int i = start + 1; i < annotations.length; i++) {
+		if (annotations[i] != null) {
+			hasInner = true;
+			break;
+		}
+	}
+	if (!hasInner)
+		return Binding.NO_ANNOTATIONS;
+	AnnotationBinding[] result = new AnnotationBinding[annotations.length - start];
+	System.arraycopy(annotations, start, result, 0, result.length); // starts with the null terminating the (empty) first dimension
+	return result;
+}
+
 @Override
 public TypeBinding uncapture(Scope scope) {
 	if ((this.tagBits & TagBits.HasCapturedWildcard) == 0)
@@ -548,6 +573,7 @@ public MethodBinding getCloneMethod(final MethodBinding originalMethod) {
 	}
 	return this.clone = method;
 }
+
 public static boolean isArrayClone(TypeBinding receiverType, MethodBinding binding) {
 	if (receiverType instanceof ArrayBinding) {
 		MethodBinding clone = ((ArrayBinding) receiverType).clone;

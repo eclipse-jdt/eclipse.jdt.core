@@ -20263,6 +20263,132 @@ public void testGH5070_returnType() {
 		----------
 		""");
 }
+// null annotations on array element types must be merged independent of the order of bounds
+public void testGH5986_arrays() {
+	runConformTestWithLibs(new String[] {
+			"GenericsOrder.java",
+			"""
+			import org.eclipse.jdt.annotation.*;
+
+			public class GenericsOrder {
+				public <T extends a & b> @NonNull String test1(T my) { // 1: a & b
+					if (my != null) {
+						my.p(new @Nullable String @NonNull[] { null });
+						return my.m()[0];
+					}
+					return "";
+				}
+				public <T extends b & a> @NonNull String test2(T my) { // 2: b & a
+					if (my != null) {
+						my.p(new @Nullable String @NonNull[] { null });
+						return my.m()[0];
+					}
+					return "";
+				}
+			}
+			interface a {
+				@Nullable String @NonNull[] m();
+				void p(@Nullable String @NonNull[] arg);
+			}
+			interface b {
+				@NonNull String @NonNull[] m();
+				void p(@NonNull String @NonNull[] arg);
+			}
+			"""
+		},
+		getCompilerOptions(),
+		"");
+}
+// null annotations on array element types must be merged independent of the order of bounds
+public void testGH5986_arrays_nested() {
+	runConformTestWithLibs(new String[] {
+			"GenericsOrder.java",
+			"""
+			import org.eclipse.jdt.annotation.*;
+
+			public class GenericsOrder {
+
+				@NonNull String [] @Nullable[] fArray = {};
+
+				public <T extends a & b> @NonNull String @NonNull[] test1(T my) { // 1: a & b
+					if (my != null) {
+						my.p(fArray);
+						return my.m()[0];
+					}
+					return new @NonNull String[] { "" };
+				}
+				public <T extends b & a> @NonNull String @NonNull[] test2(T my) { // 2: b & a
+					if (my != null) {
+						my.p(fArray);
+						return my.m()[0];
+					}
+					return new @NonNull String[] { "" };
+				}
+			}
+			interface a {
+				@NonNull String @NonNull[] @Nullable[] m();
+				void p(@NonNull String[] @Nullable[] arg);
+			}
+			interface b {
+				@NonNull String @NonNull[] @NonNull[] m();
+				void p(@NonNull String[] @NonNull[] arg);
+			}
+			"""
+		},
+		getCompilerOptions(),
+		"");
+}
+public void testGH5986_covariantParameterizedReturnType() {
+	runNegativeTestWithLibs(new String[] {
+			"GenericsOrder.java",
+			"""
+			import org.eclipse.jdt.annotation.*;
+
+			public class GenericsOrder {
+				public <T extends a & b & c> @NonNull Ret1<String> test1(T my) { // 1: a & b & c
+					if (my != null)
+						return my.method(null);
+					return new Ret1<>();
+				}
+				public <T extends c & b & a> @NonNull Ret1<String> test2(T my) { // 2: c & b & a
+					if (my != null)
+						return my.method(null);
+					return new Ret1<>();
+				}
+			}
+
+			interface a { Ret1<String> method(@NonNull String a); }
+			interface b { @Nullable Ret1<@Nullable String> method(@NonNull String a); }
+			interface c { @NonNull Ret2<Integer, @NonNull String> method(@NonNull String a); }
+			class Ret1<S> {}
+			class Ret2<S,U> extends Ret1<U> {}
+			"""
+		},
+		getCompilerOptions(),
+		"""
+		----------
+		1. INFO in GenericsOrder.java (at line 6)
+			return my.method(null);
+			       ^^^^^^^^^^^^^^^
+		Unsafe null type conversion (type annotations): The value of type '@NonNull Ret2<Integer,@NonNull String>' is made accessible using the less-annotated type '@NonNull Ret1<String>', corresponding supertype is 'Ret1<@NonNull String>'
+		----------
+		2. ERROR in GenericsOrder.java (at line 6)
+			return my.method(null);
+			                 ^^^^
+		Null type mismatch: required '@NonNull String' but the provided value is null
+		----------
+		3. INFO in GenericsOrder.java (at line 11)
+			return my.method(null);
+			       ^^^^^^^^^^^^^^^
+		Unsafe null type conversion (type annotations): The value of type '@NonNull Ret2<Integer,@NonNull String>' is made accessible using the less-annotated type '@NonNull Ret1<String>', corresponding supertype is 'Ret1<@NonNull String>'
+		----------
+		4. ERROR in GenericsOrder.java (at line 11)
+			return my.method(null);
+			                 ^^^^
+		Null type mismatch: required '@NonNull String' but the provided value is null
+		----------
+		""");
+}
 public void testGH5249() {
 	runConformTestWithLibs(true, new String[] {
 			"Test.java",

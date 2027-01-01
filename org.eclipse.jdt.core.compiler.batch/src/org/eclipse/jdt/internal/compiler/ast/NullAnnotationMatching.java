@@ -828,8 +828,21 @@ public class NullAnnotationMatching {
 			if (otherAnnotations != Binding.NO_ANNOTATIONS)
 				mainType = environment.createAnnotatedType(mainType, otherAnnotations);
 		}
-		if (mainType.isParameterizedType() && otherType.isParameterizedType()) {
-			ParameterizedTypeBinding ptb = (ParameterizedTypeBinding) type, otherPTB = (ParameterizedTypeBinding) otherType;
+		if (mainType instanceof ArrayBinding mainArray && otherType instanceof ArrayBinding otherArray
+				&& mainArray.dimensions == otherArray.dimensions) {
+			// outermost dimension has been handled above, now merge the leaf component type and inner dimensions:
+			TypeBinding leafType = mainArray.leafComponentType;
+			TypeBinding mergedLeafType = mergeTypeAnnotations(leafType, otherArray.leafComponentType, false, environment, shouldReplace);
+			AnnotationBinding[] otherInnerAnnotations = otherArray.innerDimensionsAnnotations();
+			if (mergedLeafType != leafType || otherInnerAnnotations != Binding.NO_ANNOTATIONS) { //$IDENTITY-COMPARISON$
+				mainType = environment.createArrayType(mergedLeafType, mainArray.dimensions, mainArray.getTypeAnnotations());
+				if (otherInnerAnnotations != Binding.NO_ANNOTATIONS)
+					mainType = environment.createAnnotatedType(mainType, otherInnerAnnotations);
+			}
+			return mainType;
+		}
+		if (mainType instanceof ParameterizedTypeBinding ptb && otherType instanceof ParameterizedTypeBinding otherPTB
+				&& TypeBinding.equalsEquals(ptb.genericType(), otherPTB.genericType())) {
 			TypeBinding[] typeArguments = ptb.arguments;
 			TypeBinding[] otherTypeArguments = otherPTB.arguments;
 			if (typeArguments != null && otherTypeArguments != null) { // null if parameterized only via enclosing type
