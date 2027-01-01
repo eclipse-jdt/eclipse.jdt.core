@@ -503,7 +503,9 @@ public class QualifiedAllocationExpression extends AllocationExpression {
 				scope.problemReporter().cannotInferElidedTypes(this);
 				return this.resolvedType = null;
 			}
-			if (this.typeExpected == null && this.expressionContext.definesTargetType()) {
+			// A provisional supertype would fix the anonymous constructor's signature too early.
+			if (this.expressionContext.definesTargetType()
+					&& (this.typeExpected == null || (this.anonymousType != null && !this.typeExpected.isProperType(true)))) {
 				return new PolyTypeBinding(this);
 			}
 			this.resolvedType = this.type.resolvedType = receiverType = this.binding.declaringClass;
