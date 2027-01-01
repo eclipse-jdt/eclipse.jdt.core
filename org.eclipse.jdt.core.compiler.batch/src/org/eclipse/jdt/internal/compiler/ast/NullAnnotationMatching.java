@@ -841,8 +841,8 @@ public class NullAnnotationMatching {
 			}
 			return mainType;
 		}
-		if (mainType.isParameterizedType() && otherType.isParameterizedType()) {
-			ParameterizedTypeBinding ptb = (ParameterizedTypeBinding) type, otherPTB = (ParameterizedTypeBinding) otherType;
+		if (mainType instanceof ParameterizedTypeBinding ptb && otherType instanceof ParameterizedTypeBinding otherPTB
+				&& TypeBinding.equalsEquals(ptb.genericType(), otherPTB.genericType())) {
 			TypeBinding[] typeArguments = ptb.arguments;
 			TypeBinding[] otherTypeArguments = otherPTB.arguments;
 			if (typeArguments != null && otherTypeArguments != null) { // null if parameterized only via enclosing type
