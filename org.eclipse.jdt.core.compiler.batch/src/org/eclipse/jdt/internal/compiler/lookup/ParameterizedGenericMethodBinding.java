@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2025 IBM Corporation and others.
+ * Copyright (c) 2000, 2027 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -158,6 +158,12 @@ public class ParameterizedGenericMethodBinding extends ParameterizedMethodBindin
 	}
 
 	public static MethodBinding computeCompatibleMethod18(MethodBinding originalMethod, TypeBinding[] arguments, final Scope scope, InvocationSite invocationSite) {
+		return scope.compilationUnitScope().standaloneInvocations().infer(invocationSite,
+				() -> inferCompatibleMethod18(originalMethod, arguments, scope, invocationSite));
+	}
+
+	private static MethodBinding inferCompatibleMethod18(MethodBinding originalMethod, TypeBinding[] arguments,
+			final Scope scope, InvocationSite invocationSite) {
 
 		TypeVariableBinding[] typeVariables = originalMethod.typeVariables;
 		if (invocationSite.checkingPotentialCompatibility()) {
