@@ -1348,6 +1348,8 @@ public void test0036_declared_thrown_checked_exceptions() {
 }
 //https://bugs.eclipse.org/bugs/show_bug.cgi?id=115814
 public void test0037() {
+	Map customOptions = getCompilerOptions();
+	customOptions.put(CompilerOptions.OPTION_ReportDubiousReferenceComparison, CompilerOptions.IGNORE);
 	this.runNegativeTest(
 		new String[] {
 			"X.java",
@@ -1404,7 +1406,10 @@ public void test0037() {
 			"	Zork z;\n" +
 			"	^^^^\n" +
 			"Zork cannot be resolved to a type\n" +
-			"----------\n");
+			"----------\n",
+			null/*classLibraries*/,
+			true/*shouldFlushOutputDirectory*/,
+			customOptions);
 }
 
 /**
@@ -4305,5 +4310,310 @@ public void testIssue4328() {
 			null/*classLibraries*/,
 			true/*shouldFlushOutputDirectory*/,
 			customOptions);
+}
+//https://github.com/eclipse-jdt/eclipse.jdt.core/issues/2176
+//report dubious reference comparisons of primitive wrappers, Number and String objects
+public void testGH2176() {
+	Runner runner = new Runner();
+	runner.customOptions = getCompilerOptions();
+	runner.customOptions.put(CompilerOptions.OPTION_SuppressWarnings, CompilerOptions.ENABLED);
+	runner.customOptions.put(CompilerOptions.OPTION_ReportUnhandledWarningToken, CompilerOptions.WARNING);
+	runner.customOptions.put(CompilerOptions.OPTION_SuppressOptionalErrors, CompilerOptions.ENABLED);
+	runner.customOptions.put(CompilerOptions.OPTION_ReportComparingIdentical, CompilerOptions.ERROR);
+	runner.customOptions.put(CompilerOptions.OPTION_ReportDubiousReferenceComparison, CompilerOptions.ERROR);
+
+	runner.testFiles = new String[] {
+			"A.java",
+			"""
+				public class A {
+					public boolean a1() {
+						String x1 = "12345";
+						String x2 = "67890";
+						return x1 == x2;
+					}
+					public boolean a2() {
+						Byte x1 = 12;
+						Byte x2 = 34;
+						return x1 == x2;
+					}
+					public boolean a3() {
+						Short x1 = 123;
+						Short x2 = 456;
+						return x1 == x2;
+					}
+					public boolean a4() {
+						Integer x1 = 123;
+						Integer x2 = 456;
+						return x1 == x2;
+					}
+					public boolean a5() {
+						Long x1 = 12345L;
+						Long x2 = 67890L;
+						return x1 == x2;
+					}
+					public boolean a6() {
+					    Long x = 12346L;
+
+					    return getId() != x;
+					}
+					public boolean a7() {
+					    Long x1 = 12346L;
+						Number x2 = 12345L;
+					    return x1 != x2;
+					}
+					public boolean a8() {
+					    Number x1 = 12346L;
+						Number x2 = 12345L;
+					    return x1 == x2;
+					}
+					public boolean a9() {
+					    java.io.Serializable x1 = 12346L;
+						Number x2 = 12345L;
+					    return x1 == x2;
+					}
+					public boolean a10() {
+						Number x1 = 12345L;
+					    java.io.Serializable x2 = 12346L;
+					    return x1 == x2;
+					}
+					public boolean no_error_array() {
+						String[] x1 = new String[]{"a", "b"};
+					    String[] x2 = new String[]{"a", "b"};
+					    return x1 == x2;
+					}
+					private Long getId() {
+					    return 12345L;
+					}
+					public boolean no_error1() {
+						Long x1 = 12345L;
+						Long x2 = 67890L;
+						return x1 == (x2 + 1);
+					}
+					public boolean no_error2() {
+					    Long x1 = getId();
+					    long x2 = 12346L;
+					    return x1 == x2;
+					}
+					@SuppressWarnings("reference-comparison")
+					public boolean no_error3() {
+						Long x1 = 12345L;
+						Long x2 = 67890L;
+						return x1 == x2;
+					}
+					@SuppressWarnings("all")
+					public boolean no_error4() {
+						Long x1 = 12345L;
+						Long x2 = 67890L;
+						return x1 == x2;
+					}
+					public boolean no_error5() {
+						Long x = 12345L;
+						return x == null;
+					}
+				}"""
+	};
+
+	runner.expectedCompilerLog =
+		"""
+			----------
+			1. ERROR in A.java (at line 5)
+				return x1 == x2;
+				       ^^^^^^^^
+			Dubious operand types for '==': String and String are references
+			----------
+			2. ERROR in A.java (at line 10)
+				return x1 == x2;
+				       ^^^^^^^^
+			Dubious operand types for '==': Byte and Byte are references
+			----------
+			3. ERROR in A.java (at line 15)
+				return x1 == x2;
+				       ^^^^^^^^
+			Dubious operand types for '==': Short and Short are references
+			----------
+			4. ERROR in A.java (at line 20)
+				return x1 == x2;
+				       ^^^^^^^^
+			Dubious operand types for '==': Integer and Integer are references
+			----------
+			5. ERROR in A.java (at line 25)
+				return x1 == x2;
+				       ^^^^^^^^
+			Dubious operand types for '==': Long and Long are references
+			----------
+			6. ERROR in A.java (at line 30)
+				return getId() != x;
+				       ^^^^^^^^^^^^
+			Dubious operand types for '!=': Long and Long are references
+			----------
+			7. ERROR in A.java (at line 35)
+				return x1 != x2;
+				       ^^^^^^^^
+			Dubious operand types for '!=': Long and Number are references
+			----------
+			8. ERROR in A.java (at line 40)
+				return x1 == x2;
+				       ^^^^^^^^
+			Dubious operand types for '==': Number and Number are references
+			----------
+			9. ERROR in A.java (at line 45)
+				return x1 == x2;
+				       ^^^^^^^^
+			Dubious operand types for '==': Serializable and Number are references
+			----------
+			10. ERROR in A.java (at line 50)
+				return x1 == x2;
+				       ^^^^^^^^
+			Dubious operand types for '==': Number and Serializable are references
+			----------
+			""";
+	runner.javacTestOptions = JavacTestOptions.Excuse.EclipseWarningConfiguredAsError;
+	runner.runNegativeTest();
+}
+
+//https://github.com/eclipse-jdt/eclipse.jdt.core/issues/2176
+//wrappers behind type variables and captures, constant strings, incompatible operands
+public void testGH2176_boundsConstantsAndIncompatibleOperands() {
+	Runner runner = new Runner();
+	runner.customOptions = getCompilerOptions();
+	runner.customOptions.put(CompilerOptions.OPTION_ReportDubiousReferenceComparison, CompilerOptions.ERROR);
+	runner.testFiles = new String[] {
+			"B.java",
+			"""
+			import java.util.List;
+			public class B {
+				boolean b1(Boolean x1, Boolean x2) { return x1 == x2; }
+				boolean b2(Character x1, Character x2) { return x1 == x2; }
+				boolean b3(Float x1, Float x2) { return x1 == x2; }
+				boolean b4(Double x1, Double x2) { return x1 != x2; }
+				boolean b5(Integer x1, Object x2) { return x1 == x2; }
+				<T extends Number> boolean b6(T x1, T x2) { return x1 == x2; }
+				<T extends Number & Comparable<T>> boolean b7(T x1, T x2) { return x1 == x2; }
+				boolean b8(List<? extends Integer> l) { return l.get(0) == l.get(1); }
+				static final String K = "k";
+				boolean b9(String s) { return s == K; }
+				boolean no_error1() { return "a" == "a"; }
+				boolean no_error2() { return K == "k"; }
+				boolean no_error3(Object x1, Object x2) { return x1 == x2; }
+				boolean no_error4(int[] x1, int[] x2) { return x1 == x2; }
+				boolean incompatible(Integer x1, Long x2) { return x1 == x2; }
+			}
+			"""
+	};
+	runner.expectedCompilerLog =
+		"""
+		----------
+		1. ERROR in B.java (at line 3)
+			boolean b1(Boolean x1, Boolean x2) { return x1 == x2; }
+			                                            ^^^^^^^^
+		Dubious operand types for '==': Boolean and Boolean are references
+		----------
+		2. ERROR in B.java (at line 4)
+			boolean b2(Character x1, Character x2) { return x1 == x2; }
+			                                                ^^^^^^^^
+		Dubious operand types for '==': Character and Character are references
+		----------
+		3. ERROR in B.java (at line 5)
+			boolean b3(Float x1, Float x2) { return x1 == x2; }
+			                                        ^^^^^^^^
+		Dubious operand types for '==': Float and Float are references
+		----------
+		4. ERROR in B.java (at line 6)
+			boolean b4(Double x1, Double x2) { return x1 != x2; }
+			                                          ^^^^^^^^
+		Dubious operand types for '!=': Double and Double are references
+		----------
+		5. ERROR in B.java (at line 7)
+			boolean b5(Integer x1, Object x2) { return x1 == x2; }
+			                                           ^^^^^^^^
+		Dubious operand types for '==': Integer and Object are references
+		----------
+		6. ERROR in B.java (at line 8)
+			<T extends Number> boolean b6(T x1, T x2) { return x1 == x2; }
+			                                                   ^^^^^^^^
+		Dubious operand types for '==': T and T are references
+		----------
+		7. ERROR in B.java (at line 9)
+			<T extends Number & Comparable<T>> boolean b7(T x1, T x2) { return x1 == x2; }
+			                                                                   ^^^^^^^^
+		Dubious operand types for '==': T and T are references
+		----------
+		8. ERROR in B.java (at line 10)
+			boolean b8(List<? extends Integer> l) { return l.get(0) == l.get(1); }
+			                                               ^^^^^^^^^^^^^^^^^^^^
+		Dubious operand types for '==': capture#1-of ? extends Integer and capture#2-of ? extends Integer are references
+		----------
+		9. ERROR in B.java (at line 12)
+			boolean b9(String s) { return s == K; }
+			                              ^^^^^^
+		Dubious operand types for '==': String and String are references
+		----------
+		10. ERROR in B.java (at line 17)
+			boolean incompatible(Integer x1, Long x2) { return x1 == x2; }
+			                                                   ^^^^^^^^
+		Incompatible operand types Integer and Long
+		----------
+		""";
+	runner.javacTestOptions = JavacTestOptions.Excuse.EclipseWarningConfiguredAsError;
+	runner.runNegativeTest();
+}
+
+//https://github.com/eclipse-jdt/eclipse.jdt.core/issues/2176
+//wrappers and strings behind inferred intersections, captures with a class bound, and intersection casts
+public void testGH2176_intersectionsAndCaptures() {
+	Runner runner = new Runner();
+	runner.customOptions = getCompilerOptions();
+	runner.customOptions.put(CompilerOptions.OPTION_ReportDubiousReferenceComparison, CompilerOptions.ERROR);
+	runner.testFiles = new String[] {
+			"C.java",
+			"""
+			import java.util.List;
+			abstract class C {
+				interface Box<T extends Number> { T get(); }
+				interface Pair<S, T extends S> { T get(); }
+				abstract <T extends Number & Comparable<T>> T read(String key);
+				boolean c1() { return read("left") == read("right"); }
+				boolean c2(Box<? extends Comparable<?>> b) { return b.get() == b.get(); }
+				boolean c3(Object o) { return (Integer & java.io.Serializable) o == o; }
+				boolean c4(Pair<String, ? extends java.io.Serializable> p) { return p.get() == p.get(); }
+				boolean c5(Pair<Integer, ? extends java.io.Serializable> p) { return p.get() == p.get(); }
+				boolean no1(List<? super Integer> l, Object o) { return l.get(0) == o; }
+				<O extends Object & java.io.Serializable> boolean no2(O a, O b) { return a == b; }
+				<T> boolean no3(T a, T b) { return a == b; }
+				<T extends Comparable<T>> boolean no4(T a, T b) { return a == b; }
+			}
+			"""
+	};
+	runner.expectedCompilerLog =
+		"""
+		----------
+		1. ERROR in C.java (at line 6)
+			boolean c1() { return read("left") == read("right"); }
+			                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+		Dubious operand types for '==': capture-Y#0-of T extends Comparable<capture-Y#0-of T>&Number and capture-Y#0-of T extends Comparable<capture-Y#0-of T>&Number are references
+		----------
+		2. ERROR in C.java (at line 7)
+			boolean c2(Box<? extends Comparable<?>> b) { return b.get() == b.get(); }
+			                                                    ^^^^^^^^^^^^^^^^^^
+		Dubious operand types for '==': capture#1-of ? extends Comparable<?> and capture#3-of ? extends Comparable<?> are references
+		----------
+		3. ERROR in C.java (at line 8)
+			boolean c3(Object o) { return (Integer & java.io.Serializable) o == o; }
+			                              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+		Dubious operand types for '==': Integer & Serializable and Object are references
+		----------
+		4. ERROR in C.java (at line 9)
+			boolean c4(Pair<String, ? extends java.io.Serializable> p) { return p.get() == p.get(); }
+			                                                                    ^^^^^^^^^^^^^^^^^^
+		Dubious operand types for '==': capture#5-of ? extends Serializable and capture#6-of ? extends Serializable are references
+		----------
+		5. ERROR in C.java (at line 10)
+			boolean c5(Pair<Integer, ? extends java.io.Serializable> p) { return p.get() == p.get(); }
+			                                                                     ^^^^^^^^^^^^^^^^^^
+		Dubious operand types for '==': capture#7-of ? extends Serializable and capture#8-of ? extends Serializable are references
+		----------
+		""";
+	runner.javacTestOptions = JavacTestOptions.Excuse.EclipseWarningConfiguredAsError;
+	runner.runNegativeTest();
 }
 }

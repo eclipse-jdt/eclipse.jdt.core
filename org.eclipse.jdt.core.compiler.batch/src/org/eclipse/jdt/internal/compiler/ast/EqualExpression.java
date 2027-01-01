@@ -19,6 +19,7 @@
  *******************************************************************************/
 package org.eclipse.jdt.internal.compiler.ast;
 
+import org.eclipse.jdt.core.compiler.CharOperation;
 import org.eclipse.jdt.internal.compiler.ASTVisitor;
 import org.eclipse.jdt.internal.compiler.codegen.BranchLabel;
 import org.eclipse.jdt.internal.compiler.codegen.CodeStream;
@@ -31,11 +32,15 @@ import org.eclipse.jdt.internal.compiler.impl.Constant;
 import org.eclipse.jdt.internal.compiler.lookup.Binding;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.FieldBinding;
+import org.eclipse.jdt.internal.compiler.lookup.IntersectionTypeBinding18;
 import org.eclipse.jdt.internal.compiler.lookup.LocalVariableBinding;
+import org.eclipse.jdt.internal.compiler.lookup.ReferenceBinding;
 import org.eclipse.jdt.internal.compiler.lookup.Scope;
 import org.eclipse.jdt.internal.compiler.lookup.TagBits;
 import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
+import org.eclipse.jdt.internal.compiler.lookup.TypeConstants;
 import org.eclipse.jdt.internal.compiler.lookup.TypeIds;
+import org.eclipse.jdt.internal.compiler.lookup.TypeVariableBinding;
 
 public class EqualExpression extends BinaryExpression {
 
@@ -894,6 +899,44 @@ public class EqualExpression extends BinaryExpression {
 		return Constant.NotAConstant;
 	}
 
+	/**
+	 * Answers whether the static type is a wrapper class or {@link Number} (or {@link String} if {@code string}).
+	 * A type variable or capture is judged by its class bound, an intersection by its components.
+	 */
+	private static boolean hasDubiousStaticType(TypeBinding type, boolean string) {
+		if (type instanceof TypeVariableBinding typeVariable) {
+			ReferenceBinding classBound = typeVariable.superclass();
+			return classBound != null && TypeBinding.notEquals(classBound, typeVariable) && hasDubiousStaticType(classBound, string);
+		}
+		if (type instanceof IntersectionTypeBinding18 intersection) {
+			for (ReferenceBinding component : intersection.intersectingTypes) {
+				if (hasDubiousStaticType(component, string))
+					return true;
+			}
+			return false;
+		}
+		if (string)
+			return type.id == TypeIds.T_JavaLangString;
+		return type.isBoxedPrimitiveType()
+				|| (type instanceof ReferenceBinding referenceType
+						&& CharOperation.equals(referenceType.compoundName, TypeConstants.JAVA_LANG_NUMBER));
+	}
+
+	/**
+	 * Answers whether a valid reference comparison compares a wrapper object (or {@link Number}) with any other
+	 * reference, or two strings that are not both compile-time constants (those are interned, JLS 3.10.5).
+	 * Arrays are not checked: they have no value equality ({@code equals()} is identity), and comparing an
+	 * array to a sentinel such as an empty-array constant is an established idiom.
+	 */
+	private boolean isDubiousReferenceComparison(TypeBinding leftType, TypeBinding rightType) {
+		if (leftType == TypeBinding.NULL || rightType == TypeBinding.NULL)
+			return false; // comparing with null is a deliberate reference comparison
+		if (hasDubiousStaticType(leftType, false) || hasDubiousStaticType(rightType, false))
+			return true;
+		return hasDubiousStaticType(leftType, true) && hasDubiousStaticType(rightType, true)
+				&& (this.left.constant == Constant.NotAConstant || this.right.constant == Constant.NotAConstant);
+	}
+
 	@Override
 	public TypeBinding resolveType(BlockScope scope) {
 
@@ -925,6 +968,7 @@ public class EqualExpression extends BinaryExpression {
 				leftType = scope.environment().computeBoxingType(leftType);
 			}
 		}
+
 		// both base type
 		if (leftType.isBaseType() && rightType.isBaseType()) {
 			int leftTypeID = leftType.id;
@@ -977,6 +1021,9 @@ public class EqualExpression extends BinaryExpression {
 				computeConstant(leftType, rightType);
 			} else {
 				this.constant = Constant.NotAConstant;
+			}
+			if (isDubiousReferenceComparison(leftType, rightType)) {
+				scope.problemReporter().dubiousComparison(this, operatorToString(), leftType, rightType);
 			}
 			TypeBinding objectType = scope.getJavaLangObject();
 			this.left.computeConversion(scope, objectType, leftType);
