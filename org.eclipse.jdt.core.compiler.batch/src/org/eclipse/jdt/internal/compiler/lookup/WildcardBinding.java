@@ -34,6 +34,7 @@ import org.eclipse.jdt.internal.compiler.ast.Annotation;
 import org.eclipse.jdt.internal.compiler.ast.Wildcard;
 import org.eclipse.jdt.internal.compiler.classfmt.ClassFileConstants;
 import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
+import org.eclipse.jdt.internal.compiler.util.Util;
 
 /*
  * A wildcard acts as an argument for parameterized types, allowing to
@@ -79,6 +80,15 @@ public class WildcardBinding extends ReferenceBinding implements HotSwappable{
 	@Override
 	int boundKind() {
 		return this.boundKind;
+	}
+
+	/** Answer whether this wildcard was created from exactly these elements, whatever its own annotations. */
+	boolean isMadeOf(ReferenceBinding someGenericType, int someRank, TypeBinding someBound, TypeBinding[] someOtherBounds, int someBoundKind) {
+		return this.genericType == someGenericType //$IDENTITY-COMPARISON$
+				&& this.rank == someRank
+				&& this.boundKind == someBoundKind
+				&& this.bound == someBound //$IDENTITY-COMPARISON$
+				&& Util.effectivelyEqual(this.otherBounds, someOtherBounds);
 	}
 
 	public TypeBinding allBounds() {

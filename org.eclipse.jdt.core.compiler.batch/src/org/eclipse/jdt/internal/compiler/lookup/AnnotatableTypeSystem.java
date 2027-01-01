@@ -27,7 +27,7 @@ import org.eclipse.jdt.internal.compiler.util.Util;
 
    ATS is AnnotatableTypeSystem and not AnnotatedTypeSystem, various methods may actually return unannotated types if the input arguments do not specify any annotations
    and component types of the composite type being constructed are themselves also unannotated. We rely on the master type table maintained by TypeSystem and use
-   getDerivedTypes() and cacheDerivedType() to get/put.
+   getDerivedTypes(), getDerivedWildcards() and cacheDerivedType() to get/put.
 */
 
 public class AnnotatableTypeSystem extends TypeSystem {
@@ -189,26 +189,20 @@ public class AnnotatableTypeSystem extends TypeSystem {
 			throw new IllegalStateException();
 
 		long objectBoundNullTagBits = 0;
-		if (boundKind == Wildcard.EXTENDS && bound != null && bound.id == TypeIds.T_JavaLangObject && otherBounds == null) {
+		if (isExtendsObject(bound, otherBounds, boundKind)) {
 			objectBoundNullTagBits = bound.tagBits & TagBits.AnnotationNullMASK;
 			boundKind = Wildcard.UNBOUND;
 			bound = null;
 		}
 
 		WildcardBinding nakedType = null;
-		boolean useDerivedTypesOfBound = bound instanceof TypeVariableBinding || (bound instanceof ParameterizedTypeBinding && !(bound instanceof RawTypeBinding)) ;
-		TypeBinding[] derivedTypes = getDerivedTypes(useDerivedTypesOfBound ? bound : genericType);
-		for (TypeBinding derivedType : derivedTypes) {
-			if (derivedType == null)
-				break;
-			if (!derivedType.isWildcard() || derivedType.actualType() != genericType || derivedType.rank() != rank) //$IDENTITY-COMPARISON$
+		TypeBinding keyType = getWildcardKeyType(genericType, bound);
+		for (WildcardBinding derivedWildcard : getDerivedWildcards(keyType)) {
+			if (!derivedWildcard.isMadeOf(genericType, rank, bound, otherBounds, boundKind))
 				continue;
-			if (derivedType.boundKind() != boundKind || derivedType.bound() != bound || !Util.effectivelyEqual(derivedType.additionalBounds(), otherBounds)) //$IDENTITY-COMPARISON$
-				continue;
-			WildcardBinding derivedWildcard = (WildcardBinding) derivedType;
-			if (Util.effectivelyEqual(derivedType.getTypeAnnotations(), annotations) && derivedWildcard.hasNullTagBits(objectBoundNullTagBits))
+			if (Util.effectivelyEqual(derivedWildcard.getTypeAnnotations(), annotations) && derivedWildcard.hasNullTagBits(objectBoundNullTagBits))
 				return derivedWildcard;
-			if (!derivedType.hasTypeAnnotations())
+			if (!derivedWildcard.hasTypeAnnotations())
 				nakedType = derivedWildcard;
 		}
 
@@ -222,7 +216,7 @@ public class AnnotatableTypeSystem extends TypeSystem {
 		wildcard.id = nakedType.id;
 		wildcard.nullTagBitsFromErasedObjectBound = objectBoundNullTagBits;
 		wildcard.setTypeAnnotations(annotations, this.isAnnotationBasedNullAnalysisEnabled);
-		return (WildcardBinding) cacheDerivedType(useDerivedTypesOfBound ? bound : genericType, nakedType, wildcard);
+		return (WildcardBinding) cacheDerivedType(keyType, nakedType, wildcard);
 	}
 
 	@Override
