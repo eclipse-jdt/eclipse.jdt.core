@@ -64,6 +64,7 @@ public class RunFormatterTests extends junit.framework.TestCase {
 			allClasses.add(FormatterRegressionTests.class);
 			allClasses.add(FormatterBugsTests.class);
 			allClasses.add(FormatterRegionTests.class);
+			allClasses.add(StandaloneFormatterTest.class);
 		}
 		allClasses.add(CommentsTestSuite.class);
 		allClasses.add(FormatterJSR335Tests.class);

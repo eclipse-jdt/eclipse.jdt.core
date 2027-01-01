@@ -2026,4 +2026,32 @@ public class StandAloneASTParserTest extends AbstractRegressionTest {
             }
         }
 	}
+
+	public void testOptInStandaloneParser() {
+		ASTParser parser = ASTParser.newStandaloneParser(AST_JLS_LATEST);
+		parser.setSource("class A { int len(String text) { return text.length(); } }".toCharArray());
+		parser.setUnitName("A.java");
+		parser.setEnvironment(null, null, null, true);
+		parser.setResolveBindings(true);
+		parser.setCompilerOptions(null);
+		CompilationUnit unit = (CompilationUnit) parser.createAST(null);
+		TypeDeclaration type = (TypeDeclaration) unit.types().get(0);
+		IMethodBinding binding = type.getMethods()[0].resolveBinding();
+		assertNotNull("Missing binding", binding);
+		assertEquals("java.lang.String", binding.getParameterTypes()[0].getQualifiedName());
+
+		// Parser reuse must retain standalone mode and reset the parse settings.
+		parser.setSource("class B {}".toCharArray());
+		unit = (CompilationUnit) parser.createAST(null);
+		type = (TypeDeclaration) unit.types().get(0);
+		assertEquals("B", type.getName().getIdentifier());
+		assertNull("Bindings should not be resolved after reset", type.resolveBinding());
+
+		try {
+			parser.setProject(null);
+			fail("Standalone mode must reject Java model configuration");
+		} catch (IllegalStateException expected) {
+			// expected
+		}
+	}
 }

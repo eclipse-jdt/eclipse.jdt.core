@@ -96,6 +96,7 @@ public class DefaultCodeFormatter extends CodeFormatter {
 
 	private Object oldCommentFormatOption;
 	private String sourceLevel;
+	private boolean standalone;
 	public boolean previewEnabled;
 
 	private String sourceString;
@@ -123,6 +124,7 @@ public class DefaultCodeFormatter extends CodeFormatter {
 	}
 
 	private void initOptions(DefaultCodeFormatterOptions defaultCodeFormatterOptions, Map<String, String> options) {
+		this.standalone = options != null && DefaultCodeFormatterConstants.TRUE.equals(options.get(DefaultCodeFormatterConstants.FORMATTER_STANDALONE));
 		if (options != null) {
 			this.originalOptions = new DefaultCodeFormatterOptions(options);
 			this.workingOptions = new DefaultCodeFormatterOptions(options);
@@ -253,7 +255,7 @@ public class DefaultCodeFormatter extends CodeFormatter {
 			return result;
 
 		CommentsPreparator commentsPreparator = new CommentsPreparator(this.tokenManager, this.workingOptions,
-				this.sourceLevel);
+				this.sourceLevel, this.standalone);
 		CommentWrapExecutor commentWrapper = new CommentWrapExecutor(this.tokenManager, this.workingOptions);
 		switch (kind) {
 			case K_JAVA_DOC:
@@ -335,16 +337,19 @@ public class DefaultCodeFormatter extends CodeFormatter {
 	}
 
 	private ASTParser createParser(int kind) {
-		ASTParser parser = ASTParser.newParser(AST.JLS23);
+		ASTParser parser = this.standalone ? ASTParser.newStandaloneParser(AST.JLS23) : ASTParser.newParser(AST.JLS23);
 
-		if (kind == K_MODULE_INFO) {
+		if (kind == K_MODULE_INFO && !this.standalone) {
 			parser.setSource(createDummyModuleInfoCompilationUnit());
 		} else {
 			parser.setSource(this.sourceArray);
+			if (kind == K_MODULE_INFO) {
+				parser.setUnitName(TypeConstants.MODULE_INFO_FILE_NAME_STRING);
+			}
 		}
 		parser.setKind(FORMAT_TO_PARSER_KIND.get(kind));
 
-		Map<String, String> parserOptions = JavaCore.getOptions();
+		Map<String, String> parserOptions = this.standalone ? new CompilerOptions().getMap() : JavaCore.getOptions();
 		parserOptions.put(CompilerOptions.OPTION_Source, this.sourceLevel);
 		parserOptions.put(CompilerOptions.OPTION_DocCommentSupport, CompilerOptions.ENABLED);
 		parserOptions.put(CompilerOptions.OPTION_EnablePreviews, CompilerOptions.ENABLED); //TODO
@@ -432,7 +437,7 @@ public class DefaultCodeFormatter extends CodeFormatter {
 
 	private void prepareComments() {
 		CommentsPreparator commentsPreparator = new CommentsPreparator(this.tokenManager, this.workingOptions,
-				this.sourceLevel);
+				this.sourceLevel, this.standalone);
 		List<Comment> comments = ((CompilationUnit) this.astRoot.getRoot()).getCommentList();
 		for (Comment comment : comments) {
 			comment.accept(commentsPreparator);

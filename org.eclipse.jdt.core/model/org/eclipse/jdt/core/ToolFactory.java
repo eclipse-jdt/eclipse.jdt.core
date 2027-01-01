@@ -152,7 +152,8 @@ public class ToolFactory {
 	 * Creates an instance of a code formatter. A code formatter implementation can be contributed via the extension
 	 * point "org.eclipse.jdt.core.javaFormatter". The formatter id specified in the
 	 * "org.eclipse.jdt.core.javaFormatter" is instantiated. If unable to find a registered extension, the factory will
-	 * default to using the default code formatter.
+	 * default to using the default code formatter. If {@link DefaultCodeFormatterConstants#FORMATTER_STANDALONE}
+	 * is enabled, the built-in formatter is used without looking up formatter extensions.
 	 * <p>The given options should at least provide the source level ({@link JavaCore#COMPILER_SOURCE}),
 	 * the  compiler compliance level ({@link JavaCore#COMPILER_COMPLIANCE}) and the target platform
 	 * ({@link JavaCore#COMPILER_CODEGEN_TARGET_PLATFORM}).
@@ -181,6 +182,9 @@ public class ToolFactory {
 			// disable the option for not indenting comments starting on first column
 			currentOptions.put(DefaultCodeFormatterConstants.FORMATTER_NEVER_INDENT_BLOCK_COMMENTS_ON_FIRST_COLUMN, DefaultCodeFormatterConstants.FALSE);
 			currentOptions.put(DefaultCodeFormatterConstants.FORMATTER_NEVER_INDENT_LINE_COMMENTS_ON_FIRST_COLUMN, DefaultCodeFormatterConstants.FALSE);
+		}
+		if (DefaultCodeFormatterConstants.TRUE.equals(currentOptions.get(DefaultCodeFormatterConstants.FORMATTER_STANDALONE))) {
+			return new DefaultCodeFormatter(currentOptions);
 		}
 		String formatterId = (String) options.get(JavaCore.JAVA_FORMATTER);
 		if (formatterId != null) {
