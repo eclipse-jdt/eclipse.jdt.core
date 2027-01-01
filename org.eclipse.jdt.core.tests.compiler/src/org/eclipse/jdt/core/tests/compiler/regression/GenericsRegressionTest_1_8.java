@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2013, 2026 GK Software SE, and others.
+ * Copyright (c) 2013, 2027 GK Software SE, and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -11948,5 +11948,342 @@ public void testBug508834_comment0() {
 			Type mismatch: cannot convert from List<X.Foo<Object>> to List<X.Foo<Integer>>
 			----------
 			""");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5763
+	public void testGH5763() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				public class X {
+					interface CI<E> {}
+					static <E> CI<? extends E> one(CI<? extends E> a) { return null; }
+					static <E> void two(CI<? extends E> a, CI<? extends E> b) {}
+					static <E> E pick(CI<? extends E> a, CI<? extends E> b) { return null; }
+					void m(CI<Integer> i, CI<String> s) {
+						CI<? extends String> v = one(s);
+						two(i, v);
+						two(i, one(s));
+						two(one(s), i);
+						two(one(i), one(s));
+						Comparable<?> c = pick(i, one(s));
+					}
+				}
+				"""
+			});
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5763
+	// the type inferred for E must be the common superclass, not Object, and incompatible calls are still rejected
+	public void testGH5763_inferredType() {
+		runNegativeTest(
+			new String[] {
+				"X.java",
+				"""
+				public class X {
+					interface CI<E> {}
+					static class A {}
+					static class B extends A {}
+					static class C extends A {}
+					static <E> CI<? extends E> one(CI<? extends E> a) { return null; }
+					static <E> E pick(CI<? extends E> a, CI<? extends E> b) { return null; }
+					static <E> void same(CI<E> a, CI<? extends E> b) {}
+					static <E> void sup(CI<? super E> a, CI<? extends E> b) {}
+					void m(CI<B> i, CI<C> s) {
+						pick(i, one(s)).foo();
+						same(i, one(s));
+						sup(i, one(s));
+					}
+				}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in X.java (at line 11)
+				pick(i, one(s)).foo();
+				                ^^^
+			The method foo() is undefined for the type X.A
+			----------
+			2. ERROR in X.java (at line 12)
+				same(i, one(s));
+				^^^^
+			The method same(X.CI<E>, X.CI<? extends E>) in the type X is not applicable for the arguments (X.CI<X.B>, X.CI<capture#2-of ? extends X.C>)
+			----------
+			3. ERROR in X.java (at line 13)
+				sup(i, one(s));
+				^^^
+			The method sup(X.CI<? super E>, X.CI<? extends E>) in the type X is not applicable for the arguments (X.CI<X.B>, X.CI<capture#3-of ? extends X.C>)
+			----------
+			""");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5763
+	// nested variable inferred as Object
+	public void testGH5763_object() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.Collections;
+				import java.util.List;
+
+				public class X {
+					interface C<T> {}
+					static <T> List<? extends T> view(List<? extends T> l) { return l; }
+					static <E> C<E> id(C<E> c) { return c; }
+					static <E> C<? extends E> ext(C<? extends E> c) { return c; }
+					void p(List<Object> l, C<Object> o) {
+						Object e = Collections.enumeration(view(l)).nextElement();
+						Collections.synchronizedList(view(l)).get(0).hashCode();
+						Collections.list(Collections.enumeration(view(l))).get(0).hashCode();
+						C<? super Integer> r = id(ext(o));
+					}
+				}
+				"""
+			});
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5763
+	// generic method returning a wildcard type in a lambda body, receiver with a lower bounded wildcard
+	public void testGH5763_flatMap() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.Optional;
+				import java.util.stream.Stream;
+
+				public class X {
+					static <T> Optional<? extends T> opt(T t) { return Optional.ofNullable(t); }
+					static <T> Stream<? extends T> str(T t) { return Stream.of(t); }
+					void p(Optional<? super Integer> o, Stream<? super Integer> s) {
+						o.flatMap(x -> opt(x));
+						s.flatMap(x -> str(x));
+					}
+				}
+				"""
+			});
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5763
+	// E of first must not become Integer, the call would fail with a ClassCastException
+	public void testGH5763_noUnsoundSolution() {
+		runNegativeTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.List;
+
+				public class X {
+					static <E> List<? extends List<? extends E>> wrap(List<? extends E> a) { return null; }
+					static <E> List<? extends E> view(List<? extends E> a) { return a; }
+					static <E> E first(List<? extends E> a, List<? extends E> b) { return a.get(0); }
+					void p(List<Integer> l) {
+						first(wrap(l), view(l)).intValue();
+					}
+				}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in X.java (at line 8)
+				first(wrap(l), view(l)).intValue();
+				                        ^^^^^^^^
+			The method intValue() is undefined for the type Object
+			----------
+			""");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5763
+	// lambda bodies returning a wildcard type must not be affected
+	public void testGH5763_lambda() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.List;
+				import java.util.function.Function;
+
+				public class X {
+					static <E> List<? extends List<? extends E>> wrap(List<? extends E> a) { return null; }
+					static <E> List<? extends E> view(List<? extends E> a) { return a; }
+					static <E> List<? extends E> one(E e) { return null; }
+					static <T, U> List<U> mapAll(List<T> o, Function<? super T, ? extends List<? extends U>> f) { return null; }
+					void p(List<String> s) {
+						List<?> r = mapAll(wrap(view(s)), x -> view(one(x)));
+					}
+				}
+				"""
+			});
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5763
+	// the captured element type of wrap(l) must not become a Number
+	public void testGH5763_noUnsoundSolutionWithTargetType() {
+		runNegativeTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.List;
+
+				public class X {
+					static <E> List<? extends List<? extends E>> wrap(List<? extends E> a) { return null; }
+					static <E> List<? extends E> view(List<? extends E> a) { return a; }
+					static <E> E first(List<? extends E> a, List<? extends E> b) { return a.get(0); }
+					void p(List<Integer> l) {
+						Object o = first(view(wrap(l)), wrap(l));
+						Number n = first(view(wrap(l)), wrap(l));
+					}
+				}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in X.java (at line 9)
+				Number n = first(view(wrap(l)), wrap(l));
+				           ^^^^^
+			The method first(List<? extends E>, List<? extends E>) in the type X is not applicable for the arguments (List<capture#23-of ? extends E>, List<capture#18-of ? extends List<? extends Integer>>)
+			----------
+			""");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5763
+	// the generic method is not applicable, in particular it must not replace the applicable one
+	public void testGH5763_overload() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.ArrayList;
+				import java.util.List;
+
+				public class X {
+					static <E> List<? super E> lsup(List<? super E> a) { return a; }
+					static <E> List<? extends E> one(E e) { return null; }
+					static <E> void m(List<? super E> a, List<? extends E> b) { System.out.print("generic"); }
+					static void m(Object a, Object b) { System.out.print("Object"); }
+					public static void main(String[] args) {
+						List<String> s = new ArrayList<>();
+						m(one(s), lsup(s));
+					}
+				}
+				"""
+			},
+			"Object");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5763
+	// a captured '? super' type must not be below a captured '? extends' type
+	public void testGH5763_noUnsoundSolutionWithSuperWildcard() {
+		runNegativeTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.List;
+
+				public class X {
+					static <E> List<? super E> lsup(List<? super E> a) { return a; }
+					static <E> List<? extends E> one(E e) { return null; }
+					static <E> void two(List<? super E> a, List<? extends E> b) {}
+					void p(List<String> s) {
+						two(one(s), lsup(s));
+					}
+				}
+				"""
+			},
+			"""
+			----------
+			1. ERROR in X.java (at line 8)
+				two(one(s), lsup(s));
+				^^^
+			The method two(List<? super E>, List<? extends E>) in the type X is not applicable for the arguments (List<capture#2-of ? extends List<String>>, List<capture#3-of ? super String>)
+			----------
+			""");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5763
+	// several levels of nesting
+	public void testGH5763_nested() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				public class X {
+					interface CI<E> {}
+					static <E> CI<? extends E> both(CI<? extends E> a, CI<? extends E> b) { return null; }
+					static <E> CI<? extends E> one(CI<? extends E> a) { return null; }
+					static <E> E get(CI<? extends E> a) { return null; }
+					void m(CI<Integer> i, CI<String> s) {
+						CI<?> r = both(i, both(s, i));
+						both(one(one(s)), both(i, one(both(s, i))));
+						Comparable<?> c = get(both(i, one(s)));
+					}
+				}
+				"""
+			});
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5763
+	// constructors, varargs, and the code generated for them
+	public void testGH5763_otherInvocations() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.ArrayList;
+				import java.util.List;
+				import java.util.function.Function;
+
+				public class X<T> {
+					final List<Object> all = new ArrayList<>();
+					X(List<? extends T> a, List<? extends T> b) { this.all.addAll(a); this.all.addAll(b); }
+					<E> X(String s, List<? extends E> a, List<? extends E> b) { this.all.addAll(a); this.all.addAll(b); }
+					X(List<Integer> i, String s) { this("", i, one(s)); }
+					static <E> List<? extends E> one(E e) { return List.of(e); }
+					@SafeVarargs static <E> List<E> all(List<? extends E>... ls) {
+						List<E> r = new ArrayList<>();
+						for (List<? extends E> l : ls) r.addAll(l);
+						return r;
+					}
+					static <E, R> R apply(List<? extends E> a, List<? extends E> b, Function<? super E, ? extends R> f) {
+						return f.apply(b.get(0));
+					}
+					public static void main(String[] args) {
+						List<Integer> i = List.of(1);
+						System.out.print(new X<>(i, one("a")).all);
+						System.out.print(new X<Object>("", i, one("b")).all);
+						System.out.print(new X<Object>(i, "c").all);
+						System.out.print(all(i, one("d"), one(2.5)));
+						int n = apply(i, one(3.5), x -> x.intValue());
+						System.out.print(n);
+					}
+				}
+				"""
+			},
+			"[1, a][1, b][1, c][1, d, 2.5]3");
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/issues/5763
+	// of two methods which are applicable only with the nested type captured, select the more specific one
+	public void testGH5763_mostSpecific() {
+		runConformTest(
+			new String[] {
+				"X.java",
+				"""
+				import java.util.Collection;
+				import java.util.List;
+
+				public class X {
+					static <E> List<? extends E> one(E e) { return List.of(e); }
+					static <E> void m(Collection<? extends E> a, Collection<? extends E> b) { System.out.print("Collection"); }
+					static <E> void m(List<? extends E> a, List<? extends E> b) { System.out.print("List"); }
+					public static void main(String[] args) {
+						m(List.of(1), one("a"));
+					}
+				}
+				"""
+			},
+			"List");
 	}
 }

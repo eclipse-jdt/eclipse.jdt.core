@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2025 IBM Corporation and others.
+ * Copyright (c) 2000, 2027 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -75,6 +75,7 @@ public class CompilationUnitScope extends Scope {
 	private boolean skipCachingImports;
 
 	private ArrayList<Invocation> inferredInvocations;
+	private StandaloneInvocations standaloneInvocations;
 	/** Cache of interned inference variables. Access only via {@link InferenceVariable#get(TypeBinding, int, InvocationSite, Scope, ReferenceBinding, boolean)}. */
 	Map<InferenceVariable.InferenceVarKey, InferenceVariable> uniqueInferenceVariables = new HashMap<>();
 
@@ -1197,7 +1198,13 @@ public void registerInferredInvocation(Invocation invocation) {
 		this.inferredInvocations = new ArrayList<>();
 	this.inferredInvocations.add(invocation);
 }
+StandaloneInvocations standaloneInvocations() {
+	if (this.standaloneInvocations == null)
+		this.standaloneInvocations = new StandaloneInvocations();
+	return this.standaloneInvocations;
+}
 public void cleanUpInferenceContexts() {
+	this.standaloneInvocations = null;
 	if (this.inferredInvocations == null)
 		return;
 	for (Invocation invocation : this.inferredInvocations)

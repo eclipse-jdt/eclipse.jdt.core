@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2026 IBM Corporation and others.
+ * Copyright (c) 2000, 2027 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -2525,6 +2525,12 @@ public abstract class Scope {
 	}
 
 	public MethodBinding getConstructor(ReferenceBinding receiverType, TypeBinding[] argumentTypes, InvocationSite invocationSite) {
+		return compilationUnitScope().standaloneInvocations().lookup(invocationSite,
+				() -> getConstructor1(receiverType, argumentTypes, invocationSite));
+	}
+
+	private MethodBinding getConstructor1(ReferenceBinding receiverType, TypeBinding[] argumentTypes,
+			InvocationSite invocationSite) {
 		MethodBinding method = getConstructor0(receiverType, argumentTypes, invocationSite);
 		if (method != null && method.isValidBinding() && method.isVarargs()) {
 			TypeBinding elementType = method.parameters[method.parameters.length - 1].leafComponentType();
@@ -2683,6 +2689,12 @@ public abstract class Scope {
 	 *	If no visible method is discovered, an error binding is answered.
 	 */
 	public MethodBinding getImplicitMethod(char[] selector, TypeBinding[] argumentTypes, InvocationSite invocationSite) {
+		return compilationUnitScope().standaloneInvocations().lookup(invocationSite,
+				() -> getImplicitMethod0(selector, argumentTypes, invocationSite));
+	}
+
+	private MethodBinding getImplicitMethod0(char[] selector, TypeBinding[] argumentTypes,
+			InvocationSite invocationSite) {
 
 		boolean insideStaticContext = false;
 		boolean insideConstructorCall = false;
@@ -3185,6 +3197,12 @@ public abstract class Scope {
 	}
 
 	public MethodBinding getMethod(TypeBinding receiverType, char[] selector, TypeBinding[] argumentTypes, InvocationSite invocationSite) {
+		return compilationUnitScope().standaloneInvocations().lookup(invocationSite,
+				() -> getMethod0(receiverType, selector, argumentTypes, invocationSite));
+	}
+
+	private MethodBinding getMethod0(TypeBinding receiverType, char[] selector, TypeBinding[] argumentTypes,
+			InvocationSite invocationSite) {
 		CompilationUnitScope unitScope = compilationUnitScope();
 		LookupEnvironment env = unitScope.environment;
 		try {
@@ -5222,6 +5240,12 @@ public abstract class Scope {
 	   could be found. This method is modeled after Scope.getConstructor and Scope.getMethod.
 	 */
 	public MethodBinding getStaticFactory (ParameterizedTypeBinding allocationType, ReferenceBinding originalEnclosingType, TypeBinding[] argumentTypes, final InvocationSite allocationSite) {
+		return compilationUnitScope().standaloneInvocations().lookup(allocationSite,
+				() -> getStaticFactory0(allocationType, originalEnclosingType, argumentTypes, allocationSite));
+	}
+
+	private MethodBinding getStaticFactory0(ParameterizedTypeBinding allocationType,
+			ReferenceBinding originalEnclosingType, TypeBinding[] argumentTypes, final InvocationSite allocationSite) {
 
 		// allocationType is the diamond type. originalEnclosingType is the real enclosing type ==> may be parameterized, parameterized with own type variables, raw, just plain type or null.
 		int classTypeVariablesArity = 0;

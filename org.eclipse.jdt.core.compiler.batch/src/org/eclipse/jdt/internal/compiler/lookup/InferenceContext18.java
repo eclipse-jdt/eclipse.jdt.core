@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2013, 2026 GK Software AG, and others.
+ * Copyright (c) 2013, 2027 GK Software AG, and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -162,6 +162,8 @@ public class InferenceContext18 {
 	// the following two flags control to what degree we continue with incomplete information:
 	private boolean isInexactVarargsInference = false;
 	boolean prematureOverloadResolution = false;
+	/** Not in JLS: would {@link StandaloneInvocations} treat any nested invocation differently? */
+	boolean hasStandaloneCandidate = false;
 	// during reduction we ignore missing types but record that fact here:
 	TypeBinding missingType;
 

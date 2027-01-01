@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2013, 2025 GK Software AG.
+ * Copyright (c) 2013, 2027 GK Software AG.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -142,6 +142,27 @@ class ConstraintExpressionFormula extends ConstraintFormula {
 							// Skip the inner inference result for now until the varargs method
 							// is inferred a second time by a proper target type.
 							return TRUE;
+						}
+						boolean returnsWildcard =
+								InferenceContext18.parameterizedWithWildcard(method.returnType) != null;
+						Scope scope = inferenceContext.scope;
+						StandaloneInvocations standalone = scope.compilationUnitScope().standaloneInvocations();
+						if (standalone.isActive()) {
+							MethodBinding innerMethod = standalone.inferMethod(
+									invocation, previousMethod, argumentTypes, scope);
+							if (returnsWildcard) {
+								innerCtx = null; // don't integrate the inner inference
+								TypeBinding innerType = standalone.capturedType(invocation, innerMethod, scope);
+								return ConstraintTypeFormula.create(innerType, this.right, COMPATIBLE, this.isSoft);
+							}
+							if (innerMethod instanceof ParameterizedGenericMethodBinding genericMethod) {
+								InferenceContext18 newContext = invocation.getInferenceContext(genericMethod);
+								if (newContext != null)
+									innerCtx = newContext;
+							}
+						} else if (returnsWildcard || innerCtx.hasStandaloneCandidate) {
+							standalone.markApplicable();
+							inferenceContext.hasStandaloneCandidate = true;
 						}
 						if (innerCtx.stepCompleted >= InferenceContext18.APPLICABILITY_INFERRED) {
 							inferenceContext.integrateInnerInferenceB2(innerCtx);
