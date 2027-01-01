@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (c) 2000, 2015 IBM Corporation and others.
+ * Copyright (c) 2000, 2026 IBM Corporation and others.
  *
  * This program and the accompanying materials
  * are made available under the terms of the Eclipse Public License 2.0
@@ -37,7 +37,12 @@ public class JavaSearchDocument extends SearchDocument {
 		super(documentPath, participant);
 	}
 	public JavaSearchDocument(java.util.zip.ZipEntry zipEntry, IPath zipFilePath, byte[] contents, SearchParticipant participant) {
-		this(zipFilePath + IJavaSearchScope.JAR_FILE_ENTRY_SEPARATOR + zipEntry.getName(), contents, participant);
+		this(documentPath(zipFilePath, zipEntry.getName()), contents, participant);
+	}
+
+	/** Returns the path of the document of an entry of a zip file. */
+	public static String documentPath(IPath zipFilePath, String zipEntryName) {
+		return zipFilePath + IJavaSearchScope.JAR_FILE_ENTRY_SEPARATOR + zipEntryName;
 	}
 
 	public JavaSearchDocument(String documentPath, byte[] contents, SearchParticipant participant) {
