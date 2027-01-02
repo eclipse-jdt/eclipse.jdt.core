@@ -21,6 +21,7 @@ import org.eclipse.jdt.internal.compiler.flow.FlowInfo;
 import org.eclipse.jdt.internal.compiler.flow.InsideStatementWithFinallyBlockFlowContext;
 import org.eclipse.jdt.internal.compiler.lookup.BlockScope;
 import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
+import org.eclipse.jdt.internal.compiler.problem.AbortedSwitch;
 
 public class YieldStatement extends BranchStatement {
 
@@ -88,9 +89,11 @@ public FlowInfo analyseCode(BlockScope currentScope, FlowContext flowContext, Fl
 @Override
 public void generateCode(BlockScope currentScope, CodeStream codeStream) {
 
-	if ((this.bits & ASTNode.IsReachable) == 0)
-		if (this.switchExpression == null || this.switchExpression.yieldsValue()) // ECJ infrastructure expects a value in stack post any expression evaluation
+	if ((this.bits & ASTNode.IsReachable) == 0) {
+		if (this.switchExpression == null || this.switchExpression.yieldsValue())
 			return;
+		throw new AbortedSwitch(this.switchExpression);
+	}
 
 	if (this.switchExpression != null)
 		this.switchExpression.refillOperandStackIfNeeded(codeStream, this);

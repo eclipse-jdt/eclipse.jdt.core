@@ -513,7 +513,7 @@ private void internalGenerateCode(ClassScope classScope, ClassFile classFile) {
 		// generate statements
 		if (this.statements != null) {
 			for (Statement statement : this.statements) {
-				statement.generateCode(this.scope, codeStream);
+				statement.generateCodeIfReachable(this.scope, codeStream);
 				if (!this.compilationResult.hasErrors() && (codeStream.stackDepth != 0 || codeStream.operandStack.size() != 0)) {
 					this.scope.problemReporter().operandStackSizeInappropriate(this);
 				}
@@ -527,7 +527,7 @@ private void internalGenerateCode(ClassScope classScope, ClassFile classFile) {
 		if (this.ignoreFurtherInvestigation) {
 			throw new AbortMethod(this.scope.referenceCompilationUnit().compilationResult, null);
 		}
-		if (this.isCompactConstructor() && !codeStream.concludesAbruptly()) {
+		if (this.isCompactConstructor() && codeStream.reachable(true /* code generation over */)) {
 			for (RecordComponent rc : classScope.referenceContext.recordComponents) {
 				LocalVariableBinding parameter = this.scope.findVariable(rc.name);
 				FieldBinding field = classScope.referenceContext.binding.getField(rc.name, true).original();

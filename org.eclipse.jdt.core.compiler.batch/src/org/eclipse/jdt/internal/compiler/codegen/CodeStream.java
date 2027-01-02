@@ -6872,21 +6872,33 @@ private final void resizeByteArray() {
 	System.arraycopy(this.bCodeStream, 0, this.bCodeStream = new byte[requiredSize], 0, length);
 }
 
-public boolean concludesAbruptly() {
+/**
+ * Is the code stream at an abrupt completion point ?
+ * Yes, IF the last instruction completes abruptly && any labels we have at bci have no forward jumps && we are done with code generation
+ *      OR we are NOT done with code generation && the last instruction completes abruptly && we have no labels at all at bci
+ */
+public boolean reachable(boolean codeComplete) {
 	if (this.lastAbruptCompletion != this.position)
-		return false;
+		return true;
 
 	for (int i = 0; i < this.countLabels; i++) {
 		BranchLabel label = this.labels[i];
-		if (label.position == this.position && label.forwardReferenceCount() > 0)
-			return false;
+		if (label.delegate != null) continue; // ignore since already inlined
+		if (label.position == this.position) {
+			if (codeComplete) {
+				if (label.forwardReferenceCount() > 0) // backward branches are not possible
+					return true;
+			} else {
+				return true; // Found some label at bci. It is difficult to predict, especially the future!
+			}
+		}
 	}
-	return true;
+	return false;
 }
+
 public void conclude() {
-	if (concludesAbruptly())
-		return;
-	this.return_(); // don't fall off the land's end.
+	if (reachable(true /* done with code generation */))
+		this.return_(); // don't fall off the land's end.
 }
 
 public void return_() {

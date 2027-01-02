@@ -41,6 +41,9 @@ public class BranchLabel extends Label {
 	 *  As such, it should not assume delegateship for other labels at the same bci. */
 	public static final int VOLATILE = 8;
 
+	/** A FORWARD_ONLY label is marked so, to indicate that no backward branches will ever be made to that label. */
+	public static final int FORWARD_ONLY = 16;
+
 	private OperandStack operandStack;
 
 
@@ -174,6 +177,10 @@ public boolean isAnchored() {
 	return (this.tagBits & ANCHORED) != 0;
 }
 
+public boolean isForwardOnlyBranch() {
+	return (this.tagBits & FORWARD_ONLY) != 0;
+}
+
 protected void trackStackDepth(boolean branch) {
 	/* Control can reach an instruction with a label in two ways: (1) via a branch using that label or (2) by falling through from the previous instruction.
 	   In both cases, we KNOW the stack depth at the instruction from which control flows to the instruction with the label.
@@ -286,6 +293,8 @@ public boolean isStandardLabel(){
 */
 @Override
 public void place() { // Currently lacking wide support.
+	if (this.isForwardOnlyBranch() && this.forwardReferenceCount <= 0)
+		return; // the targeting edges are all redirected elsewhere (A -> `this` -> C optimized to A -> C)
 	if (this.position == Label.POS_NOT_SET) {
 		this.position = this.codeStream.position;
 		this.codeStream.addLabel(this);

@@ -406,7 +406,7 @@ public abstract class AbstractMethodDeclaration
 			codeStream.pushPatternAccessTrapScope(this.scope);
 			if (this.statements != null) {
 				for (Statement stmt : this.statements) {
-					stmt.generateCode(this.scope, codeStream);
+					stmt.generateCodeIfReachable(this.scope, codeStream);
 					if (!this.compilationResult.hasErrors() && (codeStream.stackDepth != 0 || codeStream.operandStack.size() != 0)) {
 						this.scope.problemReporter().operandStackSizeInappropriate(this);
 					}

@@ -99,7 +99,7 @@ public void generateCode(BlockScope currentScope, CodeStream codeStream) {
 	int pc = codeStream.position;
 	if (this.statements != null) {
 		for (Statement stmt : this.statements) {
-			stmt.generateCode(this.scope, codeStream);
+			stmt.generateCodeIfReachable(this.scope, codeStream);
 		}
 	} // for local variable debug attributes
 	if (this.scope != currentScope) { // was really associated with its own scope

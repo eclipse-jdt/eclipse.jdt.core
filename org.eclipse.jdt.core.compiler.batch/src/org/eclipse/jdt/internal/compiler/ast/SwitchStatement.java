@@ -59,6 +59,7 @@ import org.eclipse.jdt.internal.compiler.lookup.SourceTypeBinding;
 import org.eclipse.jdt.internal.compiler.lookup.SyntheticMethodBinding;
 import org.eclipse.jdt.internal.compiler.lookup.TypeBinding;
 import org.eclipse.jdt.internal.compiler.lookup.TypeIds;
+import org.eclipse.jdt.internal.compiler.problem.AbortedSwitch;
 import org.eclipse.jdt.internal.compiler.problem.ProblemSeverities;
 
 public class SwitchStatement extends Expression {
@@ -1467,16 +1468,25 @@ public class SwitchStatement extends Expression {
 
 		protected final void generateSwitchBlock (BlockScope currentScope, CodeStream codeStream) {
 			if (this.swich.statements != null) {
+				AbortedSwitch abortedSwitch = null;
 				for (Statement statement : this.swich.statements) {
+					abortedSwitch = null;
 					if (statement instanceof CaseStatement caseStatement) {
 						this.swich.scope.enclosingCase = caseStatement; // record entering in a switch case block
 						if (this.swich.preSwitchInitStateIndex != -1)
 							codeStream.removeNotDefinitelyAssignedVariables(currentScope, this.swich.preSwitchInitStateIndex);
+						caseStatement.targetLabel.place();
 					}
-					statement.generateCode(this.swich.scope, codeStream);
+					try {
+						statement.generateCodeIfReachable(this.swich.scope, codeStream);
+					} catch (AbortedSwitch s) {
+						abortedSwitch = s;
+					}
 					if (statement instanceof Block block && (block.bits & BlockShouldEndDead) != 0)
 						codeStream.goto_(this.swich.breakLabel);
 				}
+				if (abortedSwitch != null)
+					throw abortedSwitch;
 			}
 		}
 

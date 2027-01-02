@@ -4071,12 +4071,11 @@ public void test063() throws Exception {
 			"     5  invokespecial X$MyClass(X) [17]\n" +
 			"     8  astore_1 [myClass]\n" +
 			"     9  return\n" +
-			"    10  return\n" +
-			"    11  astore_3\n" +
-			"    12  aload_3\n" +
-			"    13  athrow\n" +
+			"    10  astore_3\n" +
+			"    11  aload_3\n" +
+			"    12  athrow\n" +
 			"      Exception Table:\n" +
-			"        [pc: 0, pc: 9] -> 11 when : any\n";
+			"        [pc: 0, pc: 9] -> 10 when : any";
 
 	File f = new File(OUTPUT_DIR + File.separator + "X.class");
 	byte[] classFileBytes = org.eclipse.jdt.internal.compiler.util.Util.getFileByteContent(f);

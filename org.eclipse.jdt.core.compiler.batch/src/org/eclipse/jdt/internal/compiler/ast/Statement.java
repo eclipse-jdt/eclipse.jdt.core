@@ -49,6 +49,7 @@ import org.eclipse.jdt.internal.compiler.codegen.CodeStream;
 import org.eclipse.jdt.internal.compiler.flow.FlowContext;
 import org.eclipse.jdt.internal.compiler.flow.FlowInfo;
 import org.eclipse.jdt.internal.compiler.lookup.*;
+import org.eclipse.jdt.internal.compiler.problem.AbortedSwitch;
 
 public abstract class Statement extends ASTNode {
 
@@ -467,6 +468,17 @@ public void generateArguments(MethodBinding binding, Expression[] arguments, Blo
 }
 
 public abstract void generateCode(BlockScope currentScope, CodeStream codeStream);
+
+public void generateCodeIfReachable(BlockScope currentScope, CodeStream codeStream) {
+	if (codeStream.reachable(false /* not done with code generation */)) {
+		try {
+			generateCode(currentScope, codeStream);
+		} catch (AbortedSwitch e) {
+			if (this.sourceStart > e.expression.sourceStart)
+				throw e;
+		}
+	}
+}
 
 public boolean isBoxingCompatible(TypeBinding expressionType, TypeBinding targetType, Expression expression, Scope scope) {
 	if (scope.isBoxingCompatibleWith(expressionType, targetType))

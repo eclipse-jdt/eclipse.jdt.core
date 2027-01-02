@@ -10257,4 +10257,248 @@ public class SwitchExpressionsYieldTest extends AbstractRegressionTest {
 				"",
 				customOptions);
 	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/pull/6048#issuecomment-8240164029
+	// Regression: VerifyError: Operand stack overflow since #5978 involving unreachable bytecodes
+	public void testIssue6008() {
+		if (this.complianceLevel < ClassFileConstants.JDK16)
+			return;
+		Map<String, String> customOptions = getCompilerOptions();
+		customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static int f() {
+							return switch (1) {
+							case 2 -> {
+								synchronized ("") {
+									if (true)
+										throw new RuntimeException();
+								}
+								yield 1;
+							}
+							default -> {
+								if (true)
+									throw new RuntimeException("ok");
+								yield 2;
+							}
+							};
+						}
+
+						public static void main(String[] args) {
+							try {
+								f();
+							} catch (RuntimeException e) {
+								System.out.println("Caught");
+							}
+						}
+					}
+					"""
+				},
+				"Caught",
+				customOptions);
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/pull/6048#issuecomment-8244190573
+	// Regression: VerifyError: Operand stack overflow since #5978 involving unreachable bytecodes
+	public void testPullRequest_6048_issuecomment_8244190573() {
+		if (this.complianceLevel < ClassFileConstants.JDK16)
+			return;
+		Map<String, String> customOptions = getCompilerOptions();
+		customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+					static String m(int i) {
+						String j = switch (i) {
+						default -> {
+							if (true) {
+								throw new RuntimeException();
+							}
+							yield "x";
+						}
+						};
+						return j;
+					}
+
+					public static void main(String[] args) {
+						try {
+							m(0);
+						} catch (RuntimeException e) {
+							System.out.println("thrown");
+						}
+					}
+				}
+					"""
+				},
+				"thrown",
+				customOptions);
+	}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/pull/6048#issuecomment-8244190573
+	// Regression: VerifyError: Operand stack overflow since #5978 involving unreachable bytecodes
+	public void testPullRequest_6048_issuecomment_8244190573_2() {
+		if (this.complianceLevel < ClassFileConstants.JDK16)
+			return;
+		Map<String, String> customOptions = getCompilerOptions();
+		customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+					static String m(int i) {
+						String j = switch (i) {
+						case 0 -> "42";
+						default -> {
+							if (true) {
+								throw new RuntimeException();
+							}
+							yield "x";
+						}
+						};
+						return j;
+					}
+
+					public static void main(String[] args) {
+						try {
+							System.out.println(m(0));
+							System.out.println(m(1));
+						} catch (RuntimeException e) {
+							System.out.println("thrown");
+						}
+					}
+				}
+				"""
+			},
+			"42\n" +
+			"thrown",
+			customOptions);
+}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/pull/6048#issuecomment-8244190573
+	// Regression: VerifyError: Operand stack overflow since #5978 involving unreachable bytecodes
+	public void testPullRequest_6048_issuecomment_8244190573_3() {
+		if (this.complianceLevel < ClassFileConstants.JDK16)
+			return;
+		Map<String, String> customOptions = getCompilerOptions();
+		customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+					static String m(int i) {
+						String j = switch (i) {
+						default -> {
+							if (true) {
+								throw new RuntimeException();
+							}
+							yield "x";
+						}
+						case 0 -> "42";
+						};
+						return j;
+					}
+
+					public static void main(String[] args) {
+						try {
+							System.out.println(m(0));
+							System.out.println(m(1));
+						} catch (RuntimeException e) {
+							System.out.println("thrown");
+						}
+					}
+				}
+				"""
+			},
+			"42\n" +
+			"thrown",
+			customOptions);
+}
+
+	// https://github.com/eclipse-jdt/eclipse.jdt.core/pull/6048#issuecomment-8244190573
+	// Regression: VerifyError: Operand stack overflow since #5978 involving unreachable bytecodes
+	public void testPullRequest_6048_issuecomment_8244190573_4() {
+		if (this.complianceLevel < ClassFileConstants.JDK16)
+			return;
+		Map<String, String> customOptions = getCompilerOptions();
+		customOptions.put(CompilerOptions.OPTION_PreserveUnusedLocal, CompilerOptions.OPTIMIZE_OUT);
+		runConformTest(
+				new String[] {
+					"X.java",
+					"""
+					public class X {
+						static String m(int i) {
+							String j = switch (i) {
+
+							default -> {
+								if (true) {
+									throw new RuntimeException("xxxx");
+								}
+								yield "x";
+							}
+							case 0 -> {
+								if (true) {
+									throw new RuntimeException("0000");
+								}
+								yield "x";
+							}
+							case 3 -> {
+								yield "3333";
+							}
+							case 1 -> {
+								if (true) {
+									throw new RuntimeException("1111");
+								}
+								yield "x";
+							}
+							case 2 -> {
+								yield "2222";
+							}
+							};
+							return j;
+						}
+
+						public static void main(String[] args) {
+							try {
+								System.out.println(m(0));
+							} catch (RuntimeException e) {
+								System.out.println(e.getMessage());
+							}
+							try {
+								System.out.println(m(1));
+							} catch (RuntimeException e) {
+								System.out.println(e.getMessage());
+							}
+							try {
+								System.out.println(m(42));
+							} catch (RuntimeException e) {
+								System.out.println(e.getMessage());
+							}
+							try {
+								System.out.println(m(2));
+							} catch (RuntimeException e) {
+								System.out.println(e.getMessage());
+							}
+							try {
+								System.out.println(m(3));
+							} catch (RuntimeException e) {
+								System.out.println(e.getMessage());
+							}
+						}
+					}
+				"""
+			},
+			"0000\n" +
+			"1111\n" +
+			"xxxx\n" +
+			"2222\n" +
+			"3333",
+			customOptions);
+}
 }
