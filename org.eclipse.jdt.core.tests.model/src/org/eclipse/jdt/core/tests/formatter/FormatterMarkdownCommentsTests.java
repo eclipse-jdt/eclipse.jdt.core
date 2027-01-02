@@ -1112,4 +1112,28 @@ public class FormatterMarkdownCommentsTests extends FormatterCommentsTests {
 		formatSource(source, expected);
 	}
 
+	public void testIssue6058() throws Exception {
+		setComplianceLevel(CompilerOptions.VERSION_23);
+		String source = """
+				public class Test {
+					/// a
+					/// <p>a</p>
+					public void a() {}
+				}
+				""";
+
+		String expected = """
+				public class Test {
+					/// a
+					/// <p>
+					/// a
+					/// </p>
+					///\s
+					public void a() {
+					}
+				}
+				""";
+		formatSource(source, expected);
+	}
+
 }
