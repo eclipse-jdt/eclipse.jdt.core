@@ -2394,14 +2394,14 @@ public class JavaModelManager implements ISaveParticipant, IContentTypeChangeLis
 				return value == null ? null : value.trim();
 			case DEPRECATED_OPTION:
 				// Return the deprecated option value if it was already set
-				String oldValue = projectPreferences.get(optionName, null);
+				String oldValue = projectPreferences == null ? null : projectPreferences.get(optionName, null);
 				if (oldValue != null) {
 					return oldValue.trim();
 				}
 				// Get the new compatible value
 				String[] compatibleOptions = this.deprecatedOptions.get(optionName);
 				String newDefault = inheritJavaCoreOptions ? JavaCore.getOption(compatibleOptions[0]) : null;
-				String newValue = projectPreferences.get(compatibleOptions[0], newDefault);
+				String newValue = projectPreferences == null ? newDefault : projectPreferences.get(compatibleOptions[0], newDefault);
 				return newValue == null ? null : newValue.trim();
 		}
 		return null;

@@ -1862,9 +1862,22 @@ public class JavaProject
 	 * Returns the project custom preference pool.
 	 * Project preferences may include custom encoding.
 	 * @return IEclipsePreferences or <code>null</code> if the project
-	 * 	does not have a java nature.
+	 * 	does not have a java nature or its preferences are being removed.
 	 */
 	public IEclipsePreferences getEclipsePreferences() {
+		try {
+			return findOrInitPreferences();
+		} catch (IllegalStateException e) {
+			// node removed concurrently, a second lookup creates a new one
+			try {
+				return findOrInitPreferences();
+			} catch (IllegalStateException e2) {
+				return null;
+			}
+		}
+	}
+
+	private IEclipsePreferences findOrInitPreferences() {
 		if (!JavaProject.hasJavaNature(this.project)) return null;
 		// Get cached preferences if exist
 		JavaModelManager.PerProjectInfo perProjectInfo = JavaModelManager.getJavaModelManager().getPerProjectInfo(this.project, true);
@@ -1876,7 +1889,6 @@ public class JavaProject
 		IScopeContext context = new ProjectScope(getProject());
 		final IEclipsePreferences eclipsePreferences = context.getNode(JavaCore.PLUGIN_ID);
 		updatePreferences(eclipsePreferences);
-		perProjectInfo.preferences = eclipsePreferences;
 
 		// Listen to new preferences node
 		final IEclipsePreferences eclipseParentPreferences = (IEclipsePreferences) eclipsePreferences.parent();
@@ -1951,6 +1963,7 @@ public class JavaProject
 			}
 		};
 		eclipsePreferences.addPreferenceChangeListener(this.preferencesChangeListener);
+		perProjectInfo.preferences = eclipsePreferences;
 		return eclipsePreferences;
 	}
 
@@ -2161,7 +2174,7 @@ public class JavaProject
 				// cache project options
 				perProjectInfo.options = projectOptions;
 			}
-		} catch (JavaModelException | BackingStoreException e) {
+		} catch (JavaModelException | BackingStoreException | IllegalStateException e) {
 			projectOptions = new Hashtable();
 		}
 
@@ -3476,6 +3489,7 @@ public class JavaProject
 	public void setOption(String optionName, String optionValue) {
 		// Store option value
 		IEclipsePreferences projectPreferences = getEclipsePreferences();
+		if (projectPreferences == null) return;
 		boolean modified = JavaModelManager.getJavaModelManager().storePreference(optionName, optionValue, projectPreferences, null);
 
 		// Write changes

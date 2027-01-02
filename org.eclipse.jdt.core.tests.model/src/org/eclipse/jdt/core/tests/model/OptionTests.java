@@ -22,12 +22,19 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import junit.framework.Test;
+import org.eclipse.core.resources.ProjectScope;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.Path;
+import org.eclipse.core.runtime.Platform;
 import org.eclipse.core.runtime.preferences.DefaultScope;
 import org.eclipse.core.runtime.preferences.IEclipsePreferences;
+import org.eclipse.core.runtime.preferences.IEclipsePreferences.INodeChangeListener;
+import org.eclipse.core.runtime.preferences.IEclipsePreferences.NodeChangeEvent;
 import org.eclipse.core.runtime.preferences.IEclipsePreferences.PreferenceChangeEvent;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.JavaCore;
@@ -37,6 +44,7 @@ import org.eclipse.jdt.internal.compiler.impl.CompilerOptions;
 import org.eclipse.jdt.internal.core.JavaModelManager;
 import org.eclipse.jdt.internal.core.JavaProject;
 import org.osgi.service.prefs.BackingStoreException;
+import org.osgi.service.prefs.Preferences;
 
 @SuppressWarnings({"rawtypes", "unchecked"})
 public class OptionTests extends ModifyingResourceTests {
@@ -1002,6 +1010,141 @@ public void testReleasePersistedInOptions() {
 		CompilerOptions options = new CompilerOptions(Map.of(CompilerOptions.OPTION_Release, value));
 		assertEquals("OPTION_Release=" + value + " ignored when building CompilerOptions", CompilerOptions.ENABLED.equals(value), options.release);
 		assertEquals("OPTION_Release=" + value + " incorectly returned in map", value, options.getMap().get(CompilerOptions.OPTION_Release));
+	}
+}
+
+/** The project node is removed before the node of JDT Core is looked up in it. */
+public void testPreferencesRemovedDuringLookup() throws Exception {
+	IEclipsePreferences scopeNode = getProjectScopeNode();
+	AtomicBoolean removed = new AtomicBoolean();
+	INodeChangeListener remover = new NodeListener() {
+		@Override
+		public void added(NodeChangeEvent event) {
+			if (removed.compareAndSet(false, true)) {
+				removeNode(event.getChild());
+			}
+		}
+	};
+	try {
+		JavaProject project = (JavaProject) createJavaProject("P", new String[] {}, "");
+		waitForAutoBuild();
+		waitUntilIndexesReady(); // the indexer reads the options, too
+		NodeListener.removeNode(scopeNode.node("P"));
+		scopeNode.addNodeChangeListener(remover);
+		IEclipsePreferences preferences = project.getEclipsePreferences();
+		assertTrue("node should have been removed", removed.get());
+		assertNotNull("preferences should be looked up again", preferences);
+		assertTrue("preferences should not be removed", preferences.nodeExists(""));
+		assertSame("preferences should be cached", preferences, project.getEclipsePreferences());
+	} finally {
+		scopeNode.removeNodeChangeListener(remover);
+		deleteProject("P");
+	}
+}
+
+/** The project node is already removed, but the node of JDT Core below it is not. */
+public void testPreferencesRemovedBeforeListening() throws Exception {
+	IEclipsePreferences scopeNode = getProjectScopeNode();
+	CountDownLatch projectNodeRemoved = new CountDownLatch(1);
+	CountDownLatch lookupDone = new CountDownLatch(1);
+	INodeChangeListener blocker = new NodeListener() {
+		@Override
+		public void removed(NodeChangeEvent event) {
+			projectNodeRemoved.countDown();
+			await(lookupDone);
+		}
+	};
+	Thread[] remover = new Thread[1];
+	try {
+		JavaProject project = (JavaProject) createJavaProject("P", new String[] {}, "");
+		waitForAutoBuild();
+		waitUntilIndexesReady(); // the indexer reads the options, too
+		project.close(); // forget the listener of the old project node
+		NodeListener.removeNode(scopeNode.node("P"));
+		IEclipsePreferences projectNode = (IEclipsePreferences) scopeNode.node("P");
+		scopeNode.addNodeChangeListener(blocker);
+		projectNode.addNodeChangeListener(new NodeListener() {
+			@Override
+			public void added(NodeChangeEvent event) {
+				if (!event.getChild().name().equals(JavaCore.PLUGIN_ID)) return;
+				remover[0] = new Thread(() -> removeNode(projectNode));
+				remover[0].start();
+				await(projectNodeRemoved);
+			}
+		});
+		IEclipsePreferences preferences = project.getEclipsePreferences();
+		assertNotNull("node should have been removed", remover[0]);
+		assertNotNull("preferences should be looked up again", preferences);
+		assertNotSame("preferences should belong to a new project node", projectNode, preferences.parent());
+		lookupDone.countDown();
+		remover[0].join();
+		assertTrue("preferences should not be removed", preferences.nodeExists(""));
+		assertSame("preferences should be cached", preferences, project.getEclipsePreferences());
+	} finally {
+		lookupDone.countDown();
+		scopeNode.removeNodeChangeListener(blocker);
+		deleteProject("P");
+	}
+}
+
+/**
+ * Options fall back to the workspace while the project preferences cannot be accessed.
+ * @deprecated As using deprecated constants
+ */
+public void testOptionsWhilePreferencesAreRemoved() throws Exception {
+	IEclipsePreferences scopeNode = getProjectScopeNode();
+	INodeChangeListener remover = new NodeListener() {
+		@Override
+		public void added(NodeChangeEvent event) {
+			removeNode(event.getChild());
+		}
+	};
+	try {
+		JavaProject project = (JavaProject) createJavaProject("P", new String[] {}, "");
+		waitForAutoBuild();
+		waitUntilIndexesReady(); // the indexer reads the options, too
+		NodeListener.removeNode(scopeNode.node("P"));
+		scopeNode.addNodeChangeListener(remover);
+		assertNull(project.getEclipsePreferences());
+		String option = JavaCore.COMPILER_PB_DEPRECATION_IN_DEPRECATED_CODE;
+		assertEquals(JavaCore.getOption(option), project.getOption(option, true));
+		assertNull(project.getOption(option, false));
+		String deprecatedOption = DefaultCodeFormatterConstants.FORMATTER_INSERT_NEW_LINE_AFTER_ANNOTATION_ON_MEMBER;
+		assertNull(project.getOption(deprecatedOption, false));
+		assertEquals(JavaCore.getOption(option), project.getOptions(true).get(option));
+		project.setOption(option, JavaCore.ENABLED);
+	} finally {
+		scopeNode.removeNodeChangeListener(remover);
+		deleteProject("P");
+	}
+}
+
+private static IEclipsePreferences getProjectScopeNode() {
+	return (IEclipsePreferences) Platform.getPreferencesService().getRootNode().node(ProjectScope.SCOPE);
+}
+
+private static abstract class NodeListener implements INodeChangeListener {
+	@Override
+	public void added(NodeChangeEvent event) {
+		// overridden where needed
+	}
+	@Override
+	public void removed(NodeChangeEvent event) {
+		// overridden where needed
+	}
+	static void removeNode(Preferences node) {
+		try {
+			node.removeNode();
+		} catch (BackingStoreException e) {
+			throw new IllegalStateException(e);
+		}
+	}
+	static void await(CountDownLatch latch) {
+		try {
+			assertTrue("timeout", latch.await(30, TimeUnit.SECONDS));
+		} catch (InterruptedException e) {
+			throw new IllegalStateException(e);
+		}
 	}
 }
 }
