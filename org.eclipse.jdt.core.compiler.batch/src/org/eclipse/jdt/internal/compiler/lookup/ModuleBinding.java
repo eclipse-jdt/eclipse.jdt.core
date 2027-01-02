@@ -146,6 +146,8 @@ public class ModuleBinding extends Binding implements IUpdatableModule {
 	public LookupEnvironment environment;
 	public int defaultNullness = NO_NULL_DEFAULT;
 	ModuleBinding[] requiredModules = null;
+	/** Dependency checks to re-run once {@link #requires} are known; non-null only while they are being initialized. */
+	List<Runnable> deferredDependencyChecks = null;
 	boolean isAuto = false;
 	private final boolean[] isComplete = new boolean[UpdateKind.values().length];
 	private Set<ModuleBinding> transitiveRequires;
@@ -440,6 +442,26 @@ public class ModuleBinding extends Binding implements IUpdatableModule {
 					mod.collectAllDependencies(set);
 				},
 				HashSet::addAll);
+	}
+	/** Answer whether the requires of this module are still being initialized (and hence may be incomplete). */
+	public boolean isInitializingRequires() {
+		return this.deferredDependencyChecks != null;
+	}
+	/** Re-run the given dependency check once the requires of this module (currently being initialized) are known. */
+	public void deferDependencyCheck(Runnable check) {
+		if (this.deferredDependencyChecks != null)
+			this.deferredDependencyChecks.add(check);
+		else
+			check.run(); // requires are already known
+	}
+	/** Discard the cached dependency closures of all known modules, e.g., after a requires edge has been removed. */
+	void resetDependencyCaches() {
+		for (ModuleBinding module : this.environment.root.knownModules.valueTable) {
+			if (module != null) {
+				module.requiredModules = null;
+				module.transitiveRequires = null;
+			}
+		}
 	}
 	// All direct and transitive dependencies of this module
 	public Supplier<Collection<ModuleBinding>> dependencyCollector() {
