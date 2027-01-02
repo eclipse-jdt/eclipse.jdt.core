@@ -1603,12 +1603,14 @@ public void testBug558494_001() throws Exception {
 			"}\n"
 		},
 	 "0");
-	String expectedOutput = "Record: #Record\n" +
-			"Components:\n" +
-			"  \n" +
-			"// Component descriptor #6 I\n" +
-			"int heyPinkCity;\n";
-	verifyClassFile(expectedOutput, "Point.class", ClassFileBytesDisassembler.SYSTEM);
+	String expectedOutput =
+		"Record: #Record\n" +
+		"Components:\n" +
+		"  \n" +
+		"// Component descriptor I\n" +
+		"int heyPinkCity;\n";
+	verifyClassFile(expectedOutput, "Point.class",
+			ClassFileBytesDisassembler.SYSTEM | ClassFileBytesDisassembler.WITHOUT_CONSTANT_POOL_INDEXES);
 }
 public void testBug558494_002() throws Exception {
 	runConformTest(

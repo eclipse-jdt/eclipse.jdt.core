@@ -52,6 +52,12 @@ public abstract class ClassFileBytesDisassembler {
 	public final static int WORKING_COPY = 16;
 
 	/**
+	 * This mode omits numeric constant pool indexes from disassembly.
+	 * @since 3.49
+	 */
+	public final static int WITHOUT_CONSTANT_POOL_INDEXES = 32;
+
+	/**
 	 * Answers back the disassembled string of the classfile bytes using the default
 	 * mode.
 	 * This is an output quite similar to the javap tool, using DEFAULT mode.

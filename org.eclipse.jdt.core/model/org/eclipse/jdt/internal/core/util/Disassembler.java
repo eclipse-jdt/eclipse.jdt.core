@@ -251,8 +251,11 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		writeNewLine(buffer, lineSeparator, tabNumber + 1);
 		final int typeIndex = annotation.getTypeIndex();
 		final char[] typeName = CharOperation.replaceOnCopy(annotation.getTypeName(), '/', '.');
+		final String format = checkMode(mode, WITHOUT_CONSTANT_POOL_INDEXES)
+				? Messages.disassembler_annotationentrystart_withoutindex
+				: Messages.disassembler_annotationentrystart;
 		buffer.append(
-			Messages.bind(Messages.disassembler_annotationentrystart, new String[] {
+			Messages.bind(format, new String[] {
 				Integer.toString(typeIndex),
 				new String(returnClassName(Signature.toCharArray(typeName), '.', mode))
 			}));
@@ -268,8 +271,11 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		writeNewLine(buffer, lineSeparator, tabNumber + 1);
 		final int typeIndex = extendedAnnotation.getTypeIndex();
 		final char[] typeName = CharOperation.replaceOnCopy(extendedAnnotation.getTypeName(), '/', '.');
+		final String format = checkMode(mode, WITHOUT_CONSTANT_POOL_INDEXES)
+				? Messages.disassembler_extendedannotationentrystart_withoutindex
+				: Messages.disassembler_extendedannotationentrystart;
 		buffer.append(
-			Messages.bind(Messages.disassembler_extendedannotationentrystart, new String[] {
+			Messages.bind(format, new String[] {
 				Integer.toString(typeIndex),
 				new String(returnClassName(Signature.toCharArray(typeName), '.', mode))
 			}));
@@ -460,8 +466,11 @@ public class Disassembler extends ClassFileBytesDisassembler {
 
 	private void disassemble(IAnnotationComponent annotationComponent, StringBuilder buffer, String lineSeparator, int tabNumber, int mode) {
 		writeNewLine(buffer, lineSeparator, tabNumber + 1);
+		final String format = checkMode(mode, WITHOUT_CONSTANT_POOL_INDEXES)
+				? Messages.disassembler_annotationcomponent_withoutindex
+				: Messages.disassembler_annotationcomponent;
 		buffer.append(
-			Messages.bind(Messages.disassembler_annotationcomponent,
+			Messages.bind(format,
 				new String[] {
 					Integer.toString(annotationComponent.getComponentNameIndex()),
 					new String(annotationComponent.getComponentName())
@@ -524,7 +533,10 @@ public class Disassembler extends ClassFileBytesDisassembler {
 				final char[] typeName = CharOperation.replaceOnCopy(annotationComponentValue.getEnumConstantTypeName(), '/', '.');
 				final int enumConstantNameIndex = annotationComponentValue.getEnumConstantNameIndex();
 				final char[] constantName = annotationComponentValue.getEnumConstantName();
-				buffer.append(Messages.bind(Messages.disassembler_annotationenumvalue,
+				final String enumFormat = checkMode(mode, WITHOUT_CONSTANT_POOL_INDEXES)
+						? Messages.disassembler_annotationenumvalue_withoutindex
+						: Messages.disassembler_annotationenumvalue;
+				buffer.append(Messages.bind(enumFormat,
 					new String[] {
 						Integer.toString(enumConstantTypeNameIndex),
 						Integer.toString(enumConstantNameIndex),
@@ -536,7 +548,10 @@ public class Disassembler extends ClassFileBytesDisassembler {
 				final int classIndex = annotationComponentValue.getClassInfoIndex();
 				constantPoolEntry = annotationComponentValue.getClassInfo();
 				final char[] className = CharOperation.replaceOnCopy(constantPoolEntry.getUtf8Value(), '/', '.');
-				buffer.append(Messages.bind(Messages.disassembler_annotationclassvalue,
+				final String classFormat = checkMode(mode, WITHOUT_CONSTANT_POOL_INDEXES)
+						? Messages.disassembler_annotationclassvalue_withoutindex
+						: Messages.disassembler_annotationclassvalue;
+				buffer.append(Messages.bind(classFormat,
 					new String[] {
 						Integer.toString(classIndex),
 						new String(returnClassName(Signature.toCharArray(className), '.', mode))
@@ -687,11 +702,15 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		final IClassFileAttribute methodParametersAttribute = Util.getAttribute(methodInfo, IAttributeNamesConstants.METHOD_PARAMETERS);
 		final IClassFileAttribute annotationDefaultAttribute = Util.getAttribute(methodInfo, IAttributeNamesConstants.ANNOTATION_DEFAULT);
 		if (checkMode(mode, SYSTEM | DETAILED)) {
-			buffer.append(Messages.bind(Messages.classfileformat_methoddescriptor,
-				new String[] {
-					Integer.toString(methodInfo.getDescriptorIndex()),
-					new String(methodDescriptor)
-				}));
+			if (checkMode(mode, WITHOUT_CONSTANT_POOL_INDEXES)) {
+				buffer.append(Messages.bind(Messages.classfileformat_methoddescriptor_withoutindex, new String(methodDescriptor)));
+			} else {
+				buffer.append(Messages.bind(Messages.classfileformat_methoddescriptor,
+					new String[] {
+						Integer.toString(methodInfo.getDescriptorIndex()),
+						new String(methodDescriptor)
+					}));
+			}
 			if (methodInfo.isDeprecated()) {
 				buffer.append(Messages.disassembler_deprecated);
 			}
@@ -890,7 +909,7 @@ public class Disassembler extends ClassFileBytesDisassembler {
 
 		if (checkMode(mode, SYSTEM | DETAILED)) {
 			if (codeAttribute != null) {
-				disassemble(codeAttribute, parameterNames, methodDescriptor, (accessFlags & IModifierConstants.ACC_STATIC) != 0, buffer, lineSeparator, tabNumber, mode);
+				disassemble(codeAttribute, parameterNames, methodDescriptor, (accessFlags & IModifierConstants.ACC_STATIC) != 0, buffer, lineSeparator, tabNumber, mode, classFileReader.getConstantPool());
 			}
 		}
 		if (checkMode(mode, SYSTEM | DETAILED)) {
@@ -1138,7 +1157,7 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		}
 		if (!isModule)
 			buffer.append(Messages.bind(Messages.disassembler_opentypedeclaration));
-		if (checkMode(mode, SYSTEM)) {
+		if (checkMode(mode, SYSTEM) && !checkMode(mode, WITHOUT_CONSTANT_POOL_INDEXES)) {
 			disassemble(classFileReader.getConstantPool(), buffer, lineSeparator, 1);
 		}
 		if (isModule && moduleAttribute != null) { // print attributes - module package and main class only if the mandatory module attribute non-null
@@ -1203,25 +1222,25 @@ public class Disassembler extends ClassFileBytesDisassembler {
 				}
 			}
 			if (innerClassesAttribute != null) {
-				disassemble(innerClassesAttribute, buffer, lineSeparator, 1);
+				disassemble(innerClassesAttribute, buffer, lineSeparator, 1, mode);
 			}
 			if (enclosingMethodAttribute != null) {
-				disassemble(enclosingMethodAttribute, buffer, lineSeparator, 0);
+				disassemble(enclosingMethodAttribute, buffer, lineSeparator, 0, mode);
 			}
 			if (nestHostAttribute != null) {
-				disassemble(nestHostAttribute, buffer, lineSeparator, 0);
+				disassemble(nestHostAttribute, buffer, lineSeparator, 0, mode);
 			}
 			if (nestMembersAttribute != null) {
-				disassemble(nestMembersAttribute, buffer, lineSeparator, 0);
+				disassemble(nestMembersAttribute, buffer, lineSeparator, 0, mode);
 			}
 			if (recordAttribute != null) {
 				disassemble(recordAttribute, buffer, lineSeparator, 0, mode);
 			}
 			if (bootstrapMethods != null) {
-				disassemble((IBootstrapMethodsAttribute) bootstrapMethods, buffer, lineSeparator, 0, classFileReader.getConstantPool());
+				disassemble((IBootstrapMethodsAttribute) bootstrapMethods, buffer, lineSeparator, 0, classFileReader.getConstantPool(), mode);
 			}
 			if (permittedSubclassesAttribute != null) {
-				disassemble(permittedSubclassesAttribute, buffer, lineSeparator, 0);
+				disassemble(permittedSubclassesAttribute, buffer, lineSeparator, 0, mode);
 			}
 			if (checkMode(mode, SYSTEM)) {
 				if (runtimeVisibleAnnotationsAttribute != null) {
@@ -1362,15 +1381,11 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		buffer.append(';');
 	}
 
-	private void disassemble(INestHostAttribute nestHostAttribute, StringBuilder buffer, String lineSeparator, int tabNumber) {
+	private void disassemble(INestHostAttribute nestHostAttribute, StringBuilder buffer, String lineSeparator, int tabNumber, int mode) {
 		writeNewLine(buffer, lineSeparator, tabNumber);
 		writeNewLine(buffer, lineSeparator, tabNumber); // additional line
 		buffer.append(Messages.disassembler_nesthost);
-		buffer
-			.append(Messages.disassembler_constantpoolindex)
-			.append(nestHostAttribute.getNestHostIndex())
-			.append(" ")//$NON-NLS-1$
-			.append(nestHostAttribute.getNestHostName());
+		appendConstantPoolReference(buffer, nestHostAttribute.getNestHostIndex(), nestHostAttribute.getNestHostName(), mode);
 	}
 	private void disassemble(IRecordAttribute recordAttribute, StringBuilder buffer, String lineSeparator, int tabNumber, int mode) {
 		writeNewLine(buffer, lineSeparator, tabNumber);
@@ -1392,11 +1407,15 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		final char[] descriptor = componentInfo.getDescriptor();
 		final ISignatureAttribute signatureAttribute = (ISignatureAttribute) Util.getAttribute(componentInfo, IAttributeNamesConstants.SIGNATURE);
 		if (checkMode(mode, SYSTEM | DETAILED)) {
-			buffer.append(Messages.bind(Messages.classfileformat_componentdescriptor,
-				new String[] {
-					Integer.toString(componentInfo.getDescriptorIndex()),
-					new String(descriptor)
-				}));
+			if (checkMode(mode, WITHOUT_CONSTANT_POOL_INDEXES)) {
+				buffer.append(Messages.bind(Messages.classfileformat_componentdescriptor_withoutindex, new String(descriptor)));
+			} else {
+				buffer.append(Messages.bind(Messages.classfileformat_componentdescriptor,
+					new String[] {
+						Integer.toString(componentInfo.getDescriptorIndex()),
+						new String(descriptor)
+					}));
+			}
 			writeNewLine(buffer, lineSeparator, tabNumber);
 			if (signatureAttribute != null) {
 				buffer.append(Messages.bind(Messages.disassembler_signatureattributeheader, new String(signatureAttribute.getSignature())));
@@ -1461,7 +1480,7 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		}
 	}
 
-	private void disassemble(INestMembersAttribute nestMembersAttribute, StringBuilder buffer, String lineSeparator, int tabNumber) {
+	private void disassemble(INestMembersAttribute nestMembersAttribute, StringBuilder buffer, String lineSeparator, int tabNumber, int mode) {
 		writeNewLine(buffer, lineSeparator, tabNumber);
 		writeNewLine(buffer, lineSeparator, tabNumber); // additional line
 		buffer.append(Messages.disassembler_nestmembers);
@@ -1477,17 +1496,10 @@ public class Disassembler extends ClassFileBytesDisassembler {
 			}
 			entry = entries[i];
 			nestMemberIndex = entry.getNestMemberIndex();
-			buffer
-				.append(Messages.disassembler_constantpoolindex)
-				.append(nestMemberIndex);
-			if (nestMemberIndex != 0) {
-				buffer
-					.append(Messages.disassembler_space)
-					.append(entry.getNestMemberName());
-			}
+			appendConstantPoolReference(buffer, nestMemberIndex, entry.getNestMemberName(), mode);
 		}
 	}
-	private void disassemble(IPermittedSubclassesAttribute permittedSubclassesAttribute, StringBuilder buffer, String lineSeparator, int tabNumber) {
+	private void disassemble(IPermittedSubclassesAttribute permittedSubclassesAttribute, StringBuilder buffer, String lineSeparator, int tabNumber, int mode) {
 		writeNewLine(buffer, lineSeparator, tabNumber);
 		writeNewLine(buffer, lineSeparator, tabNumber); // additional line
 		buffer.append(Messages.disassembler_permittedsubclasses);
@@ -1500,14 +1512,7 @@ public class Disassembler extends ClassFileBytesDisassembler {
 			}
 			IPermittedSubclassesAttributeEntry entry = entries[i];
 			int permittedSubclassesIndex = entry.gePermittedSubclassIndex();
-			buffer
-				.append(Messages.disassembler_constantpoolindex)
-				.append(permittedSubclassesIndex);
-			if (permittedSubclassesIndex != 0) {
-				buffer
-					.append(Messages.disassembler_space)
-					.append(entry.getPermittedSubclassName());
-			}
+			appendConstantPoolReference(buffer, permittedSubclassesIndex, entry.getPermittedSubclassName(), mode);
 		}
 	}
 	private void disassemble(IPackageVisibilityInfo iPackageVisibilityInfo, StringBuilder buffer, String lineSeparator,
@@ -1587,9 +1592,9 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		// check the presence of the unspecified Varargs attribute
 		return Util.getAttribute(methodInfo, AttributeNamesConstants.VarargsName) != null;
 	}
-	private void disassemble(ICodeAttribute codeAttribute, char[][] parameterNames, char[] methodDescriptor, boolean isStatic, StringBuilder buffer, String lineSeparator, int tabNumber, int mode) {
+	private void disassemble(ICodeAttribute codeAttribute, char[][] parameterNames, char[] methodDescriptor, boolean isStatic, StringBuilder buffer, String lineSeparator, int tabNumber, int mode, IConstantPool constantPool) {
 		writeNewLine(buffer, lineSeparator, tabNumber - 1);
-		DefaultBytecodeVisitor visitor = new DefaultBytecodeVisitor(codeAttribute, parameterNames, methodDescriptor, isStatic, buffer, lineSeparator, tabNumber, mode);
+		DefaultBytecodeVisitor visitor = new DefaultBytecodeVisitor(codeAttribute, parameterNames, methodDescriptor, isStatic, buffer, lineSeparator, tabNumber, mode, constantPool);
 		try {
 			codeAttribute.traverse(visitor);
 		} catch(ClassFormatException e) {
@@ -1884,7 +1889,7 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		}
 	}
 
-	private String bootstrapMethodDescription(IBootstrapMethodsEntry entry, IConstantPool constantPool) {
+	private String bootstrapMethodDescription(IBootstrapMethodsEntry entry, IConstantPool constantPool, int mode) {
 		// http://docs.oracle.com/javase/specs/jvms/se7/html/jvms-4.html
 		// The BootstrapMethods attribute records bootstrap method specifiers referenced by invokedynamic instructions.
 		// The value of the bootstrap_method_ref item must be a valid index into the constant_pool table. The constant_pool entry at that index must be a CONSTANT_MethodHandle_info structure (§4.4.8).
@@ -1892,6 +1897,9 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		// constantpoolentry.getKind() = IConstantPoolConstant.CONSTANT_MethodHandle
 
 		ConstantPoolEntry2 constantPoolEntry2 =  (ConstantPoolEntry2) constantPool.decodeEntry(entry.getBootstrapMethodReference());
+		if (checkMode(mode, WITHOUT_CONSTANT_POOL_INDEXES)) {
+			return methodHandleDescription(constantPoolEntry2, constantPool);
+		}
 
 		// The reference_kind item of the CONSTANT_MethodHandle_info structure should have the value 6 (REF_invokeStatic) or 8 (REF_newInvokeSpecial)
 		// (§5.4.3.5) or else invocation of the bootstrap method handle during call site specifier resolution for an invokedynamic instruction will complete abruptly.
@@ -1907,7 +1915,7 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		return builder.toString();
 	}
 
-	private String[] bootstrapArgumentsDescription(IBootstrapMethodsEntry entry, IConstantPool constantPool) {
+	private String[] bootstrapArgumentsDescription(IBootstrapMethodsEntry entry, IConstantPool constantPool, int mode) {
 		// http://docs.oracle.com/javase/specs/jvms/se7/html/jvms-4.html#jvms-4.7.21
 		// bootstrap_arguments
 		// 	    Each entry in the bootstrap_arguments array must be a valid index into the constant_pool table.
@@ -1940,6 +1948,10 @@ public class Disassembler extends ClassFileBytesDisassembler {
 					// index must be a CONSTANT_Methodref_info structure (§4.4.2) representing a class's method or
 					// constructor (§2.9) for which a method handle is to be created.
 					ConstantPoolEntry2 constantPoolEntry2 = (ConstantPoolEntry2) constantPoolEntry;
+					if (checkMode(mode, WITHOUT_CONSTANT_POOL_INDEXES)) {
+						arguments[i] = methodHandleDescription(constantPoolEntry2, constantPool);
+						break;
+					}
 					StringBuilder builder = new StringBuilder(10);
 					switch(constantPoolEntry2.getReferenceKind()) {
 						case IConstantPoolConstant.METHOD_TYPE_REF_GetField:
@@ -1968,9 +1980,32 @@ public class Disassembler extends ClassFileBytesDisassembler {
 				case IConstantPoolConstant.CONSTANT_String:
 					arguments[i] = constantPoolEntry.getStringValue();
 					break;
+				case IConstantPoolConstant.CONSTANT_Dynamic:
+					if (checkMode(mode, WITHOUT_CONSTANT_POOL_INDEXES)) {
+						arguments[i] = Messages.bind(
+								Messages.disassembler_bootstrapmethodentry_dynamic_withoutindex,
+								new String[] {
+									Integer.toString(((IConstantPoolEntry2) constantPoolEntry).getBootstrapMethodAttributeIndex()),
+									new String(constantPoolEntry.getFieldName()),
+									new String(constantPoolEntry.getFieldDescriptor())
+								});
+					}
+					break;
 			}
 		}
 		return arguments;
+	}
+
+	private String methodHandleDescription(IConstantPoolEntry2 entry, IConstantPool constantPool) {
+		IConstantPoolEntry reference = constantPool.decodeEntry(entry.getReferenceIndex());
+		boolean isField = reference.getKind() == IConstantPoolConstant.CONSTANT_Fieldref;
+		return Messages.bind(Messages.disassembler_bootstrapmethodentry_methodhandle_withoutindex,
+				new String[] {
+					getReferenceKind(entry.getReferenceKind()),
+					new String(reference.getClassName()),
+					new String(isField ? reference.getFieldName() : reference.getMethodName()),
+					new String(isField ? reference.getFieldDescriptor() : reference.getMethodDescriptor())
+				});
 	}
 
 	private String[] fieldDescription(IConstantPoolEntry constantPoolEntry) {
@@ -2177,16 +2212,19 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		return Messages.bind(message, new String[] { Integer.toString(referenceKind) });
 	}
 
-	private void disassemble(IEnclosingMethodAttribute enclosingMethodAttribute, StringBuilder buffer, String lineSeparator, int tabNumber) {
+	private void disassemble(IEnclosingMethodAttribute enclosingMethodAttribute, StringBuilder buffer, String lineSeparator, int tabNumber, int mode) {
 		writeNewLine(buffer, lineSeparator, tabNumber + 1);
 		buffer.append(Messages.disassembler_enclosingmethodheader);
+		if (!checkMode(mode, WITHOUT_CONSTANT_POOL_INDEXES)) {
+			buffer
+				.append(Messages.disassembler_constantpoolindex)
+				.append(enclosingMethodAttribute.getEnclosingClassIndex())
+				.append(Messages.disassembler_space)
+				.append(Messages.disassembler_constantpoolindex)
+				.append(enclosingMethodAttribute.getMethodNameAndTypeIndex());
+		}
 		buffer
-			.append(Messages.disassembler_constantpoolindex)
-			.append(enclosingMethodAttribute.getEnclosingClassIndex())
-			.append(" ")//$NON-NLS-1$
-			.append(Messages.disassembler_constantpoolindex)
-			.append(enclosingMethodAttribute.getMethodNameAndTypeIndex())
-			.append(" ")//$NON-NLS-1$
+			.append(Messages.disassembler_space)
 			.append(enclosingMethodAttribute.getEnclosingClass());
 		if (enclosingMethodAttribute.getMethodNameAndTypeIndex() != 0) {
 			buffer
@@ -2254,11 +2292,15 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		final char[] fieldDescriptor = fieldInfo.getDescriptor();
 		final ISignatureAttribute signatureAttribute = (ISignatureAttribute) Util.getAttribute(fieldInfo, IAttributeNamesConstants.SIGNATURE);
 		if (checkMode(mode, SYSTEM | DETAILED)) {
-			buffer.append(Messages.bind(Messages.classfileformat_fieldddescriptor,
-				new String[] {
-					Integer.toString(fieldInfo.getDescriptorIndex()),
-					new String(fieldDescriptor)
-				}));
+			if (checkMode(mode, WITHOUT_CONSTANT_POOL_INDEXES)) {
+				buffer.append(Messages.bind(Messages.classfileformat_fielddescriptor_withoutindex, new String(fieldDescriptor)));
+			} else {
+				buffer.append(Messages.bind(Messages.classfileformat_fieldddescriptor,
+					new String[] {
+						Integer.toString(fieldInfo.getDescriptorIndex()),
+						new String(fieldDescriptor)
+					}));
+			}
 			if (fieldInfo.isDeprecated()) {
 				buffer.append(Messages.disassembler_deprecated);
 			}
@@ -2381,7 +2423,7 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		}
 	}
 
-	private void disassemble(IInnerClassesAttribute innerClassesAttribute, StringBuilder buffer, String lineSeparator, int tabNumber) {
+	private void disassemble(IInnerClassesAttribute innerClassesAttribute, StringBuilder buffer, String lineSeparator, int tabNumber, int mode) {
 		writeNewLine(buffer, lineSeparator, tabNumber);
 		buffer.append(Messages.disassembler_innerattributesheader);
 		writeNewLine(buffer, lineSeparator, tabNumber + 1);
@@ -2401,37 +2443,19 @@ public class Disassembler extends ClassFileBytesDisassembler {
 			accessFlags = innerClassesAttributeEntry.getAccessFlags();
 			buffer
 				.append(Messages.disassembler_openinnerclassentry)
-				.append(Messages.disassembler_inner_class_info_name)
-				.append(Messages.disassembler_constantpoolindex)
-				.append(innerClassNameIndex);
-			if (innerClassNameIndex != 0) {
-				buffer
-					.append(Messages.disassembler_space)
-					.append(innerClassesAttributeEntry.getInnerClassName());
-			}
+				.append(Messages.disassembler_inner_class_info_name);
+			appendConstantPoolReference(buffer, innerClassNameIndex, innerClassesAttributeEntry.getInnerClassName(), mode);
 			buffer
 				.append(Messages.disassembler_comma)
 				.append(Messages.disassembler_space)
-				.append(Messages.disassembler_outer_class_info_name)
-				.append(Messages.disassembler_constantpoolindex)
-				.append(outerClassNameIndex);
-			if (outerClassNameIndex != 0) {
-				buffer
-					.append(Messages.disassembler_space)
-					.append(innerClassesAttributeEntry.getOuterClassName());
-			}
+				.append(Messages.disassembler_outer_class_info_name);
+			appendConstantPoolReference(buffer, outerClassNameIndex, innerClassesAttributeEntry.getOuterClassName(), mode);
 			writeNewLine(buffer, lineSeparator, tabNumber);
 			dumpTab(tabNumber, buffer);
 			buffer.append(Messages.disassembler_space);
 			buffer
-				.append(Messages.disassembler_inner_name)
-				.append(Messages.disassembler_constantpoolindex)
-				.append(innerNameIndex);
-			if (innerNameIndex != 0) {
-				buffer
-					.append(Messages.disassembler_space)
-					.append(innerClassesAttributeEntry.getInnerName());
-			}
+				.append(Messages.disassembler_inner_name);
+			appendConstantPoolReference(buffer, innerNameIndex, innerClassesAttributeEntry.getInnerName(), mode);
 			buffer
 				.append(Messages.disassembler_comma)
 				.append(Messages.disassembler_space)
@@ -2444,38 +2468,44 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		}
 	}
 
-	private void disassemble(IBootstrapMethodsAttribute bootstrapMethodsAttribute, StringBuilder buffer, String lineSeparator, int tabNumber, IConstantPool constantPool) {
+	private void disassemble(IBootstrapMethodsAttribute bootstrapMethodsAttribute, StringBuilder buffer, String lineSeparator, int tabNumber, IConstantPool constantPool, int mode) {
 		writeNewLine(buffer, lineSeparator, tabNumber);
 		buffer.append(Messages.disassembler_bootstrapmethodattributesheader);
 		writeNewLine(buffer, lineSeparator, tabNumber + 1);
 		IBootstrapMethodsEntry[] entries = bootstrapMethodsAttribute.getBootstrapMethods();
 		int length = entries.length;
+		final String format = checkMode(mode, WITHOUT_CONSTANT_POOL_INDEXES)
+				? Messages.disassembler_bootstrapmethodentry_withoutindex
+				: Messages.disassembler_bootstrapmethodentry;
 		for (int i = 0; i < length; i++) {
 			if (i != 0) {
 				buffer.append(Messages.disassembler_comma);
 				writeNewLine(buffer, lineSeparator, tabNumber + 1);
 			}
 			IBootstrapMethodsEntry entry = entries[i];
-			String[] argumentsName = bootstrapArgumentsDescription(entry, constantPool);
+			String[] argumentsName = bootstrapArgumentsDescription(entry, constantPool, mode);
 
 			buffer.append(
 				Messages.bind(
-					Messages.disassembler_bootstrapmethodentry,
+					format,
 					new String[] {
 						Integer.toString(i),
 						Integer.toString(entry.getBootstrapMethodReference()),
-						bootstrapMethodDescription(entry, constantPool),
-						getArguments(entry.getBootstrapArguments(), argumentsName)
+						bootstrapMethodDescription(entry, constantPool, mode),
+						getArguments(entry.getBootstrapArguments(), argumentsName, mode)
 					}));
 		}
 	}
 
-	private String getArguments(int[] arguments, String[] argumentsName) {
+	private String getArguments(int[] arguments, String[] argumentsName, int mode) {
 		StringBuilder buffer = new StringBuilder();
+		final String format = checkMode(mode, WITHOUT_CONSTANT_POOL_INDEXES)
+				? Messages.disassembler_bootstrapmethodentry_argument_withoutindex
+				: Messages.disassembler_bootstrapmethodentry_argument;
 		for (int i = 0, max = arguments.length; i < max; i++) {
 			buffer.append(
 				Messages.bind(
-					Messages.disassembler_bootstrapmethodentry_argument,
+					format,
 					new String[] {
 						Integer.toString(arguments[i]),
 						argumentsName[i]
@@ -3011,4 +3041,21 @@ public class Disassembler extends ClassFileBytesDisassembler {
 		return String.valueOf(buffer);
 	}
 
+	private void appendConstantPoolReference(StringBuilder buffer, int index, char[] name, int mode) {
+		// A zero index denotes an absent reference, not a constant pool entry.
+		boolean withoutIndex = checkMode(mode, WITHOUT_CONSTANT_POOL_INDEXES);
+
+		if (!withoutIndex) {
+			buffer.append(Messages.disassembler_constantpoolindex)
+				.append(index);
+		}
+
+		if (index != 0) {
+			buffer.append(Messages.disassembler_space)
+				.append(name);
+		} else if (withoutIndex) {
+			buffer.append(Messages.disassembler_space)
+				.append(Messages.disassembler_noreference);
+		}
+	}
 }
