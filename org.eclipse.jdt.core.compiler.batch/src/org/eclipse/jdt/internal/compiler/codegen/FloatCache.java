@@ -113,6 +113,22 @@ public int putIfAbsent(float key, int value) {
 	return -value; // negative when added, assumes value is > 0
 }
 /**
+ * Removes all entries whose value is greater than or equal to {@code minValue}.
+ */
+void removeValuesFrom(int minValue) {
+	int write = 0;
+	for (int read = 0, max = this.elementSize; read < max; read++) {
+		if (this.valueTable[read] < minValue) {
+			if (write != read) {
+				this.keyTable[write] = this.keyTable[read];
+				this.valueTable[write] = this.valueTable[read];
+			}
+			write++;
+		}
+	}
+	this.elementSize = write;
+}
+/**
  * Converts to a rather lengthy String.
  *
  * @return String the ascii representation of the receiver

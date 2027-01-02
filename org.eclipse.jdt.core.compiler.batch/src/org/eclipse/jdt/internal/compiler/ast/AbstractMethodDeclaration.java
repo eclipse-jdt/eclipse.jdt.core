@@ -337,6 +337,9 @@ public abstract class AbstractMethodDeclaration
 		}
 		boolean restart = false;
 		boolean abort = false;
+		int savedConstantPoolIndex = classFile.constantPool.currentIndex;
+		int savedConstantPoolOffset = classFile.constantPool.currentOffset;
+		int savedBootstrapMethodsSize = classFile.bootstrapMethods == null ? 0 : classFile.bootstrapMethods.size();
 		// regular code generation
 		do {
 			try {
@@ -349,6 +352,8 @@ public abstract class AbstractMethodDeclaration
 					// a branch target required a goto_w, restart code gen in wide mode.
 					classFile.contentsOffset = problemResetPC;
 					classFile.methodCount--;
+					classFile.constantPool.resetTo(savedConstantPoolIndex, savedConstantPoolOffset);
+					classFile.resetBootstrapMethods(savedBootstrapMethodsSize);
 					classFile.codeStream.resetInWideMode(); // request wide mode
 					// reset the problem count to prevent reporting the same warning twice
 					if (unitResult != null) {
@@ -359,6 +364,8 @@ public abstract class AbstractMethodDeclaration
 				} else if (e.compilationResult == CodeStream.RESTART_CODE_GEN_FOR_UNUSED_LOCALS_MODE) {
 					classFile.contentsOffset = problemResetPC;
 					classFile.methodCount--;
+					classFile.constantPool.resetTo(savedConstantPoolIndex, savedConstantPoolOffset);
+					classFile.resetBootstrapMethods(savedBootstrapMethodsSize);
 					classFile.codeStream.resetForCodeGenUnusedLocals();
 					// reset the problem count to prevent reporting the same warning twice
 					if (unitResult != null) {

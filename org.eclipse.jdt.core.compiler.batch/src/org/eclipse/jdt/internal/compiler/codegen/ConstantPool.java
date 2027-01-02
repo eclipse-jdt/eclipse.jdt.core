@@ -1326,6 +1326,162 @@ public class ConstantPool implements ClassFileConstants, TypeIds {
 		this.poolContent[this.currentOffset++] = (byte) (value >>> 8);
 		this.poolContent[this.currentOffset++] = (byte) value;
 	}
+	/**
+	 * Rolls back the constant pool to a previously saved index and offset,
+	 * discarding entries (and cache mappings) created since that point.
+	 */
+	public void resetTo(int savedIndex, int savedOffset) {
+		if (savedIndex >= this.currentIndex && savedOffset >= this.currentOffset) {
+			return;
+		}
+		this.currentIndex = savedIndex;
+		this.currentOffset = savedOffset;
+		if (this.doubleCache != null) this.doubleCache.removeValuesFrom(savedIndex);
+		if (this.floatCache != null) this.floatCache.removeValuesFrom(savedIndex);
+		if (this.intCache != null) this.intCache.removeValuesFrom(savedIndex);
+		if (this.longCache != null) this.longCache.removeValuesFrom(savedIndex);
+		this.UTF8Cache.removeValuesFrom(savedIndex);
+		this.stringCache.removeValuesFrom(savedIndex);
+		this.classCache.removeValuesFrom(savedIndex);
+		this.packageCache.removeValuesFrom(savedIndex);
+		this.moduleCache.removeValuesFrom(savedIndex);
+		HashtableOfObject prunedNameAndType = pruneNameAndTypeCache(this.nameAndTypeCacheForFieldsAndMethods, savedIndex);
+		if (prunedNameAndType == null) {
+			this.nameAndTypeCacheForFieldsAndMethods.clear();
+		} else {
+			this.nameAndTypeCacheForFieldsAndMethods = prunedNameAndType;
+		}
+		HashtableOfObject prunedMethodsAndFields = pruneMethodsAndFieldsCache(this.methodsAndFieldsCache, savedIndex);
+		if (prunedMethodsAndFields == null) {
+			this.methodsAndFieldsCache.clear();
+		} else {
+			this.methodsAndFieldsCache = prunedMethodsAndFields;
+		}
+		HashtableOfInteger prunedDynamic = pruneDynamicCache(this.dynamicCache, savedIndex);
+		if (prunedDynamic == null) {
+			this.dynamicCache.clear();
+		} else {
+			this.dynamicCache = prunedDynamic;
+		}
+	}
+
+	private static HashtableOfObject pruneNameAndTypeCache(HashtableOfObject map, int minIndex) {
+		boolean dropAny = false;
+		int remaining = 0;
+		char[][] keys = map.keyTable;
+		Object[] values = map.valueTable;
+		for (int i = keys.length; --i >= 0;) {
+			if (keys[i] == null) {
+				continue;
+			}
+			Object value = values[i];
+			if (value instanceof CachedIndexEntry entry) {
+				if (entry.index >= minIndex) {
+					dropAny = true;
+				} else {
+					remaining++;
+				}
+			} else {
+				CharArrayCache cache = (CharArrayCache) value;
+				cache.removeValuesFrom(minIndex);
+				if (cache.size() == 0) {
+					dropAny = true;
+				} else {
+					remaining++;
+				}
+			}
+		}
+		if (!dropAny) {
+			return map;
+		}
+		if (remaining == 0) {
+			return null;
+		}
+		HashtableOfObject rebuilt = new HashtableOfObject(Math.max(13, remaining));
+		for (int i = keys.length; --i >= 0;) {
+			char[] key = keys[i];
+			if (key == null) {
+				continue;
+			}
+			Object value = values[i];
+			if (value instanceof CachedIndexEntry entry) {
+				if (entry.index < minIndex) {
+					rebuilt.put(key, entry);
+				}
+			} else {
+				CharArrayCache cache = (CharArrayCache) value;
+				if (cache.size() > 0) {
+					rebuilt.put(key, cache);
+				}
+			}
+		}
+		return rebuilt;
+	}
+
+	private static HashtableOfObject pruneMethodsAndFieldsCache(HashtableOfObject map, int minIndex) {
+		boolean dropAny = false;
+		int remaining = 0;
+		char[][] keys = map.keyTable;
+		Object[] values = map.valueTable;
+		for (int i = keys.length; --i >= 0;) {
+			if (keys[i] == null) {
+				continue;
+			}
+			HashtableOfObject pruned = pruneNameAndTypeCache((HashtableOfObject) values[i], minIndex);
+			values[i] = pruned;
+			if (pruned == null) {
+				dropAny = true;
+			} else {
+				remaining++;
+			}
+		}
+		if (!dropAny) {
+			return map;
+		}
+		if (remaining == 0) {
+			return null;
+		}
+		HashtableOfObject rebuilt = new HashtableOfObject(Math.max(13, remaining));
+		for (int i = keys.length; --i >= 0;) {
+			if (keys[i] != null && values[i] != null) {
+				rebuilt.put(keys[i], values[i]);
+			}
+		}
+		return rebuilt;
+	}
+
+	private static HashtableOfInteger pruneDynamicCache(HashtableOfInteger map, int minIndex) {
+		boolean dropAny = false;
+		int remaining = 0;
+		Integer[] keys = map.keyTable;
+		Object[] values = map.valueTable;
+		for (int i = keys.length; --i >= 0;) {
+			if (keys[i] == null) {
+				continue;
+			}
+			HashtableOfObject pruned = pruneNameAndTypeCache((HashtableOfObject) values[i], minIndex);
+			values[i] = pruned;
+			if (pruned == null) {
+				dropAny = true;
+			} else {
+				remaining++;
+			}
+		}
+		if (!dropAny) {
+			return map;
+		}
+		if (remaining == 0) {
+			return null;
+		}
+		HashtableOfInteger rebuilt = new HashtableOfInteger(Math.max(13, remaining));
+		for (int i = keys.length; --i >= 0;) {
+			if (keys[i] != null && values[i] != null) {
+				rebuilt.put(keys[i].intValue(), values[i]);
+			}
+		}
+		return rebuilt;
+	}
+
 	public void reset() {
 		if (this.doubleCache != null) this.doubleCache.clear();
 		if (this.floatCache != null) this.floatCache.clear();

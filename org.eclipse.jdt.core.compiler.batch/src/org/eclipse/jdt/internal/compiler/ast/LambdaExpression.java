@@ -1313,6 +1313,9 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 		int problemResetPC = 0;
 		classFile.codeStream.wideMode = false;
 		boolean restart = false;
+		int savedConstantPoolIndex = classFile.constantPool.currentIndex;
+		int savedConstantPoolOffset = classFile.constantPool.currentOffset;
+		int savedBootstrapMethodsSize = classFile.bootstrapMethods == null ? 0 : classFile.bootstrapMethods.size();
 		do {
 			try {
 				problemResetPC = classFile.contentsOffset;
@@ -1324,11 +1327,15 @@ public class LambdaExpression extends FunctionalExpression implements IPolyExpre
 					// a branch target required a goto_w, restart code generation in wide mode.
 					classFile.contentsOffset = problemResetPC;
 					classFile.methodCount--;
+					classFile.constantPool.resetTo(savedConstantPoolIndex, savedConstantPoolOffset);
+					classFile.resetBootstrapMethods(savedBootstrapMethodsSize);
 					classFile.codeStream.resetInWideMode(); // request wide mode
 					restart = true;
 				} else if (e.compilationResult == CodeStream.RESTART_CODE_GEN_FOR_UNUSED_LOCALS_MODE) {
 					classFile.contentsOffset = problemResetPC;
 					classFile.methodCount--;
+					classFile.constantPool.resetTo(savedConstantPoolIndex, savedConstantPoolOffset);
+					classFile.resetBootstrapMethods(savedBootstrapMethodsSize);
 					classFile.codeStream.resetForCodeGenUnusedLocals();
 					restart = true;
 				} else {

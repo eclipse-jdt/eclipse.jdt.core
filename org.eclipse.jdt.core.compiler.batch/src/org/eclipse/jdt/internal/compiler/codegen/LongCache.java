@@ -149,6 +149,41 @@ private void rehash() {
 	this.threshold = newHashtable.threshold;
 }
 /**
+ * Removes all entries whose value is greater than or equal to {@code minValue}.
+ */
+void removeValuesFrom(int minValue) {
+	int length = this.keyTable.length;
+	if (length == 0) {
+		return;
+	}
+	boolean found = false;
+	for (int i = length; --i >= 0;) {
+		long key = this.keyTable[i];
+		int value = this.valueTable[i];
+		if (((key != 0) || (value != 0)) && value >= minValue) {
+			found = true;
+			break;
+		}
+	}
+	if (!found) {
+		return;
+	}
+	LongCache newCache = new LongCache(length);
+	int count = 0;
+	for (int i = length; --i >= 0;) {
+		long key = this.keyTable[i];
+		int value = this.valueTable[i];
+		if (((key != 0) || (value != 0)) && value < minValue) {
+			newCache.put(key, value);
+			count++;
+		}
+	}
+	this.keyTable = newCache.keyTable;
+	this.valueTable = newCache.valueTable;
+	this.elementSize = count;
+	this.threshold = newCache.threshold;
+}
+/**
  * Returns the number of elements contained in the hashtable.
  *
  * @return <CODE>int</CODE> The size of the table

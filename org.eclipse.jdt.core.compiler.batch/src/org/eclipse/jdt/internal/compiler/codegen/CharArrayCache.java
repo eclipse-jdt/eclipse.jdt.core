@@ -196,6 +196,36 @@ public void remove(char[] key) {
 	}
 }
 /**
+ * Removes all entries whose value is greater than or equal to {@code minValue}.
+ */
+void removeValuesFrom(int minValue) {
+	int length = this.keyTable.length;
+	if (length == 0) {
+		return;
+	}
+	boolean found = false;
+	for (int i = length; --i >= 0;) {
+		if (this.keyTable[i] != null && this.valueTable[i] >= minValue) {
+			found = true;
+			break;
+		}
+	}
+	if (!found) {
+		return;
+	}
+	CharArrayCache newCache = new CharArrayCache(length);
+	for (int i = length; --i >= 0;) {
+		char[] key = this.keyTable[i];
+		if (key != null && this.valueTable[i] < minValue) {
+			newCache.put(key, this.valueTable[i]);
+		}
+	}
+	this.keyTable = newCache.keyTable;
+	this.valueTable = newCache.valueTable;
+	this.elementSize = newCache.elementSize;
+	this.threshold = newCache.threshold;
+}
+/**
  * Returns the key corresponding to the value. Returns null if the
  * receiver doesn't contain the value.
  * @param value int the value that we are looking for

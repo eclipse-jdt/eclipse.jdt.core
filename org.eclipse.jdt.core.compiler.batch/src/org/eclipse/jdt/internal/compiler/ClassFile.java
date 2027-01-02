@@ -4398,6 +4398,9 @@ public class ClassFile implements TypeConstants, TypeIds {
 
 	private void addSyntheticDeserializeLambdaMethod(SyntheticMethodBinding methodBinding, Runnable bodyGenerator) {
 		int problemResetPC = 0;
+		int savedConstantPoolIndex = this.constantPool.currentIndex;
+		int savedConstantPoolOffset = this.constantPool.currentOffset;
+		int savedBootstrapMethodsSize = this.bootstrapMethods == null ? 0 : this.bootstrapMethods.size();
 		this.codeStream.wideMode = false;
 		boolean restart = false;
 		do {
@@ -4435,6 +4438,8 @@ public class ClassFile implements TypeConstants, TypeIds {
 					// a branch target required a goto_w, restart code generation in wide mode.
 					this.contentsOffset = problemResetPC;
 					this.methodCount--;
+					this.constantPool.resetTo(savedConstantPoolIndex, savedConstantPoolOffset);
+					resetBootstrapMethods(savedBootstrapMethodsSize);
 					this.codeStream.resetInWideMode(); // request wide mode
 					restart = true;
 				} else {
@@ -6031,6 +6036,13 @@ public class ClassFile implements TypeConstants, TypeIds {
 		}
 		this.bootstrapMethods.add(expression);
 		return this.bootstrapMethods.size() - 1;
+	}
+	public void resetBootstrapMethods(int savedSize) {
+		if (this.bootstrapMethods != null) {
+			for (int i = this.bootstrapMethods.size() - 1; i >= savedSize; i--) {
+				this.bootstrapMethods.remove(i);
+			}
+		}
 	}
 	public void reset(/*@Nullable*/SourceTypeBinding typeBinding, CompilerOptions options) {
 		// the code stream is reinitialized for each method
