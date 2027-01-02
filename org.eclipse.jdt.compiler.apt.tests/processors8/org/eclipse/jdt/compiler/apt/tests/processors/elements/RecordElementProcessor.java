@@ -34,8 +34,10 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
+import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
@@ -101,6 +103,7 @@ public class RecordElementProcessor extends BaseElementProcessor {
 		testRecords10();
 		testRecordFieldOrder();
 		testRecordComponentDocComment();
+		testPackageOfRecordComponentAndTypeParameter();
 	}
 
 	public void testPreviewFlagTrue() throws IOException {
@@ -637,5 +640,27 @@ public class RecordElementProcessor extends BaseElementProcessor {
 			assertTrue("Should not be canonical constructor", _elementUtils.isCanonicalConstructor(constr));
 			assertTrue("Should be a compact constructor", _elementUtils.isCompactConstructor(constr));
 		}
+	}
+	public void testPackageOfRecordComponentAndTypeParameter() {
+		TypeElement record = find(roundEnv.getRootElements(), "GenericRecord");
+		assertNotNull("TypeElement for record should not be null", record);
+		PackageElement expected = _elementUtils.getPackageOf(record);
+		assertEquals("package of the record", "records", expected.getQualifiedName().toString());
+		List<? extends RecordComponentElement> components = record.getRecordComponents();
+		assertEquals("incorrect no of record components", 2, components.size());
+		for (RecordComponentElement component : components) {
+			assertEquals("package of the record component " + component, expected, _elementUtils.getPackageOf(component));
+		}
+		List<? extends TypeParameterElement> typeParameters = record.getTypeParameters();
+		assertEquals("incorrect no of type parameters", 1, typeParameters.size());
+		assertEquals("package of the type parameter", expected, _elementUtils.getPackageOf(typeParameters.get(0)));
+		ExecutableElement method = null;
+		for (ExecutableElement m : ElementFilter.methodsIn(record.getEnclosedElements())) {
+			if (m.getSimpleName().contentEquals("convert")) {
+				method = m;
+			}
+		}
+		assertNotNull("method convert should not be null", method);
+		assertEquals("package of the method type parameter", expected, _elementUtils.getPackageOf(method.getTypeParameters().get(0)));
 	}
 }
