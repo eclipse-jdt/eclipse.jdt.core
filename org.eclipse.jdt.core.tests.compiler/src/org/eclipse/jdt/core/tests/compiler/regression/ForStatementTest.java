@@ -852,7 +852,7 @@ public void test006() throws Exception {
 			"    1014  iload 253 [size1]\n" +
 			"    1016  iload 254 [size2]\n" +
 			"    1018  iload 255 [size3]\n" +
-			"    1020  multianewarray int[][][] [17]\n" +
+			"    1020  multianewarray int[][][] [17] 3\n" +
 			"    1024  wide\n" +
 			"    1025  astore 256 [intArray]\n" +
 			"    1028  iconst_0\n" +
