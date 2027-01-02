@@ -2043,6 +2043,10 @@ public class DefaultBytecodeVisitor implements IBytecodeVisitor {
 				appendConstantMethodHandle(this.buffer, Messages.classformat_ldc_w_methodhandle,
 						IOpcodeMnemonics.LDC_W, index, constantPoolEntry);
 				break;
+			case IConstantPoolConstant.CONSTANT_Dynamic :
+				appendConstantDynamic(this.buffer, Messages.classformat_ldc_w_dynamic,
+						IOpcodeMnemonics.LDC_W, index, constantPoolEntry);
+				break;
 		}
 		writeNewLine();
 	}

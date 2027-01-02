@@ -261,24 +261,21 @@ public class CodeAttribute extends ClassFileAttribute implements ICodeAttribute 
 				case IOpcodeMnemonics.LDC :
 					index = u1At(this.classFileBytes, 1, pc);
 					constantPoolEntry = this.constantPool.decodeEntry(index);
-					checkConstantAndThrow(constantPoolEntry.getKind());
+					checkConstantAndThrow(constantPoolEntry, false);
 					visitor._ldc(pc - this.codeOffset, index, constantPoolEntry);
 					pc+=2;
 					break;
 				case IOpcodeMnemonics.LDC_W :
 					index = u2At(this.classFileBytes, 1, pc);
 					constantPoolEntry = this.constantPool.decodeEntry(index);
-					checkConstantAndThrow(constantPoolEntry.getKind());
+					checkConstantAndThrow(constantPoolEntry, false);
 					visitor._ldc_w(pc - this.codeOffset, index, constantPoolEntry);
 					pc+=3;
 					break;
 				case IOpcodeMnemonics.LDC2_W :
 					index = u2At(this.classFileBytes, 1, pc);
 					constantPoolEntry = this.constantPool.decodeEntry(index);
-					if (constantPoolEntry.getKind() != IConstantPoolConstant.CONSTANT_Double
-						&& constantPoolEntry.getKind() != IConstantPoolConstant.CONSTANT_Long) {
-							throw new ClassFormatException(ClassFormatException.INVALID_CONSTANT_POOL_ENTRY);
-					}
+					checkConstantAndThrow(constantPoolEntry, true);
 					visitor._ldc2_w(pc - this.codeOffset, index, constantPoolEntry);
 					pc+=3;
 					break;
@@ -1181,9 +1178,15 @@ public class CodeAttribute extends ClassFileAttribute implements ICodeAttribute 
 			}
 		}
 	}
-	private void checkConstantAndThrow(int kind) throws ClassFormatException {
-		if (kind == IConstantPoolConstant.CONSTANT_Long ||	kind == IConstantPoolConstant.CONSTANT_Double) {
-				throw new ClassFormatException(ClassFormatException.INVALID_CONSTANT_POOL_ENTRY);
+	private void checkConstantAndThrow(IConstantPoolEntry entry, boolean category2) throws ClassFormatException {
+		int kind = entry.getKind();
+		boolean isCategory2 = kind == IConstantPoolConstant.CONSTANT_Long || kind == IConstantPoolConstant.CONSTANT_Double;
+		if (kind == IConstantPoolConstant.CONSTANT_Dynamic) {
+			char[] descriptor = entry.getFieldDescriptor();
+			isCategory2 = descriptor.length == 1 && (descriptor[0] == 'J' || descriptor[0] == 'D');
+		}
+		if (isCategory2 != category2) {
+			throw new ClassFormatException(ClassFormatException.INVALID_CONSTANT_POOL_ENTRY);
 		}
 	}
 }
