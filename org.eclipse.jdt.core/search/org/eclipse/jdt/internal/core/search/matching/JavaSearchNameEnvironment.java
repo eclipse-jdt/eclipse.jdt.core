@@ -29,6 +29,7 @@ import org.eclipse.core.runtime.CoreException;
 import org.eclipse.core.runtime.IPath;
 import org.eclipse.jdt.core.IClasspathEntry;
 import org.eclipse.jdt.core.IJavaElement;
+import org.eclipse.jdt.core.IJavaModelStatusConstants;
 import org.eclipse.jdt.core.IJavaProject;
 import org.eclipse.jdt.core.IModuleDescription;
 import org.eclipse.jdt.core.IPackageDeclaration;
@@ -218,7 +219,7 @@ private LinkedHashSet<ClasspathLocation> computeClasspathLocations(JavaProject j
 				indexPackageNames(cp, roots[i]);
 				locations.add(cp);
 			} catch (JavaModelException e) {
-				Util.log(e, "Error indexing package names!"); //$NON-NLS-1$
+				logUnlessStale(e, "Error indexing package names!"); //$NON-NLS-1$
 			}
 		}
 	}
@@ -629,7 +630,7 @@ private static IModuleDescription computeModuleFor(PackageFragmentRoot root, IMo
 			return rootModule != null? rootModule : defaultModule;
 		}
 	} catch (JavaModelException e) {
-		Util.log(e, "Error checking whether PackageFragmentRoot is on module path!"); //$NON-NLS-1$
+		logUnlessStale(e, "Error checking whether PackageFragmentRoot is on module path!"); //$NON-NLS-1$
 	}
 	return defaultModule;
 }
@@ -640,9 +641,23 @@ private static boolean isSourceOrExported(PackageFragmentRoot root) {
 		IClasspathEntry entry = root.getRawClasspathEntry();
 		isExported = entry.getEntryKind() == IClasspathEntry.CPE_SOURCE || entry.isExported();
 	} catch (JavaModelException e) {
-		Util.log(e, "Error checking whether package fragment root is exported!"); //$NON-NLS-1$
+		logUnlessStale(e, "Error checking whether package fragment root is exported!"); //$NON-NLS-1$
 	}
 	return isExported;
+}
+
+/**
+ * Logs the exception, unless it reports a root that is no longer on its project's classpath, which happens when the
+ * classpath changes while the roots are being processed.
+ */
+private static void logUnlessStale(JavaModelException e, String message) {
+	if (e.getJavaModelStatus().getCode() == IJavaModelStatusConstants.ELEMENT_NOT_ON_CLASSPATH) {
+		if (JobManager.VERBOSE) {
+			trace(message, e);
+		}
+		return;
+	}
+	Util.log(e, message);
 }
 
 static boolean isOnModulePath(PackageFragmentRoot root) {
