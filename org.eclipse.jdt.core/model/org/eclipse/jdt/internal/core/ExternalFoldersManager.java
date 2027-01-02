@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.eclipse.core.resources.IFolder;
 import org.eclipse.core.resources.IProject;
@@ -61,6 +62,8 @@ public class ExternalFoldersManager {
 	private static final String LINKED_FOLDER_NAME = ".link"; //$NON-NLS-1$
 	private volatile Map<IPath, IFolder> folders;
 	private Set<IPath> pendingFolders; // subset of keys of 'folders', for which linked folders haven't been created yet.
+	/** The folders whose link is not created and refreshed yet */
+	private final Set<IPath> unlinkedFolders = ConcurrentHashMap.newKeySet();
 	private final AtomicInteger counter = new AtomicInteger(0);
 	/* Singleton instance */
 	private static final ExternalFoldersManager INSTANCE= new ExternalFoldersManager();
@@ -243,9 +246,18 @@ public class ExternalFoldersManager {
 			if (existing != null) {
 				return existing;
 			}
+			this.unlinkedFolders.add(externalFolderPath);
 			knownFolders.put(externalFolderPath, result);
 		}
 		return result;
+	}
+
+	/**
+	 * Returns whether the members of the given external folder can be read from its linked folder. This is not the case
+	 * until the link is created and refreshed.
+	 */
+	public boolean isLinked(IPath externalFolderPath) {
+		return !this.unlinkedFolders.contains(externalFolderPath);
 	}
 
 	/**
@@ -271,6 +283,7 @@ public class ExternalFoldersManager {
 		if (!result.exists()) {
 			try {
 				result.createLink(externalFolderPath, IResource.ALLOW_MISSING_LOCAL, monitor);
+				this.unlinkedFolders.remove(externalFolderPath);
 			} catch (CoreException e) {
 				// If we managed to create the folder in the meantime, don't complain
 				if (!result.exists()) {
@@ -321,7 +334,7 @@ public class ExternalFoldersManager {
 			IFolder folder = entry.getValue();
 			folder.delete(true, monitor);
 			IPath key = entry.getKey();
-			this.folders.remove(key);
+			removeFolder(key);
 		}
 		IProject project = getExternalFoldersProject();
 		if (project.isAccessible() && project.members().length == 1/*remaining member is .project*/)
@@ -518,6 +531,7 @@ public class ExternalFoldersManager {
 	}
 
 	public IFolder removeFolder(IPath externalFolderPath) {
+		this.unlinkedFolders.remove(externalFolderPath);
 		return getFolders().remove(externalFolderPath);
 	}
 

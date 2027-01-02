@@ -73,6 +73,7 @@ private static Class[] getAllTestClasses() {
 
 		IndexManagerTests.class,
 		SourceIndexerResolveTests.class,
+		ExternalFolderSearchTests.class,
 
 		// Regex ReDoS protection in the search index
 		IndexReDoSTest.class,
