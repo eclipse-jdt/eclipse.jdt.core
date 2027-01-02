@@ -26,6 +26,11 @@ import org.eclipse.jdt.internal.compiler.problem.ProblemReporter;
  * A parser that locates ast nodes that match a given search pattern.
  */
 public class MatchLocatorParser extends Parser {
+	@Override
+	protected boolean recoverInvalidEscapeForSearch() {
+		return true;
+	}
+
 
 	MatchingNodeSet nodeSet;
 	PatternLocator patternLocator;
