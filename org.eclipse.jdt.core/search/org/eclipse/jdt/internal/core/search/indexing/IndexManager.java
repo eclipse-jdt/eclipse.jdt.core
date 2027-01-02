@@ -108,6 +108,8 @@ public class IndexManager extends JobManager implements IIndexConstants {
 
 	/* need to save ? */
 	private volatile boolean needToSave;
+	/** Locations of indexes that were rebuilt by {@link #handleBrokenIndex} and not saved successfully since. */
+	private final Set<IndexLocation> healedSinceLastSave = new HashSet<>();
 
 	/**
 	 * The environment that resolved the last document, kept to resolve the next ones, see
@@ -1005,14 +1007,26 @@ public void remove(String containerRelativePath, IPath indexedContainer){
  * This is a no-op if the index did not exist.
  */
 public void removeIndex(IPath containerPath) {
-	File indexFile = null;
-	Index index = null;
+	RemovedIndex removed;
 	synchronized (this) {
+		removed = removeCachedIndex(containerPath);
+	}
+	removeFromMetaIndex(removed.index(), removed.indexFile(), containerPath);
+}
+
+private record RemovedIndex(Index index, File indexFile) {
+}
+
+	/** Removes the cached index, its file and its state. Must be called while holding the lock of this manager. */
+	private RemovedIndex removeCachedIndex(IPath containerPath) {
+		File indexFile = null;
+		Index index = null;
 		if (VERBOSE || DEBUG)
 			trace("removing index " + containerPath); //$NON-NLS-1$
 		// New index is disabled, see bug 544898
 		// this.indexer.makeWorkspacePathDirty(containerPath);
 		IndexLocation indexLocation = computeIndexLocation(containerPath);
+		this.healedSinceLastSave.remove(indexLocation);
 		index = getIndex(indexLocation);
 		if (index != null) {
 			index.monitor = null;
@@ -1033,10 +1047,8 @@ public void removeIndex(IPath containerPath) {
 			this.indexLocations.removeKey(containerPath);
 		}
 		updateIndexState(indexLocation, null);
+		return new RemovedIndex(index, indexFile);
 	}
-
-	removeFromMetaIndex(index, indexFile, containerPath);
-}
 
 void removeFromMetaIndex(Index index, File indexFile, IPath containerPath) {
 	if(DISABLE_META_INDEX) {
@@ -1159,6 +1171,7 @@ public void removeSourceFolderFromIndex(JavaProject javaProject, IPath sourceFol
 public void reset() {
 	super.reset();
 	synchronized (this) {
+		this.healedSinceLastSave.clear();
 		if (this.indexes != null) {
 			this.indexes = new SimpleLookupTable();
 			this.indexStates = null;
@@ -1231,6 +1244,7 @@ public void saveIndex(Index index) throws IOException {
 	}
 	synchronized (this) {
 		IPath containerPath = new Path(index.containerPath);
+		this.healedSinceLastSave.remove(computeIndexLocation(containerPath));
 		if (hasPendingJobMatching(job -> (job instanceof IndexRequest) && (((IndexRequest) job).containerPath.equals(containerPath)))) {
 			return;
 		}
@@ -1254,6 +1268,7 @@ public void saveIndexes() {
 	}
 
 	boolean allSaved = true;
+	Map<Index, IOException> broken = new LinkedHashMap<>();
 	for (Index index : toSave) {
 		ReadWriteMonitor monitor = index.monitor;
 		if (monitor == null) continue; // index got deleted since acquired
@@ -1268,6 +1283,8 @@ public void saveIndexes() {
 					} catch(IOException | NegativeArraySizeException | OutOfMemoryError e) {
 						if(e instanceof FileNotFoundException && index.monitor == null) {
 							// index got deleted since acquired
+							} else if (e instanceof IOException ioe) {
+								broken.put(index, ioe); // healed below, after all monitors are released
 						} else {
 							Util.log(e, "Failed to save JDT index: " + index.toString()); //$NON-NLS-1$
 							allSaved = false;
@@ -1283,6 +1300,13 @@ public void saveIndexes() {
 			monitor.exitRead();
 		}
 	}
+	// heal after all monitors are released: removing an index must not happen while holding its write lock
+	for (Map.Entry<Index, IOException> entry : broken.entrySet()) {
+		if (!handleBrokenIndex(entry.getKey(), entry.getValue())) {
+			Util.log(entry.getValue(), "Failed to save JDT index: " + entry.getKey().toString()); //$NON-NLS-1$
+			allSaved = false;
+		}
+	}
 	synchronized (this) {
 		if (this.participantsContainers != null && this.participantUpdated) {
 			writeParticipantsIndexNamesFile();
@@ -1292,6 +1316,57 @@ public void saveIndexes() {
 	allSaved &= saveMetaIndex();
 
 	this.needToSave = !allSaved;
+}
+
+/**
+ * Drops a cached index that cannot be read or written (for example because its file is gone or corrupt) and queues
+ * a rebuild. Logs a warning once per broken index. Returns <code>true</code> without action if the index was
+ * already removed (its monitor is <code>null</code>), which means that another caller already handled it.
+ * <p>
+ * The index is not healed, and the method returns <code>false</code>, for participant and pre-built indexes, for an
+ * index that is not the cached index of its container and for an index of a container that was already healed since
+ * its last successful save. The caller then reports the failure.
+ * <p>
+ * Must not be called while holding the monitor of the index.
+ *
+ * @param index
+ *            the index that failed
+ * @param cause
+ *            the failure
+ * @return <code>false</code> if the index was not healed and the caller must report the failure, else
+ *         <code>true</code>
+ */
+public boolean handleBrokenIndex(Index index, IOException cause) {
+	if (index.getIndexLocation().isParticipantIndex()) {
+		return false;
+	}
+	IPath containerPath = new Path(index.containerPath);
+	RemovedIndex removed;
+	synchronized (this) {
+		// the cache key is computed from the container: the location of the index may be a temporary one
+		IndexLocation indexLocation = computeIndexLocation(containerPath);
+		if (index.monitor == null) {
+			return true; // already handled by another caller
+		}
+		if (getIndex(indexLocation) != index) {
+			return false; // not the index of this container, for example a participant index: the caller reports it
+		}
+		if (getIndexStates().get(indexLocation) == REUSE_STATE) {
+			return false;
+		}
+		// a rebuilt index that fails again before one successful save would loop: leave it to the caller
+		if (this.healedSinceLastSave.contains(indexLocation)) {
+			return false;
+		}
+		Util.log(new Status(IStatus.WARNING, JavaCore.PLUGIN_ID,
+				"Dropping JDT index " + index + " because it cannot be accessed", cause)); //$NON-NLS-1$ //$NON-NLS-2$
+		removed = removeCachedIndex(containerPath);
+		this.healedSinceLastSave.add(indexLocation); // after the removal, which clears the entry
+		rebuildIndex(indexLocation, containerPath);
+	}
+	// outside of the lock of this manager: the meta index has its own monitor, which searches take before this lock
+	removeFromMetaIndex(removed.index(), removed.indexFile(), containerPath);
+	return true;
 }
 
 private boolean saveMetaIndex() {

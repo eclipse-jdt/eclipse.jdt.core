@@ -252,6 +252,7 @@ public boolean search(Index index, IndexQueryRequestor queryRequestor, IProgress
 	if (progressMonitor != null && progressMonitor.isCanceled()) throw new OperationCanceledException();
 	ReadWriteMonitor monitor = index.monitor;
 	if (monitor == null) return COMPLETE; // index got deleted since acquired
+	IOException failure = null;
 	try {
 		monitor.enterRead(); // ask permission to read
 		long start = System.currentTimeMillis();
@@ -274,19 +275,23 @@ public boolean search(Index index, IndexQueryRequestor queryRequestor, IProgress
 		this.executionTime.addAndGet(System.currentTimeMillis() - start);
 		return COMPLETE;
 	} catch (IOException e) {
-		if (e instanceof java.io.EOFException) {
-			if(JavaModelManager.VERBOSE) {
-				trace("", e); //$NON-NLS-1$
-			}
-		} else {
-			Throwable cause = e.getCause();
-			if (cause != null) {
-				Util.log(e, "Search failed for index " + index); //$NON-NLS-1$
-			}
-		}
+		failure = e;
 		return FAILED;
 	} finally {
 		monitor.exitRead(); // finished reading
+		if (failure != null) {
+			// after the read lock is released: the index is dropped and rebuilt, and the failure is logged once
+			if (!JavaModelManager.getIndexManager().handleBrokenIndex(index, failure)) {
+				// not healed: report as before. A missing cause or an EOFException is only traced
+				if (failure instanceof java.io.EOFException) {
+					if (JavaModelManager.VERBOSE) {
+						trace("", failure); //$NON-NLS-1$
+					}
+				} else if (failure.getCause() != null) {
+					Util.log(failure, "Search failed for index " + index); //$NON-NLS-1$
+				}
+			}
+		}
 	}
 }
 
