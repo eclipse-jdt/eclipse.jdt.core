@@ -116,23 +116,28 @@ public class BinaryModuleBinding extends ModuleBinding {
 		this.tagBits |= module.getTagBits();
 
 		IModuleReference[] requiresReferences = module.requires();
-		this.requires = new ModuleBinding[requiresReferences.length];
-		this.requiresTransitive = new ModuleBinding[requiresReferences.length];
+		// Build into locals: environment.getModule() may re-enter (e.g. resolving source modules)
+		// and traverse this already-registered binding; never expose partially filled arrays.
+		ModuleBinding[] req = new ModuleBinding[requiresReferences.length];
+		ModuleBinding[] reqTransitive = new ModuleBinding[requiresReferences.length];
 		int count = 0;
 		int transitiveCount = 0;
 		for (IModuleReference ref : requiresReferences) {
 			ModuleBinding requiredModule = this.environment.getModule(ref.name());
 			if (requiredModule != null) {
-				this.requires[count++] = requiredModule;
+				req[count++] = requiredModule;
 				if (ref.isTransitive())
-					this.requiresTransitive[transitiveCount++] = requiredModule;
+					reqTransitive[transitiveCount++] = requiredModule;
 			}
 			// TODO(SHMOD): handle null case
 		}
-		if (count < this.requires.length)
-			System.arraycopy(this.requires, 0, this.requires = new ModuleBinding[count], 0, count);
-		if (transitiveCount < this.requiresTransitive.length)
-			System.arraycopy(this.requiresTransitive, 0, this.requiresTransitive = new ModuleBinding[transitiveCount], 0, transitiveCount);
+		if (count < req.length)
+			System.arraycopy(req, 0, req = new ModuleBinding[count], 0, count);
+		if (transitiveCount < reqTransitive.length)
+			System.arraycopy(reqTransitive, 0, reqTransitive = new ModuleBinding[transitiveCount], 0, transitiveCount);
+		this.requires = this.requires.length == 0 ? req
+				: Stream.concat(Stream.of(req), Stream.of(this.requires)).toArray(ModuleBinding[]::new);
+		this.requiresTransitive = reqTransitive;
 
 		this.unresolvedExports = module.exports();
 		this.unresolvedOpens = module.opens();
