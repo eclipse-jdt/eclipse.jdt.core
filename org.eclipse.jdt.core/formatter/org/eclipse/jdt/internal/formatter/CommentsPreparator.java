@@ -1202,7 +1202,9 @@ public class CommentsPreparator extends ASTVisitor {
 		firstPartToken.setWrapPolicy(null);
 		if (isOpeningTag) {
 			firstPartToken.breakBefore();
-			this.ctm.get(lastPartIndex + 1).clearSpaceBefore();
+			if (lastPartIndex + 1 < this.ctm.size()) {
+				this.ctm.get(lastPartIndex + 1).clearSpaceBefore();
+			}
 		} else {
 			firstPartToken.clearSpaceBefore();
 		}
